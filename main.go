@@ -20,6 +20,7 @@ import (
 func main() {
 	log.SetFlags(log.Ltime)
 	mic := flag.Bool("mic", false, "follow the microphone instead of what is playing")
+	split := flag.Bool("split", false, "show what is playing at the top and the microphone at the bottom")
 	edge := flag.String("edge", "bottom", "where to glow: bottom, top or both")
 	depth := flag.Int("depth", 60, "how far the glow reaches, in pixels")
 	strength := flag.Float64("strength", 0.5, "brightness, 0 to 1")
@@ -33,23 +34,42 @@ func main() {
 		log.Fatal("edge must be bottom, top or both")
 	}
 
-	ear := &Ear{room: *mic}
+	flag.Visit(func(f *flag.Flag) {
+		if *split && (f.Name == "mic" || f.Name == "edge" || f.Name == "record") {
+			log.Fatalf("-split does not go with -%s", f.Name)
+		}
+	})
+
 	ended := make(chan error, 2)
+	play := &Ear{}
+	ears := []*Ear{play}
 	var err error
 	switch {
 	case *record != "":
-		err = hear(ear, ended, strings.Fields(*record)...)
-	case *mic:
-		ear.echo = &Echo{}
-		err = errors.Join(hear(ear, ended, pwRecord(false)...), hear(&ear.echo.Ear, ended, pwRecord(true)...))
+		play.room = *mic
+		err = hear(play, ended, strings.Fields(*record)...)
+	case *mic || *split:
+		voice := &Ear{room: true, echo: &Echo{play: play}}
+		ears = append(ears, voice) // after play, which it looks at
+		err = errors.Join(hear(play, ended, pwRecord(true)...), hear(voice, ended, pwRecord(false)...))
 	default:
-		err = hear(ear, ended, pwRecord(true)...)
+		err = hear(play, ended, pwRecord(true)...)
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	if err := show(ear, ended, *edge, *depth, *fps, *strength); err != nil {
+	bottom := ears[len(ears)-1]
+	top := bottom
+	switch {
+	case *split:
+		top = play
+	case *edge == "top":
+		bottom = nil
+	case *edge == "bottom":
+		top = nil
+	}
+	if err := show(ears, top, bottom, ended, *depth, *fps, *strength); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -83,14 +103,16 @@ func hear(ear *Ear, ended chan<- error, args ...string) error {
 	return nil
 }
 
-func show(ear *Ear, ended <-chan error, edge string, depth, fps int, strength float64) error {
+// show draws top and bottom at their edges; either may be nil. It updates all
+// the ears in their order.
+func show(ears []*Ear, top, bottom *Ear, ended <-chan error, depth, fps int, strength float64) error {
 	c, err := xgb.NewConn()
 	if err != nil {
 		return err
 	}
 	s := xproto.Setup(c).DefaultScreen(c)
 	l := newLight(int(s.WidthInPixels), strength)
-	panes, err := openPanes(c, s, edge, depth, len(l.row)/4)
+	panes, err := openPanes(c, s, top, bottom, depth, len(l.row)/4)
 	if err != nil {
 		return err
 	}
@@ -107,9 +129,7 @@ func show(ear *Ear, ended <-chan error, edge string, depth, fps int, strength fl
 	frame := time.Second / time.Duration(fps)
 	const idle = 200 * time.Millisecond
 	timer := time.NewTimer(0)
-	shown := false
 	start, last := time.Now(), time.Now()
-	var raised time.Time
 	for {
 		select {
 		case <-gone:
@@ -119,33 +139,39 @@ func show(ear *Ear, ended <-chan error, edge string, depth, fps int, strength fl
 		case <-timer.C:
 		}
 		now := time.Now()
-		ear.update(min(now.Sub(last).Seconds(), 0.25))
+		dt := min(now.Sub(last).Seconds(), 0.25)
 		last = now
-		if ear.level.max() < 0.02 {
-			if shown {
-				for _, p := range panes {
+		for _, e := range ears {
+			e.update(dt)
+		}
+		var painted *Ear // the one in l.row
+		for _, p := range panes {
+			loud := p.ear.level.max()
+			if loud < 0.02 {
+				if p.shown {
 					xproto.UnmapWindow(c, p.win)
+					p.shown = false
 				}
-				shown = false
+				continue
 			}
+			if painted != p.ear {
+				l.paint(&p.ear.level, now.Sub(start).Seconds())
+				painted = p.ear
+			}
+			if !p.shown {
+				xproto.MapWindow(c, p.win)
+			}
+			if !p.shown || now.Sub(p.raised) > 2*time.Second {
+				xproto.ConfigureWindow(c, p.win, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+				p.raised = now
+			}
+			p.shown = true
+			p.put(c, l.row, loud)
+		}
+		if painted == nil {
 			timer.Reset(idle)
 			continue
 		}
-		l.paint(&ear.level, now.Sub(start).Seconds())
-		raise := !shown || now.Sub(raised) > 2*time.Second
-		if raise {
-			raised = now
-		}
-		for _, p := range panes {
-			if !shown {
-				xproto.MapWindow(c, p.win)
-			}
-			if raise {
-				xproto.ConfigureWindow(c, p.win, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
-			}
-			p.put(c, l.row, ear.level.max())
-		}
-		shown = true
 		// Wait for the server, so that frames never pile up.
 		if _, err := xproto.GetInputFocus(c).Reply(); err != nil {
 			return err
@@ -163,11 +189,14 @@ type Pane struct {
 	row, mask, dst render.Picture
 	width, depth   int
 	top            bool
+	ear            *Ear // what it shows
+	shown          bool
+	raised         time.Time
 }
 
 const one = 1 << 16 // in the fixed point numbers of transforms
 
-func openPanes(c *xgb.Conn, s *xproto.ScreenInfo, edge string, depth, cells int) (panes []*Pane, err error) {
+func openPanes(c *xgb.Conn, s *xproto.ScreenInfo, above, below *Ear, depth, cells int) (panes []*Pane, err error) {
 	var visual xproto.Visualid
 	for _, d := range s.AllowedDepths {
 		if d.Depth == 32 && len(d.Visuals) > 0 {
@@ -199,11 +228,12 @@ func openPanes(c *xgb.Conn, s *xproto.ScreenInfo, edge string, depth, cells int)
 		return
 	}
 	xproto.CreateColormap(c, xproto.ColormapAllocNone, cm, s.Root, visual)
-	for _, top := range []bool{true, false} {
-		if top && edge == "bottom" || !top && edge == "top" {
+	for i, ear := range []*Ear{above, below} {
+		if ear == nil {
 			continue
 		}
-		p := &Pane{width: int(s.WidthInPixels), depth: depth, top: top}
+		top := i == 0
+		p := &Pane{width: int(s.WidthInPixels), depth: depth, top: top, ear: ear}
 		var maskPix xproto.Pixmap
 		var errs [6]error
 		p.win, errs[0] = xproto.NewWindowId(c)

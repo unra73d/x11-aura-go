@@ -99,17 +99,19 @@ func TestRoomNoise(t *testing.T) {
 }
 
 func TestEcho(t *testing.T) {
-	e := &Ear{room: true, echo: &Echo{}}
+	speakers := &Ear{}
+	e := &Ear{room: true, echo: &Echo{play: speakers}}
 	hear := func(voice float64) {
 		for i := range fftSize {
 			at := 2 * math.Pi * float64(i) / rate
 			play := 0.1 * math.Sin(350*at)
 			mic := 3*play + voice*math.Sin(1500*at)
 			for ch := range 2 {
-				e.echo.ring[ch][i], e.ring[ch][i] = play, mic
+				speakers.ring[ch][i], e.ring[ch][i] = play, mic
 			}
 		}
-		e.fresh, e.echo.fresh = fftSize, fftSize
+		e.fresh, speakers.fresh = fftSize, fftSize
+		speakers.update(0.05)
 		e.update(0.05)
 	}
 	for range 200 {

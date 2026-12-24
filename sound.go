@@ -37,6 +37,7 @@ type Ear struct {
 	pos   int
 	fresh int // samples since the last look
 
+	now   [2][bands]float64 // loudness at the last update
 	level Levels
 	peak  [bands]float64 // recent loudness of each band, which counts as full
 	room  bool           // ignore the steady noise that a microphone hears
@@ -46,7 +47,7 @@ type Ear struct {
 
 // Echo tells how much of the sound in the microphone comes from the speakers.
 type Echo struct {
-	Ear          // what is playing
+	play         *Ear // what is playing, updated before the microphone
 	recent, gain [bands]float64
 	heard        float64 // seconds of sound learned from
 }
@@ -54,7 +55,7 @@ type Echo struct {
 // guess returns the expected loudness of the echo in each band. It learns from
 // now, the loudness in the microphone.
 func (e *Echo) guess(now *[2][bands]float64, dt float64) (echo [bands]float64) {
-	play := e.measure()
+	play := &e.play.now
 	loudest := 0.0
 	for b := range bands {
 		// The echo comes a little later than the sound and rings on.
@@ -164,6 +165,7 @@ func (e *Ear) measure() (now [2][bands]float64) {
 // update moves the levels towards the current sound. dt is in seconds.
 func (e *Ear) update(dt float64) {
 	now := e.measure()
+	e.now = now
 	var echo [bands]float64
 	if e.echo != nil {
 		echo = e.echo.guess(&now, dt)
