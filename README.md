@@ -29,6 +29,13 @@ yellow, green, cyan and blue, up to violet cymbals at the sides.
     aura -depth 120              # height in pixels, 60 by default
     aura -strength 0.3           # brightness, 0 to 1
 
+With `-mic`, steady noise such as a fan is ignored, and so is most of what the speakers play into
+the microphone. It takes a few seconds of playing to learn how loud that is. To show what is playing at the top and the
+microphone at the bottom, run two of them:
+
+    aura -edge top &
+    aura -mic -edge bottom &
+
 `aura -h` lists all options. The sound is only analysed and never saved.
 
 To see the glow without playing anything, feed it a made-up tune:

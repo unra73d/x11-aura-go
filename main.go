@@ -33,32 +33,54 @@ func main() {
 		log.Fatal("edge must be bottom, top or both")
 	}
 
+	ear := &Ear{room: *mic}
+	ended := make(chan error, 2)
+	var err error
+	switch {
+	case *record != "":
+		err = hear(ear, ended, strings.Fields(*record)...)
+	case *mic:
+		ear.echo = &Echo{}
+		err = errors.Join(hear(ear, ended, pwRecord(false)...), hear(&ear.echo.Ear, ended, pwRecord(true)...))
+	default:
+		err = hear(ear, ended, pwRecord(true)...)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if err := show(ear, ended, *edge, *depth, *fps, *strength); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// pwRecord is the command that prints what is playing, or the microphone.
+func pwRecord(playing bool) []string {
 	args := []string{"pw-record", "--raw", "--rate", "24000", "--channels", "2", "--format", "s16", "--latency", "40ms"}
-	if !*mic {
+	if playing {
 		// Passive: the sound card may still sleep when nothing plays.
 		args = append(args, "-P", "{ stream.capture.sink=true node.passive=true }")
 	}
-	args = append(args, "-")
-	if *record != "" {
-		args = strings.Fields(*record)
+	return append(args, "-")
+}
+
+// hear starts a command and feeds its sound to the ear.
+func hear(ear *Ear, ended chan<- error, args ...string) error {
+	if len(args) == 0 {
+		return errors.New("the record command is empty")
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	if err := cmd.Start(); err != nil {
-		log.Fatal(err)
+		return err
 	}
-	ear := &Ear{}
-	ended := make(chan error, 1)
 	go func() { ended <- ear.listen(out) }()
-
-	if err := show(ear, ended, *edge, *depth, *fps, *strength); err != nil {
-		log.Fatal(err)
-	}
+	return nil
 }
 
 func show(ear *Ear, ended <-chan error, edge string, depth, fps int, strength float64) error {

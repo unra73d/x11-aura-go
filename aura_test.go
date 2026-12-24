@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -69,6 +70,59 @@ func TestSilence(t *testing.T) {
 	}
 	if v := e.level.max(); v > 0.02 {
 		t.Errorf("still glows: %v", v)
+	}
+}
+
+func TestRoomNoise(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	e := &Ear{room: true}
+	hear := func(voice float64) {
+		for i := range fftSize {
+			v := 0.01*r.NormFloat64() + voice*math.Sin(2*math.Pi*700*float64(i)/rate)
+			e.ring[0][i], e.ring[1][i] = v, v
+		}
+		e.fresh = fftSize
+		e.update(0.05)
+	}
+	for range 400 {
+		hear(0)
+	}
+	if v := e.level.max(); v > 0.02 {
+		t.Errorf("glows from noise: %v", v)
+	}
+	for range 10 {
+		hear(0.2)
+	}
+	if v := e.level.max(); v < 0.5 {
+		t.Errorf("does not hear the voice: %v", v)
+	}
+}
+
+func TestEcho(t *testing.T) {
+	e := &Ear{room: true, echo: &Echo{}}
+	hear := func(voice float64) {
+		for i := range fftSize {
+			at := 2 * math.Pi * float64(i) / rate
+			play := 0.1 * math.Sin(350*at)
+			mic := 3*play + voice*math.Sin(1500*at)
+			for ch := range 2 {
+				e.echo.ring[ch][i], e.ring[ch][i] = play, mic
+			}
+		}
+		e.fresh, e.echo.fresh = fftSize, fftSize
+		e.update(0.05)
+	}
+	for range 200 {
+		hear(0)
+	}
+	if v := e.level.max(); v > 0.02 {
+		t.Errorf("glows from the speakers: %v", v)
+	}
+	for range 10 {
+		hear(0.3)
+	}
+	if v := e.level.max(); v < 0.4 {
+		t.Errorf("does not hear a voice over the speakers: %v", v)
 	}
 }
 
