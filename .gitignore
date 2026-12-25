@@ -1,2 +1,21 @@
 /aura
 /aura.new
+
+# Built programs
+/dictate/dictate
+/dictate/dictate.old
+/tts/liltts/liltts
+/tts/tempo/tempo
+
+# Downloaded by setup.sh
+/dictate/include/
+/dictate/lib/
+/dictate/model-after/
+/dictate/model-live/
+/tts/liltts/english/
+/tts/liltts/include/sherpa-onnx.h
+/tts/liltts/lib/
+/tts/liltts/model.onnx
+/tts/liltts/stress.bin
+/tts/sherpa-onnx/
+/tts/supertonic/
