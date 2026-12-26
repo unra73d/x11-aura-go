@@ -53,7 +53,14 @@ func TestRing(t *testing.T) {
 
 // A picture that is drawn in parts must have no seams.
 func TestParts(t *testing.T) {
+	for _, rays := range []bool{false, true} {
+		testParts(t, rays)
+	}
+}
+
+func testParts(t *testing.T, rays bool) {
 	l := ring()
+	l.Rays = rays
 	l.Set(5, 1, .8)
 	whole := image.NewRGBA(image.Rect(0, 0, 520, 320))
 	l.Draw(whole, image.Pt(60, 60))
@@ -108,6 +115,11 @@ func TestPicture(t *testing.T) {
 	if name == "" {
 		t.Skip()
 	}
+	drawSamples(t, name+"-cloud.png", false)
+	drawSamples(t, name+"-rays.png", true)
+}
+
+func drawSamples(t *testing.T, name string, rays bool) {
 	img := image.NewRGBA(image.Rect(0, 0, 1100, 760))
 	draw.Draw(img, img.Rect, image.NewUniform(color.RGBA{18, 18, 22, 255}), image.Point{}, draw.Src)
 	for i, r := range []image.Rectangle{image.Rect(80, 70, 440, 134), image.Rect(80, 270, 440, 370), image.Rect(80, 520, 440, 620), image.Rect(580, 80, 1020, 680)} {
@@ -118,8 +130,12 @@ func TestPicture(t *testing.T) {
 		if i == 2 {
 			l.Colors = Shades(color.NRGBA{R: 255, G: 130, A: 255})
 		}
+		l.Rays = rays
 		l.Set(float64(3+i*4), 1, .8)
 		l.Draw(img, r.Min)
+		if i < 3 { // the card is over the light
+			draw.Draw(img, r.Inset(2), image.NewUniform(color.RGBA{24, 26, 32, 255}), image.Point{}, draw.Src)
+		}
 	}
 	f, err := os.Create(name)
 	if err != nil {
@@ -129,8 +145,11 @@ func TestPicture(t *testing.T) {
 	png.Encode(f, img)
 }
 
-func BenchmarkFullScreen(b *testing.B) {
-	l := &Ring{Size: image.Pt(1920, 1080), Out: 60, In: [4]int{60, 60, 60, 60}, Colors: Spectrum}
+func BenchmarkFullScreen(b *testing.B) { benchmark(b, false) }
+func BenchmarkRays(b *testing.B)       { benchmark(b, true) }
+
+func benchmark(b *testing.B, rays bool) {
+	l := &Ring{Rays: rays, Size: image.Pt(1920, 1080), Out: 60, In: [4]int{60, 60, 60, 60}, Colors: Spectrum}
 	img := [2]*image.RGBA{image.NewRGBA(image.Rect(0, 0, 1920, 60)), image.NewRGBA(image.Rect(0, 60, 60, 1020))}
 	for b.Loop() {
 		l.Set(1, 1, 1)
@@ -139,4 +158,41 @@ func BenchmarkFullScreen(b *testing.B) {
 			l.Draw(img[1], image.Point{})
 		}
 	}
+}
+
+// Rays stay in their place, are never brighter than their alpha, and end where the cloud would.
+func TestRays(t *testing.T) {
+	l := ring()
+	l.Rays = true
+	peak := func(at float64) (best int) {
+		l.Set(at, 1, 1)
+		for i, b := range l.beams {
+			if b.Bright > l.beams[best].Bright {
+				best = i
+			}
+			if b.Long <= 0 || b.Long > 1 {
+				t.Fatal("a ray of the length", b.Long)
+			}
+		}
+		return best
+	}
+	if a, b := peak(3), peak(3.05); a-b > 6 || b-a > 6 {
+		t.Error("the brightest ray has jumped from", a, "to", b)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 520, 320))
+	l.Draw(img, image.Pt(60, 60))
+	for y := range 320 {
+		for x := range 520 {
+			c := img.RGBAAt(x, y)
+			if max(c.R, c.G, c.B) > c.A {
+				t.Fatal("not premultiplied")
+			}
+			if c.A > 0 && !image.Pt(x, y).In(image.Rect(10, 10, 510, 310)) {
+				t.Fatal("light too far away")
+			}
+		}
+	}
+	small := &Ring{Size: image.Pt(3, 2), Round: 12, Out: 20, Rays: true, Colors: Spectrum, In: [4]int{9, 9, 9, 9}}
+	small.Set(1, 1, 1)
+	small.Draw(image.NewRGBA(image.Rect(0, 0, 50, 50)), image.Pt(20, 20))
 }

@@ -136,7 +136,7 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 	s := xproto.Setup(c).DefaultScreen(c)
 	l := newLight(int(s.WidthInPixels), strength)
 	if theme, err := conf.LoadTheme(); err == nil {
-		l.colors = light.Of(theme)
+		l.colors, l.rays = light.Of(theme), light.Rays(theme)
 	}
 	panes, err := openPanes(c, s, top, bottom, depth, len(l.row)/4)
 	if err != nil {
@@ -165,7 +165,7 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 			return errors.New("the X server is gone")
 		case <-p.Reload:
 			if theme, err := conf.LoadTheme(); err == nil {
-				l.colors = light.Of(theme)
+				l.colors, l.rays = light.Of(theme), light.Rays(theme)
 			}
 			continue
 		case err := <-ended:
@@ -200,6 +200,13 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 				p.raised = now
 			}
 			p.shown = true
+			if l.rays {
+				w, h := l.paintRays(p.width, p.depth, loud, now.Sub(start).Seconds())
+				if err := p.putPicture(c, l.img, w, h); err != nil {
+					return err
+				}
+				continue
+			}
 			p.put(c, l.row, loud)
 		}
 		if painted == nil {
@@ -226,6 +233,10 @@ type Pane struct {
 	ear            *Ear // what it shows
 	shown          bool
 	raised         time.Time
+
+	full    xproto.Pixmap // for rays, made when they are first shown
+	fullPic render.Picture
+	format  render.Pictformat
 }
 
 const one = 1 << 16 // in the fixed point numbers of transforms
@@ -267,7 +278,7 @@ func openPanes(c *xgb.Conn, s *xproto.ScreenInfo, above, below *Ear, depth, cell
 			continue
 		}
 		top := i == 0
-		p := &Pane{width: int(s.WidthInPixels), depth: depth, top: top, ear: ear}
+		p := &Pane{width: int(s.WidthInPixels), depth: depth, top: top, ear: ear, format: format}
 		var maskPix xproto.Pixmap
 		var errs [6]error
 		p.win, errs[0] = xproto.NewWindowId(c)
@@ -329,4 +340,39 @@ func (p *Pane) put(c *xgb.Conn, row []byte, loud float64) {
 	}
 	render.SetPictureTransform(c, p.mask, t)
 	render.Composite(c, render.PictOpSrc, p.row, p.mask, p.dst, 0, 0, 0, 0, 0, 0, uint16(p.width), uint16(p.depth))
+}
+
+// putPicture shows a whole picture, which has the edge at its bottom.
+func (p *Pane) putPicture(c *xgb.Conn, img []byte, w, h int) error {
+	if p.full == 0 {
+		pix, err := xproto.NewPixmapId(c)
+		if err != nil {
+			return err
+		}
+		pic, err := render.NewPictureId(c)
+		if err != nil {
+			return err
+		}
+		t := render.Transform{Matrix11: one / fine, Matrix22: one / fine, Matrix33: one}
+		if p.top { // upside down
+			t.Matrix22, t.Matrix23 = -one/fine, render.Fixed(h*one)
+		}
+		filter := "bilinear"
+		if err := errors.Join(
+			xproto.CreatePixmapChecked(c, 32, pix, xproto.Drawable(p.win), uint16(w), uint16(h)).Check(),
+			render.CreatePictureChecked(c, pic, xproto.Drawable(pix), p.format, render.CpRepeat, []uint32{render.RepeatPad}).Check(),
+			render.SetPictureTransformChecked(c, pic, t).Check(),
+			render.SetPictureFilterChecked(c, pic, uint16(len(filter)), filter, nil).Check(),
+		); err != nil {
+			return err
+		}
+		p.full, p.fullPic = pix, pic
+	}
+	rows := max(1, 200000/(4*w)) // one request has a limit
+	for y := 0; y < h; y += rows {
+		n := min(rows, h-y)
+		xproto.PutImage(c, xproto.ImageFormatZPixmap, xproto.Drawable(p.full), p.gc, uint16(w), uint16(n), 0, int16(y), 0, 32, img[4*w*y:4*w*(y+n)])
+	}
+	render.Composite(c, render.PictOpSrc, p.fullPic, 0, p.dst, 0, 0, 0, 0, 0, 0, uint16(p.width), uint16(p.depth))
+	return nil
 }

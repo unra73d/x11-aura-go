@@ -102,6 +102,7 @@ type Theme struct {
 	Font, IconTheme                     string
 
 	Aura       string         // the colours of all lights: rainbow, accent or own
+	AuraShape  string         // cloud or rays
 	AuraColors [3]color.NRGBA // for own; the ones that are not used have no opacity
 }
 
@@ -132,6 +133,7 @@ func DefaultTheme() Theme {
 		Text:       color.NRGBA{R: 0xee, G: 0xee, B: 0xee, A: 0xff},
 		IconTheme:  "hicolor",
 		Aura:       "rainbow",
+		AuraShape:  "cloud",
 		AuraColors: own,
 	}
 }
@@ -156,6 +158,11 @@ func (t *Theme) Set(k, v string) (known bool, err error) {
 			err = fmt.Errorf("aura_look must be rainbow, accent or own, not %q", v)
 		}
 		t.Aura = v
+	case "aura_shape":
+		if v != "cloud" && v != "rays" {
+			err = fmt.Errorf("aura_shape must be cloud or rays, not %q", v)
+		}
+		t.AuraShape = v
 	case "aura_colors":
 		t.AuraColors, err = ParseColors(v)
 	default:

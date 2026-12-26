@@ -119,6 +119,7 @@ type aura struct {
 	alive float64           // grows at the start
 	ring  [turns][3]float64 // the colours around the sign
 	reach [turns]float64    // how far the light goes there; the edge is torn like a flame
+	beams [turns]light.Beam // for the aura that is made of rays
 }
 
 const turns = 1024
@@ -152,6 +153,28 @@ func (a *aura) tear() {
 		}
 		a.reach[i] = .3 + wild*(.1+1.5*v)
 	}
+}
+
+// The length of the longest ray in pixels: in silence, and what the loudest voice adds.
+const rayShort, rayMore = 16, 30
+
+// shine is the length of the rays, in pixels. They stay where they are. A voice of the usual loudness already
+// gives most of the length, and shouting hardly more.
+func (a *aura) shine() {
+	light.Beams(a.beams[:], a.time(), 2*math.Pi*55/turns)
+	long := (rayShort + rayMore*(1-math.Exp(-3.2*a.now))) * a.alive
+	for i, b := range a.beams {
+		a.reach[i] = max(1, long*float64(b.Long))
+	}
+}
+
+// ray is how bright it is at a distance from the sign.
+func (a *aura) ray(dir int, out float64) float64 {
+	if out < 0 {
+		return 0
+	}
+	left := max(0, 1-out/a.reach[dir])
+	return min(1, math.Pow(left, 1.6)*(.02+1.15*float64(a.beams[dir].Bright))+.35*light.Horizon(out)*a.alive)
 }
 
 func (a *aura) time() float64 { return a.turn / .16 * frameTime.Seconds() }
@@ -211,7 +234,12 @@ func (a *aura) step(l look, loud float64) {
 
 func (a *aura) draw(img *image.RGBA, l look, t conf.Theme) {
 	a.paint(l, t)
-	a.tear()
+	rays := light.Rays(t)
+	if rays {
+		a.shine()
+	} else {
+		a.tear()
+	}
 	sign := ui.Bright(t.Text)
 	if l == failed {
 		sign = color.NRGBA{R: 0xff, G: 0x3b, B: 0x3b, A: 0xff}
@@ -235,6 +263,9 @@ func (a *aura) draw(img *image.RGBA, l look, t conf.Theme) {
 	// Farther out the tongues bend, each time to another side.
 	var bend [half + 1]int
 	for d := range bend {
+		if rays { // they are straight
+			break
+		}
 		out := max(0, float64(d)-core)
 		bend[d] = int(out / 3.2 * math.Sin(out*.035-a.time()*1.4))
 	}
@@ -253,6 +284,9 @@ func (a *aura) draw(img *image.RGBA, l look, t conf.Theme) {
 				}
 				if far < half {
 					v = ramp[int(far*fine)] * min(1, (half-d)/24)
+				}
+				if rays {
+					v = a.ray(dir, d-core)
 				}
 			}
 			c := &a.ring[dir%turns]

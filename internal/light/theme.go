@@ -6,6 +6,9 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/conf"
 )
 
+// Rays tells if the lights are made of rays.
+func Rays(t conf.Theme) bool { return t.AuraShape == "rays" }
+
 // Of has the colours that the user has chosen for all lights.
 func Of(t conf.Theme) Palette {
 	switch t.Aura {

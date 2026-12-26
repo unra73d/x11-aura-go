@@ -20,6 +20,7 @@ const usage = `aura-session starts the Aura desktop. Usually the login screen ru
   aura-session reload      read the config again and restart what has changed
   aura-session logout      close all programs and end the desktop
   aura-session lock        lock the screen
+  aura-session switch-user show the login screen for somebody else; this session stays open
   aura-session suspend     lock the screen and sleep
   aura-session reboot
   aura-session poweroff
@@ -57,6 +58,8 @@ func Main() {
 		}
 	case "lock":
 		err = lock(cfg)
+	case "switch-user":
+		err = switchUser(cfg)
 	case "suspend":
 		// The login screen comes after the sleep: a session in the background may not ask for it.
 		if err = coverScreen(cfg); err == nil || errors.Is(err, errNoLocker) {

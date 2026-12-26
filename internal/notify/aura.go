@@ -47,7 +47,7 @@ func (b *board) light(c *card, on bool) {
 		shape.Rectangles(b.x.Conn, shape.SoSet, shape.SkInput, xproto.ClipOrderingUnsorted, a.win, 0, 0, nil)
 		c.aura = a
 	}
-	c.aura.ring.Colors = light.Of(b.cfg.Theme)
+	c.aura.ring.Colors, c.aura.ring.Rays = light.Of(b.cfg.Theme), light.Rays(b.cfg.Theme)
 	if c.critical {
 		c.aura.ring.Colors = light.Shades(color.NRGBA{R: 0xff, G: 0x3b, B: 0x20, A: 0xff})
 	}

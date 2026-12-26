@@ -18,6 +18,7 @@ var actions = []choice{
 	{id: "aura-shot -window", label: "Screenshot of the window", icon: "aura-shot"},
 	{id: "aura-shot -screen", label: "Screenshot of the whole screen", icon: "aura-shot"},
 	{id: "aura-session lock", label: "Lock the screen", icon: "system-lock-screen"},
+	{id: "aura-session switch-user", label: "Switch user", icon: "system-users"},
 	{id: "aura-session suspend", label: "Sleep", icon: "system-suspend"},
 	{id: "aura-session logout", label: "Log out", icon: "system-log-out"},
 	{id: "aura-files", label: "Files", icon: "aura-files"},

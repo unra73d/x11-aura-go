@@ -51,6 +51,7 @@ func sessionChoices() []*choice {
 		{id: ":shot", name: "Take a screenshot", words: []string{"screenshot", "скріншот", "знімок"},
 			run: func() error { return apps.Start("", "aura-shot", "-delay", "1") }},
 		{id: ":lock", name: "Lock the screen", words: []string{"заблокувати", "блокування"}, run: cmd("lock")},
+		{id: ":switch-user", name: "Switch user", words: []string{"login", "змінити користувача", "перемкнути"}, run: cmd("switch-user")},
 		{id: ":suspend", name: "Sleep", words: []string{"suspend", "сон", "заснути"}, run: cmd("suspend")},
 		{id: ":logout", name: "Log out", words: []string{"logout", "exit", "вийти"},
 			confirm: "Log out?", run: cmd("logout")},

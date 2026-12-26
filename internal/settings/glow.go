@@ -111,7 +111,8 @@ func glowOptions() []option {
 func auraColours() []option {
 	look := option{kind: pick, file: "theme", key: "aura_look", label: "Colours", help: "Of every light in Aura", value: "rainbow",
 		choices: []string{"rainbow|Rainbow", "accent|Accent", "own|Your own"}}
-	list := []option{look}
+	list := []option{look, {kind: pick, file: "theme", key: "aura_shape", label: "Shape", help: "Rays shine from behind the edge", value: "cloud",
+		choices: []string{"cloud|Cloud", "rays|Rays"}}}
 	if look.get() != "own" {
 		return list
 	}

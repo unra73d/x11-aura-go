@@ -16,10 +16,55 @@ type Light struct {
 	strength float64
 	colors   light.Palette // from the lowest band to the highest
 	row      []byte        // premultiplied BGRA
+
+	rays  bool
+	beams []light.Beam
+	img   []byte // the rays, with fine pixels for one on the screen
+}
+
+const fine = 2
+
+// paintRays makes a picture of rays over the bottom edge from the row of colours, which must be painted before.
+func (l *Light) paintRays(width, depth int, loud, t float64) (w, h int) {
+	w, h = (width+fine-1)/fine, (depth+fine-1)/fine
+	if len(l.beams) != w {
+		l.beams = make([]light.Beam, w)
+	}
+	if len(l.img) != 4*w*h {
+		l.img = make([]byte, 4*w*h)
+	}
+	light.Beams(l.beams, t, .65*fine) // a third fewer than pixels would give
+	cells := len(l.row) / 4
+	for x := range w {
+		at := max(0, min(float64(cells-1), float64(x*fine)/zoom-.5))
+		i := int(at)
+		j, k := min(i+1, cells-1), float32(at-float64(i))
+		var c [4]float32
+		for n := range c {
+			c[n] = float32(l.row[4*i+n])*(1-k) + float32(l.row[4*j+n])*k
+		}
+		b := l.beams[x]
+		for y := range h {
+			out := float64(h - 1 - y)
+			f := 1 - out/(float64(h-1)*float64(b.Long)*(.5+.5*loud))
+			v := float32(0)
+			if f > 0 {
+				v = float32(f*f) * b.Bright
+			}
+			white := float32(light.Horizon(out * fine))
+			pale := .4 * white * c[3]
+			v += .5 * white
+			p := l.img[4*(y*w+x):][:4]
+			for n := range p {
+				p[n] = byte(min(255, c[n]*v+pale))
+			}
+		}
+	}
+	return w, h
 }
 
 func newLight(width int, strength float64) *Light {
-	return &Light{strength, light.Spectrum, make([]byte, 4*((width+zoom-1)/zoom))}
+	return &Light{strength: strength, colors: light.Spectrum, row: make([]byte, 4*((width+zoom-1)/zoom))}
 }
 
 // fade returns the brightness by distance from the edge, as BGRA with only

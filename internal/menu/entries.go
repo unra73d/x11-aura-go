@@ -37,6 +37,9 @@ func desktopEntries() []entry {
 	add("Settings", "aura-settings")
 	list = append(list, entry{})
 	add("Lock", "aura-session", "lock")
+	if _, err := exec.LookPath("dm-tool"); err == nil { // it belongs to LightDM
+		add("Switch user", "aura-session", "switch-user")
+	}
 	return append(list,
 		entry{label: "Sleep", run: start("aura-session", "suspend")},
 		entry{label: "Log out", confirm: "Log out?", run: start("aura-session", "logout")},

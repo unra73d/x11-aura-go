@@ -263,14 +263,14 @@ func TestAuraColours(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := auraColours()
-	if len(l) != 4 {
+	if len(l) != 5 {
 		t.Fatal("two colours and a switch are missing:", len(l))
 	}
-	if err := errors.Join(l[2].set("#00ff00"), l[3].set("true")); err != nil {
+	if err := errors.Join(l[3].set("#00ff00"), l[4].set("true")); err != nil {
 		t.Fatal(err)
 	}
 	th, err := conf.LoadTheme()
-	if err != nil || th.Aura != "own" || th.AuraColors[1].G != 255 || th.AuraColors[2].A != 255 || len(auraColours()) != 5 {
+	if err != nil || th.Aura != "own" || th.AuraColors[1].G != 255 || th.AuraColors[2].A != 255 || len(auraColours()) != 6 {
 		t.Fatal(th, err)
 	}
 }

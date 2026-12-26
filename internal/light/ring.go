@@ -53,9 +53,13 @@ type Ring struct {
 	In     [4]int      // and how far inside, at the top, right, bottom and left
 	Colors Palette
 	Edge   *Edge // if set, the spots take their colours from it instead
+	Rays   bool  // short rays over the edge instead of a cloud
 
 	row  []cell // along the edge, clockwise from the top left corner
 	fade [256]float32
+
+	beams []Beam // like row
+	rim   []float32
 }
 
 type cell struct{ r, g, b, a, reach float32 }
@@ -94,6 +98,10 @@ func (l *Ring) Set(t, level, strength float64) {
 		color := l.Colors[b]
 		at := (f + .5 + .3*math.Sin(t/(3+float64(b))+f*3)) * gap
 		width := (.4 + .4*v) * gap
+		if l.Rays { // the rays bring the darkness between them
+			v = math.Min(1, level*(.45+.7*wave))
+			width = .62 * gap
+		}
 		if l.Edge != nil {
 			color = l.near(at)
 		}
@@ -114,6 +122,114 @@ func (l *Ring) Set(t, level, strength float64) {
 		s := float32(255 * math.Min(1, strength))
 		c.r, c.g, c.b, c.a = c.r*s, c.g*s, c.b*s, loud*s
 	}
+	if l.Rays {
+		l.aim(t)
+	}
+}
+
+// aim prepares the rays.
+func (l *Ring) aim(t float64) {
+	if len(l.beams) != len(l.row) {
+		l.beams = make([]Beam, len(l.row))
+	}
+	Beams(l.beams, t, .6)
+	if l.rim == nil {
+		l.rim = make([]float32, 24)
+		for i := range l.rim {
+			l.rim[i] = float32(Horizon(float64(i)))
+		}
+	}
+}
+
+// even is the length of all rays around a rectangle, as a part of how far the light may go.
+const even = .8
+
+// longest is how many times a side may be longer than the other while the rays come from one point.
+const longest = 1.8
+
+// shine is the light at a point, for rays. They all come from the middle of the rectangle, and go equally far
+// over its edge.
+func (l *Ring) shine(sum *cell, x, y int, inside bool) {
+	hw, hh := float32(l.Size.X)/2, float32(l.Size.Y)/2
+	dx, dy := float32(x)+.5-hw, float32(y)+.5-hh
+	if inside {
+		// Here the light comes from each side by itself, straight.
+		for side, d := range [4]float32{hh + dy, hw - dx, hh - dy, hw + dx} {
+			if in := float32(l.In[side]); d < in {
+				if side%2 == 0 {
+					l.at(sum, side, hw+dx, d, in)
+				} else {
+					l.at(sum, side, hh+dy, d, in)
+				}
+			}
+		}
+		return
+	}
+	// Around a long thing the rays at the corners would lie flat. There they come from a line in the middle, as
+	// if from the middle of a shorter thing.
+	rx, ry := min(hw, longest*hh), min(hh, longest*hw)
+	ox, oy := (max(dx, -dx)-hw)/rx, (max(dy, -dy)-hh)/ry
+	t := max(ox, oy, 0) // how far out, as a part of the way from the middle to the edge
+	deep := float32(l.Out)
+	if oy >= ox {
+		ex := dx / (1 + t*rx/hw)
+		lean := ex / hw * rx
+		side := 0
+		if dy > 0 {
+			side = 2
+		}
+		l.at(sum, side, hw+ex, t*float32(math.Sqrt(float64(lean*lean+ry*ry))), deep)
+		return
+	}
+	ey := dy / (1 + t*ry/hh)
+	lean := ey / hh * ry
+	side := 3
+	if dx > 0 {
+		side = 1
+	}
+	l.at(sum, side, hh+ey, t*float32(math.Sqrt(float64(lean*lean+rx*rx))), deep)
+}
+
+// at adds the light of the place on a side, 0 for the top one and then clockwise, that is so far from its left
+// or upper end. For rays the row has no part for the corners.
+func (l *Ring) at(sum *cell, side int, along, dist, depth float32) {
+	w, h := float32(l.Size.X), float32(l.Size.Y)
+	switch side {
+	case 1:
+		along += w
+	case 2:
+		along = w + h + w - along
+	case 3:
+		along = 2*w + h + h - along
+	}
+	if dist >= depth {
+		return
+	}
+	n := len(l.row)
+	pos := along / (2 * (w + h)) * float32(n)
+	i := int(pos)
+	next := pos - float32(i)
+	l.ray(sum, i%n, dist, depth, 1-next)
+	l.ray(sum, (i+1)%n, dist, depth, next)
+}
+
+// ray is the light of one place at a distance from the edge.
+func (l *Ring) ray(sum *cell, pos int, dist, depth, share float32) {
+	c, b := &l.row[pos], l.beams[pos]
+	var f, white float32
+	if i := int(dist / (depth * even) * float32(len(l.fade)-1)); i < len(l.fade) {
+		f = l.fade[i] * b.Bright
+	}
+	if i := int(dist); i < len(l.rim) {
+		white = l.rim[i] * (.35 + .65*min(1, b.Bright))
+	}
+	if f+white <= 0 {
+		return
+	}
+	f, white = f*share, white*share
+	pale := white * .45 * c.a // the line itself is nearly white
+	f += white * .55
+	sum.r, sum.g, sum.b, sum.a = sum.r+c.r*f+pale, sum.g+c.g*f+pale, sum.b+c.b*f+pale, sum.a+c.a*f+pale
 }
 
 // Draw puts the light over a picture, where the rectangle has its corner at the given place.
@@ -130,7 +246,8 @@ func (l *Ring) Draw(img *image.RGBA, at image.Point) {
 			ox := max(rad-x, x-w+1+rad)
 			var sum cell
 			add := func(pos int, dist, depth float32) {
-				c := &l.row[min(max(pos, 0), n-1)]
+				pos = min(max(pos, 0), n-1)
+				c := &l.row[pos]
 				if i := int(dist / depth * c.reach); i < len(l.fade) {
 					f := l.fade[i]
 					sum.r, sum.g, sum.b, sum.a = sum.r+c.r*f, sum.g+c.g*f, sum.b+c.b*f, sum.a+c.a*f
@@ -144,6 +261,8 @@ func (l *Ring) Draw(img *image.RGBA, at image.Point) {
 			switch {
 			case out >= deep:
 				continue
+			case l.Rays:
+				l.shine(&sum, x, y, out <= 0)
 			case out > 0 && corner:
 				// How far it is around the corner, clockwise.
 				part := float64(ox) / float64(ox+oy)

@@ -57,7 +57,8 @@ The settings are in `~/.config/aura`: `session`, `dock`, `panel`, `run`, `switch
 `monitors` and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
 
 The file `theme` also has the colours of every light: at the edge of the screen, around notifications, in
-screenshots and around the microphone. `aura_look` is `rainbow`, `accent` or `own`, and `aura_colors` has up
+screenshots and around the microphone. `aura_shape` is
+`cloud` or `rays`. `aura_look` is `rainbow`, `accent` or `own`, and `aura_colors` has up
 to three colours for the last one, such as `#e0143c,#7a2cff`. The picture viewer uses the colours of the picture.
 
 `wallpaper = aura` in the file `session` draws northern lights over mountains, `aura-silk` a cloth of light. The picture is made from the hardware
@@ -69,7 +70,7 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
 # aura-session
 
-    aura-session logout          # also reload, lock, suspend, reboot and poweroff
+    aura-session logout          # also reload, lock, switch-user, suspend, reboot and poweroff
 
 - `wm`, `compositor` and `locker` are commands, or `auto`, which looks for common ones.
 - When the window manager exits normally, the session ends.
@@ -96,7 +97,7 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
 Alt+Space opens it. Type a part of a name, or any command. It finds programs also when you type in
 the wrong keyboard layout: `ашку` finds Firefox. What you use often comes first. It can also lock the
-screen, sleep, log out, restart and shut down.
+screen, switch user, sleep, log out, restart and shut down.
 
 `aura-run -show` opens it from a script or a key of the window manager.
 

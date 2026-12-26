@@ -1,8 +1,11 @@
 package glow
 
 import (
+	"image"
+	"image/png"
 	"math"
 	"math/rand/v2"
+	"os"
 	"testing"
 )
 
@@ -142,5 +145,52 @@ func BenchmarkFrame(b *testing.B) {
 		e.fresh = 1
 		e.update(0.05)
 		l.paint(&e.level, 1)
+	}
+}
+
+// The rays stand on the edge, which is at the bottom of the picture, and are gone at the other end.
+func TestRays(t *testing.T) {
+	l := newLight(1921, .5)
+	var level Levels
+	for ch := range level {
+		for b := range level[ch] {
+			level[ch][b] = .8
+		}
+	}
+	l.paint(&level, 12)
+	w, h := l.paintRays(1921, 61, .8, 12)
+	if w != 961 || h != 31 || len(l.img) != 4*w*h {
+		t.Fatal("wrong size", w, h)
+	}
+	sum := func(y int) (n int) {
+		for x := range w {
+			p := l.img[4*(y*w+x):][:4]
+			if max(p[0], p[1], p[2]) > p[3] {
+				t.Fatal("not premultiplied")
+			}
+			n += int(p[3])
+		}
+		return n
+	}
+	if low, middle, top := sum(h-1), sum(h/2), sum(0); low < 2*middle || middle == 0 || top > w {
+		t.Error("the light goes the wrong way:", low, middle, top)
+	}
+	if name := os.Getenv("PICTURE"); name != "" {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for i := 0; i < len(l.img); i += 4 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = l.img[i+2], l.img[i+1], l.img[i], 255
+		}
+		f, _ := os.Create(name + "-edge.png")
+		png.Encode(f, img)
+		f.Close()
+	}
+}
+
+func BenchmarkRays(b *testing.B) {
+	l := newLight(1920, .5)
+	var level Levels
+	for b.Loop() {
+		l.paint(&level, 1)
+		l.paintRays(1920, 60, .8, 1)
 	}
 }

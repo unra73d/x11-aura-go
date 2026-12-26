@@ -86,7 +86,7 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 
 	// The screen stays dark until something is dragged. Before that only the light around a window shows what
 	// a click would take.
-	colors := light.Of(theme)
+	colors, rays := light.Of(theme), light.Rays(theme)
 	var light *aura
 	beat := time.NewTimer(time.Hour)
 	beat.Stop()
@@ -119,6 +119,7 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 			}
 		}
 		light = newAura(r, shot.Rect, colors)
+		light.ring.Rays = rays
 		glow()
 	}
 	var old image.Rectangle

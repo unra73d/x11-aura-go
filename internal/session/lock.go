@@ -74,6 +74,21 @@ func showGreeter(c *Config) error {
 	if !usesGreeter(c) {
 		return nil
 	}
+	return switchToGreeter()
+}
+
+// switchUser goes to the login screen whatever locks the screen otherwise. This session stays open, covered.
+func switchUser(c *Config) error {
+	if !hasGreeter() {
+		return errors.New("only LightDM can switch to another user")
+	}
+	if err := coverScreen(c); err != nil {
+		return err
+	}
+	return switchToGreeter()
+}
+
+func switchToGreeter() error {
 	if out, err := exec.Command("dm-tool", "switch-to-greeter").CombinedOutput(); err != nil {
 		return fmt.Errorf("dm-tool: %w: %s", err, bytes.TrimSpace(out))
 	}
