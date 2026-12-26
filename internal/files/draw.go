@@ -21,6 +21,7 @@ func (w *window) draw() {
 	w.drawSide(img)
 	w.drawBar(img)
 	w.drawStatus(img)
+	w.drawChooser(img)
 	w.drawPreview(img)
 	w.drawMenu(img)
 	w.drawDialog(img)
@@ -358,7 +359,7 @@ func printable(s string) string {
 }
 
 func (w *window) drawStatus(img *image.RGBA) {
-	y := w.size.Y - statusH
+	y := w.size.Y - w.foot()
 	for i, k := range w.works {
 		top := y - workH*(len(w.works)-i)
 		r := image.Rect(sideW+6, top+2, w.size.X-6, top+workH-2)

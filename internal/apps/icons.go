@@ -146,9 +146,17 @@ func FindIcon(name, theme string, size int) string {
 	}
 	// hicolor is where programs put their own icons. Adwaita has the common ones, if it is installed.
 	chain = append(slices.DeleteFunc(chain, func(s string) bool { return s == "hicolor" }), "hicolor", "Adwaita")
-	for _, t := range chain {
-		if p := readTheme(t).find(name, size); p != "" {
-			return p
+	names := []string{name}
+	if strings.HasPrefix(name, "aura-") { // our own have a variant for light themes
+		if t, _ := conf.LoadTheme(); t.Light() {
+			names = []string{name + "-light", name}
+		}
+	}
+	for _, n := range names {
+		for _, t := range chain {
+			if p := readTheme(t).find(n, size); p != "" {
+				return p
+			}
 		}
 	}
 	for _, ext := range []string{".png", ".svg"} {

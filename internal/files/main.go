@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -60,7 +61,11 @@ func (c *Config) set(k, v string) (err error) {
 }
 
 func Main() {
-	flag.Usage = func() { fmt.Fprintln(os.Stderr, "usage: aura-files [folder, or a file to show]") }
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: aura-files [folder, or a file to show]\n       aura-files -save [path to offer]    asks where to save\n       aura-files -open [folder]           asks for files\nWhat was chosen is printed, each path with a zero byte after it.")
+	}
+	save, open := flag.Bool("save", false, ""), flag.Bool("open", false, "")
+	parent := flag.Uint("for", 0, "") // the window that asks
 	flag.Parse()
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
@@ -68,6 +73,7 @@ func Main() {
 	log.SetPrefix("aura-files: ")
 
 	dir, file := conf.Home(), ""
+	var pick *chooser
 	if a := flag.Arg(0); a != "" {
 		if p := ui.Paths([]byte(a)); len(p) == 1 {
 			a = p[0]
@@ -79,6 +85,8 @@ func Main() {
 			}
 			if i, err := os.Stat(p); err == nil && !i.IsDir() {
 				file, p = filepath.Base(p), filepath.Dir(p)
+			} else if *save && err != nil { // a new one
+				file, p = filepath.Base(p), filepath.Dir(p)
 			}
 			a = p
 		}
@@ -88,12 +96,15 @@ func Main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *save || *open {
+		pick = newChooser(*save, file)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)
 	}
-	w := newWindow(x, cfg)
-	if file != "" {
+	w := newWindow(x, cfg, pick, xproto.Window(*parent))
+	if file != "" && !*save {
 		w.choose = []string{file}
 	}
 	w.visit(dir)
@@ -120,6 +131,11 @@ func Main() {
 		}
 		if w.dirty && len(events) == 0 {
 			w.draw()
+		}
+	}
+	if pick != nil {
+		for _, p := range pick.result {
+			fmt.Print(p, "\x00")
 		}
 	}
 }

@@ -187,6 +187,11 @@ func (w *window) optionsMenu() {
 
 // fileMenu is what can be done with the chosen files, or with the folder if there are none.
 func (w *window) fileMenu(at image.Point) {
+	if w.pick != nil {
+		w.openMenu(at, []item{{label: "New folder…", key: "Ctrl+Shift+N", do: w.newFolder},
+			{label: "Show hidden files", key: "Ctrl+H", mark: marked(w.hidden), do: w.toggleHidden}})
+		return
+	}
 	sel := w.selected()
 	var l []item
 	line := func() {
@@ -283,7 +288,7 @@ func pathsOf(l []*entry) (paths []string) {
 
 func openWindow(path string) {
 	if p, err := os.Executable(); err == nil {
-		apps.Start("", p, path)
+		apps.Start("", p, "files", path) // the program is all of Aura
 	}
 }
 
@@ -380,7 +385,13 @@ func (w *window) create(title string, make func(path string) error) {
 }
 
 func (w *window) newFolder() {
-	w.create("New folder", func(p string) error { return os.Mkdir(p, 0o777) })
+	w.create("New folder", func(p string) error {
+		err := os.Mkdir(p, 0o777)
+		if err == nil && w.pick != nil {
+			w.visit(p) // it is for the file
+		}
+		return err
+	})
 }
 
 func (w *window) newFile() {

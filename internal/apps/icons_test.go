@@ -55,3 +55,34 @@ func TestFindIcon(t *testing.T) {
 		t.Error("found", got)
 	}
 }
+
+func TestLightIcons(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "c"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(d, "h"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(d, "s"))
+	ForgetIcons()
+	defer ForgetIcons()
+	put := func(p, s string) {
+		p = filepath.Join(d, p)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, []byte(s), 0o600)
+	}
+	for _, n := range []string{"aura-notes", "aura-notes-light", "aura-calc", "other", "other-light"} {
+		put("s/icons/hicolor/scalable/apps/"+n+".svg", "")
+	}
+	check := func(name, want string) {
+		t.Helper()
+		if got := filepath.Base(FindIcon(name, "", 48)); got != want {
+			t.Errorf("%s: %s, not %s", name, got, want)
+		}
+	}
+	check("aura-notes", "aura-notes.svg")
+	put("c/aura/theme", "background = #f4f4f6d0\ntext = #202020\n")
+	check("aura-notes", "aura-notes-light.svg")
+	check("aura-calc", "aura-calc.svg")
+	check("other", "other.svg")
+	put("c/aura/icons/aura-notes.png", "") // the choice of the user wins
+	check("aura-notes", "aura-notes.png")
+}

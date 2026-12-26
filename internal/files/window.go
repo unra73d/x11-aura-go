@@ -83,6 +83,7 @@ type window struct {
 	preview   *preview
 	pathField *ui.Field
 	works     []*work
+	pick      *chooser // or nil, if this is the file manager
 	undo      *undo
 	said      string
 	saidUntil time.Time
@@ -105,18 +106,26 @@ type press struct {
 	was    map[string]bool
 }
 
-func newWindow(x *ui.X, cfg *Config) *window {
+func newWindow(x *ui.X, cfg *Config, pick *chooser, parent xproto.Window) *window {
 	w := &window{x: x, size: image.Pt(winW, winH), posts: make(chan func(), 64), beat: time.NewTimer(time.Hour),
 		sel: map[string]bool{}, order: cfg.Order, hidden: cfg.Hidden, oneClick: cfg.OneClick, stopWatch: func() {}, icons: map[string]*image.RGBA{}, lastRow: -1}
 	w.beat.Stop()
+	if w.pick = pick; pick != nil {
+		w.oneClick = false
+		w.size = image.Pt(820, 540)
+	}
 	w.setTheme(cfg.Theme)
 	w.win, w.gc = x.Window("aura-files", false, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
 		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow|xproto.EventMaskKeyPress|xproto.EventMaskStructureNotify|xproto.EventMaskPropertyChange)
 	x.SetType(w.win, "NORMAL")
+	if parent != 0 {
+		x.SetType(w.win, "DIALOG")
+		x.Set32(w.win, "WM_TRANSIENT_FOR", xproto.AtomWindow, uint32(parent))
+	}
 	x.SetIcon(w.win, ui.LoadIcon(apps.FindIcon("aura-files", "", 48), 48))
 	x.Set32(w.win, "WM_PROTOCOLS", xproto.AtomAtom, uint32(x.Atom("WM_DELETE_WINDOW")))
 	s := x.PointerScreen()
-	w.size = image.Pt(min(winW, s.Dx()-40), min(winH, s.Dy()-60))
+	w.size = image.Pt(min(w.size.X, s.Dx()-40), min(w.size.Y, s.Dy()-60))
 	x.Move(w.win, image.Rectangle{Max: w.size})
 	hints := make([]uint32, 18)
 	hints[0] = 1<<3 | 1<<4
@@ -127,13 +136,22 @@ func newWindow(x *ui.X, cfg *Config) *window {
 	w.drag = ui.NewDrag(x, w.win)
 	w.drag.Over, w.drag.Drop = w.dragOver, w.dropped
 	w.drag.Gone = func() { w.over, w.dirty = "", true }
-	w.places = sidePlaces()
+	w.places = w.side()
 	go func() { // a slow bus must not hold up the window
 		d := openDisks(func() { w.posts <- w.readDisks })
 		w.posts <- func() { w.disks = d; w.readDisks() }
 	}()
 	xproto.MapWindow(x.Conn, w.win)
 	return w
+}
+
+// side has the places at the left. The trash is no place to choose from.
+func (w *window) side() []place {
+	l := sidePlaces()
+	if w.pick != nil {
+		l = slices.DeleteFunc(l, func(p place) bool { return p.path == trashPath })
+	}
+	return l
 }
 
 func (w *window) setTheme(t conf.Theme) {
@@ -149,7 +167,7 @@ func (w *window) readDisks() {
 	go func() {
 		list := d.list()
 		w.posts <- func() {
-			w.places = sidePlaces()
+			w.places = w.side()
 			for _, v := range list {
 				p := place{name: v.name, disk: v}
 				if len(v.mounts) > 0 {
@@ -250,6 +268,12 @@ func (w *window) enter(dir string, scroll int) {
 	title := filepath.Base(dir)
 	if dir == trashPath {
 		title = "Trash"
+	}
+	switch {
+	case w.pick != nil && w.pick.save:
+		title = "Save as"
+	case w.pick != nil:
+		title = "Open"
 	}
 	w.x.SetStr(w.win, "_NET_WM_NAME", "UTF8_STRING", title)
 	w.reload()
@@ -365,7 +389,9 @@ func (w *window) remember() {
 	f.Set("sort", w.order.by)
 	f.Set("reverse", fmt.Sprint(w.order.down))
 	f.Set("folders_first", fmt.Sprint(!w.order.mixed))
-	f.Set("one_click", fmt.Sprint(w.oneClick))
+	if w.pick == nil { // there it is always two
+		f.Set("one_click", fmt.Sprint(w.oneClick))
+	}
 	if err := f.Save(); err != nil {
 		w.note(err.Error())
 	}
@@ -413,7 +439,7 @@ func (w *window) selectAll() {
 }
 
 func (w *window) listArea() image.Rectangle {
-	return image.Rect(sideW, barH+headH, w.size.X, w.size.Y-statusH-workH*len(w.works))
+	return image.Rect(sideW, barH+headH, w.size.X, w.size.Y-w.foot()-workH*len(w.works))
 }
 
 func (w *window) maxScroll() int { return max(0, len(w.shown)*rowH+8-w.listArea().Dy()) }
@@ -458,6 +484,8 @@ func (w *window) open(i int) {
 	}
 	if e := w.shown[i]; e.dir {
 		w.visit(e.path)
+	} else if w.pick != nil {
+		w.picked([]*entry{e})
 	} else {
 		w.openFiles([]*entry{e})
 	}

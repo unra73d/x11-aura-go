@@ -6,12 +6,12 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.16.1
+VERSION=0.17.7
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
-for p in auth dock notify run switch clip glow shot menu settings files view get key; do
+for p in auth dock notify run switch clip glow shot menu settings files view get key notes calc; do
 	ln -sfn aura "bin/aura-$p"
 done
 [ "${1:-}" = deb ] || exit 0
@@ -40,8 +40,8 @@ install -m644 internal/key/LICENSE "$root/usr/share/doc/aura-desktop/licenses/li
 [ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/include/LICENSE.onnxruntime "$root/usr/share/doc/aura-desktop/licenses/onnxruntime.txt"
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
-install -Dm644 -t "$root/usr/share/applications" packaging/aura-files.desktop packaging/aura-view.desktop packaging/aura-mimeapps.list
-install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/aura-files.svg packaging/aura-settings.svg packaging/aura-view.svg
+install -Dm644 -t "$root/usr/share/applications" packaging/aura-files.desktop packaging/aura-{view,notes,calc}.desktop packaging/aura-mimeapps.list
+install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/aura-{files,settings,view,notes,calc}{,-light}.svg
 install -Dm644 packaging/aura.portal "$root/usr/share/xdg-desktop-portal/portals/aura.portal"
 install -Dm644 packaging/aura-portals.conf "$root/usr/share/xdg-desktop-portal/aura-portals.conf"
 mkdir "$root/DEBIAN"
@@ -60,7 +60,7 @@ Suggests: fprintd, libpam-fprintd, network-manager, xdg-desktop-portal-gtk, adwa
 Homepage: https://github.com/unra73d/x11-aura-go
 Description: small X11 desktop written in Go
  A session, a dock with a tray, notifications, a launcher, a file manager,
- a picture viewer, clipboard history, screenshots, a password dialog, settings, and a glow that
+ a picture viewer, a notepad, a calculator, clipboard history, screenshots, a password dialog, settings, and a glow that
  follows the sound. It is one static program and uses no toolkit. The window
  manager and the compositor are the ones that you like.
 C

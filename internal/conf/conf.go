@@ -138,6 +138,12 @@ func DefaultTheme() Theme {
 	}
 }
 
+// Light tells that the theme has dark text on a light background.
+func (t *Theme) Light() bool {
+	bright := func(c color.NRGBA) int { return 3*int(c.R) + 6*int(c.G) + int(c.B) }
+	return bright(t.Background) > bright(t.Text)
+}
+
 // Set handles the keys of a theme; known is false for any other key.
 func (t *Theme) Set(k, v string) (known bool, err error) {
 	switch k {

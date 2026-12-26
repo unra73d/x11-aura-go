@@ -379,3 +379,14 @@ func (fs *Fonts) leftCached(dst *image.RGBA, s string, x, cy, px int, c color.Co
 		pen += g.advance
 	}
 }
+
+// Advance is how far a character moves the pen when the text is drawn with a cache.
+func (fs *Fonts) Advance(r rune, px int) fixed.Int26_6 {
+	if fs.font == nil {
+		return 0
+	}
+	if g := fs.glyph(px, r); g != nil {
+		return g.advance
+	}
+	return 0
+}

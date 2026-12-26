@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Name[uk]=Нотатки
+Comment=A notepad with tabs that keeps everything
+Exec=aura-notes %F
+Icon=aura-notes
+Categories=Utility;TextEditor;
+MimeType=text/plain;
+Keywords=notepad;text;editor;блокнот;

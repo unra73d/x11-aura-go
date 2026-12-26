@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Name[uk]=Калькулятор
+Comment=Compute
+Exec=aura-calc
+Icon=aura-calc
+Categories=Utility;Calculator;
+Keywords=calc;math;sum;рахувати;

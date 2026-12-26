@@ -92,6 +92,8 @@ func (w *window) pasted() {
 		w.top().field.Paste(w.x, w.win)
 	case w.pathField != nil:
 		w.pathField.Paste(w.x, w.win)
+	case w.pick != nil && w.pick.save:
+		w.pick.name.Paste(w.x, w.win)
 	}
 }
 
@@ -141,6 +143,7 @@ func (w *window) pressed(e xproto.ButtonPressEvent) {
 	if !p.In(w.listArea()) {
 		return
 	}
+	defer w.follow()
 	row := w.rowAt(p)
 	ctrl, shift := e.State&xproto.ModMaskControl != 0, e.State&xproto.ModMaskShift != 0
 	onName := w.onName(p, row)
@@ -362,6 +365,9 @@ func (w *window) key(e xproto.KeyPressEvent) {
 		w.pathKey(k, e.Time)
 		return
 	}
+	if w.pick != nil && !alt && w.chooseKey(k, e.Time) {
+		return
+	}
 	n := len(w.shown)
 	page := max(1, w.listArea().Dy()/rowH-1)
 	switch {
@@ -511,6 +517,7 @@ func (w *window) step(by int, extend bool) {
 	} else {
 		w.selectOnly(i)
 	}
+	w.follow()
 	w.seeCursor()
 }
 

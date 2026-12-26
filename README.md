@@ -13,6 +13,8 @@ other system libraries, and talks to the X server directly. Most names below are
 | [aura-notify](#aura-notify) | shows notifications |
 | [aura-files](#aura-files) | a file manager |
 | [aura-view](#aura-view) | shows pictures |
+| [aura-notes](#aura-notes) | a notepad with tabs that keeps everything by itself |
+| [aura-calc](#aura-calc) | a calculator |
 | [aura-clip](#aura-clip) | remembers what was copied |
 | [aura-shot](#aura-shot) | takes pictures of the screen |
 | [aura-auth](#aura-auth) | asks for the password when a program needs an administrator |
@@ -206,6 +208,33 @@ With polkit 127 and newer it uses the socket of the helper.
 
 After that the dialog takes a finger as well as the password. Only polkit is changed, by the file
 `/etc/pam.d/polkit-1`: sudo, the login and the lock still want the password. `sudo aura-auth finger undo` takes it back.
+
+# aura-notes
+
+    aura-notes
+    aura-notes list.txt      # in a new tab of the window that is open
+
+A notepad with tabs. There is nothing to save: a second after you stop typing the text is on the disk, also in a tab
+without a name. Close the window or restart the computer, and all tabs come back as they were. The texts are in
+`~/.local/share/aura/notes`.
+
+A file of yours is written only with Ctrl+S. Until then the tab has a dot, and the notepad keeps the change. If another
+program has written the file, it asks before it replaces it. Files keep their line ends and Windows-1251.
+
+The button at the right has the commands for the file. The keys are faster: Ctrl+T opens a tab, Ctrl+W closes it, and Ctrl+Shift+T brings back the last 30. Ctrl+Tab goes to the next one, Ctrl+F finds,
+F3 finds again, Ctrl+H replaces (Enter one, Ctrl+Enter all), Ctrl+O opens, Ctrl+S saves (a new text asks where to), Ctrl+Shift+S saves under another name, and Ctrl with the wheel changes the size.
+
+The triangle, or Ctrl+P, reads the selected text aloud, or all of it, and stops it too. That needs the voice, which is downloaded in the
+settings, on the page Voice.
+
+# aura-calc
+
+    aura-calc
+    aura-calc '2(3+4) + 10%'     # without a window
+
+Shows the result while you type. It knows `+ - × ÷ ^ % ! √ mod`, brackets, `sin cos tan asin acos atan ln log exp abs round floor ceil`,
+`π`, `e` and `ans`, the last result. Angles are in radians: `sin 30°` is for degrees. Both `1.5` and `1,5` work.
+Ctrl+C copies the result, the up arrow brings back the last sum, and a click on an old result uses it.
 
 # aura-key
 

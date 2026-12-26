@@ -252,3 +252,27 @@ func (x *X) TakeInput(w xproto.Window, cursor xproto.Cursor) bool {
 	}
 	return false
 }
+
+// Normal creates the window of a program, which the window manager places. It is not shown yet.
+func (x *X) Normal(name, title string, size, least image.Point, icon *image.RGBA, mask uint32) (xproto.Window, xproto.Gcontext, image.Point) {
+	w, gc := x.Window(name, false, mask|xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskPointerMotion|
+		xproto.EventMaskLeaveWindow|xproto.EventMaskKeyPress|xproto.EventMaskStructureNotify)
+	x.SetType(w, "NORMAL")
+	x.SetIcon(w, icon)
+	x.SetStr(w, "_NET_WM_NAME", "UTF8_STRING", title)
+	x.Set32(w, "WM_PROTOCOLS", xproto.AtomAtom, uint32(x.Atom("WM_DELETE_WINDOW")))
+	s := x.PointerScreen()
+	size = image.Pt(min(size.X, s.Dx()-60), min(size.Y, s.Dy()-90))
+	x.Move(w, image.Rectangle{Max: size})
+	hints := make([]uint32, 18)
+	hints[0] = 1<<3 | 1<<4
+	hints[3], hints[4], hints[5], hints[6] = uint32(size.X), uint32(size.Y), uint32(least.X), uint32(least.Y)
+	x.Set32(w, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, hints...)
+	return w, gc, size
+}
+
+// Asked reports whether the user wants to close a window.
+func (x *X) Asked(ev xgb.Event) bool {
+	e, ok := ev.(xproto.ClientMessageEvent)
+	return ok && e.Type == x.Atom("WM_PROTOCOLS") && e.Data.Data32[0] == uint32(x.Atom("WM_DELETE_WINDOW"))
+}

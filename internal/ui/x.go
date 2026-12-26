@@ -22,6 +22,9 @@ type X struct {
 
 	HasRandr bool
 	HasRes   bool // the X-Resource extension can name a window's process
+
+	textCursor xproto.Cursor // 0 before it is needed
+	overText   xproto.Window // that shows it now
 }
 
 func (x *X) Atom(name string) xproto.Atom {
