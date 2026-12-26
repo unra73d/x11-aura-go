@@ -70,11 +70,28 @@ func lock(c *Config) error {
 	return showGreeter(c)
 }
 
+// showGreeter does nothing in a session that is in the background: the login screen would take the screen from
+// the user who is working in another one.
 func showGreeter(c *Config) error {
-	if !usesGreeter(c) {
+	if !usesGreeter(c) || !onScreen() {
 		return nil
 	}
 	return switchToGreeter()
+}
+
+// onScreen reports whether this session has the screen now.
+func onScreen() bool {
+	bus, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return true
+	}
+	defer bus.Close()
+	var path dbus.ObjectPath
+	if err := bus.Object(loginName, loginPath).Call(loginFace+".GetSession", 0, os.Getenv("XDG_SESSION_ID")).Store(&path); err != nil {
+		return true
+	}
+	v, err := bus.Object(loginName, path).GetProperty(sessionFace + ".Active")
+	return err != nil || v.Value() != false
 }
 
 // switchUser goes to the login screen whatever locks the screen otherwise. This session stays open, covered.

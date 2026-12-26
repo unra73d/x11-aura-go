@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/frame"
 )
 
 // Openbox draws the frames of the windows, by a theme. Ours is made from the colours of the desktop.
@@ -39,14 +40,16 @@ func withFrames(rc, theme string, ours bool) string {
 
 // mix goes from one colour to another by a part.
 func mix(a, b color.NRGBA, part float64) string {
-	m := func(a, b uint8) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*part + .5) }
-	return fmt.Sprintf("#%02x%02x%02x", m(a.R, b.R), m(a.G, b.G), m(a.B, b.B))
+	c := frame.Mix(a, b, part)
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
+// frameTheme has plain titles. The part "frame" puts the accent into them.
 func frameTheme(t conf.Theme) string {
-	bg, text := t.Background, t.Text
+	bg, text, title := t.Background, t.Text, frame.Title(t)
 	return strings.NewReplacer(
-		"BACK", mix(bg, text, 0), "RAISED", mix(bg, text, .07), "EDGE", mix(bg, text, .2), "HOVER", mix(bg, text, .16),
+		"RAISED", mix(title, title, 0),
+		"BACK", mix(bg, text, 0), "EDGE", mix(bg, text, .2), "HOVER", mix(bg, text, .16),
 		"TEXT", mix(bg, text, 1), "PALE", mix(bg, text, .45), "FAINT", mix(bg, text, .25), "ACCENT", mix(t.Accent, text, 0),
 	).Replace(`# Made by aura-session from the colours of the desktop. Changes here are lost.
 border.width: 1
@@ -56,8 +59,8 @@ window.handle.width: 0
 window.client.padding.width: 0
 window.label.text.justify: center
 
-window.active.border.color: EDGE
-window.active.title.separator.color: RAISED
+window.active.border.color: BACK
+window.active.title.separator.color: BACK
 window.active.title.bg: flat solid
 window.active.title.bg.color: RAISED
 window.active.label.bg: parentrelative
@@ -72,7 +75,7 @@ window.active.button.*.pressed.bg.color: EDGE
 window.active.button.*.pressed.image.color: ACCENT
 window.active.button.disabled.image.color: FAINT
 
-window.inactive.border.color: RAISED
+window.inactive.border.color: BACK
 window.inactive.title.separator.color: BACK
 window.inactive.title.bg: flat solid
 window.inactive.title.bg.color: BACK

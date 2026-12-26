@@ -243,7 +243,7 @@ func gtkThemes() []string {
 
 // frameThemes are the looks of the frames that Openbox can draw.
 func frameThemes() []string {
-	return append([]string{"auto|Automatic", "aura|Aura, in the colours above"}, themesWith("openbox-3", "themerc")...)
+	return append([]string{"auto|Automatic", "aura|Aura"}, themesWith("openbox-3", "themerc")...)
 }
 
 // themesWith lists the installed themes that have such a file.

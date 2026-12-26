@@ -77,8 +77,9 @@ The config of fridock, the old name of the dock, is taken over on the first star
 - Openbox runs with a copy of your `rc.xml`, where its menus are replaced by [aura-menu](#aura-menu). Your
   file does not change. After an edit run `aura-session reload`. Set `wm` to a command with options, such
   as `openbox --sm-disable`, to keep the menus of Openbox.
-- `frames` is the look of the window frames: `aura` for the colours of the desktop, or the name of a theme of
-  Openbox. `auto` takes the theme from your own `rc.xml`, or `aura` if you have none.
+- `frames` is the look of the window frames: `aura` for the background of the desktop with a little of the
+  accent at the left end of the active title, or the name of a theme of Openbox. `auto`
+  takes the theme from your own `rc.xml`, or `aura` if you have none.
 - When it crashes, it starts again and the windows stay.
 - `autostart = command` starts your own programs. Those in `~/.config/autostart` start too. The
   autostart file of Openbox is not used, so move its lines here.

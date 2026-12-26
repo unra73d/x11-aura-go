@@ -37,20 +37,26 @@ func withOurMenus(rc, program string) string {
 	})
 }
 
-// openboxConfig writes the copy and returns its path. The frames are a theme of Openbox, aura for ours, or auto
-// for the one in the config of the user, and ours without such a config.
-func openboxConfig(frames string) (string, error) {
-	var rc []byte
-	err := os.ErrNotExist
+// userConfig reads the config of Openbox, and tells whether it is the user's own one.
+func userConfig() (rc []byte, own bool, err error) {
 	dirs := append([]string{conf.UserDir()}, filepath.SplitList(cmp.Or(os.Getenv("XDG_CONFIG_DIRS"), "/etc/xdg"))...)
-	own := false
-	dirs = append(dirs, "/etc/xdg") // where Openbox itself looks last
-	for i, d := range dirs {
+	for i, d := range append(dirs, "/etc/xdg") { // the last one is where Openbox itself looks last
 		if rc, err = os.ReadFile(filepath.Join(d, "openbox", "rc.xml")); err == nil {
-			own = i == 0
-			break
+			return rc, i == 0, nil
 		}
 	}
+	return nil, false, err
+}
+
+// ourFrames tells whether the frames are ours: when they are chosen, or when the user has no config of Openbox.
+func ourFrames(frames string) bool {
+	_, own, err := userConfig()
+	return err == nil && (frames == "aura" || frames == "auto" && !own)
+}
+
+// openboxConfig writes the copy and returns its path. The frames are a theme of Openbox, aura for ours, or auto.
+func openboxConfig(frames string) (string, error) {
+	rc, _, err := userConfig()
 	if err != nil {
 		return "", err
 	}
@@ -60,7 +66,7 @@ func openboxConfig(frames string) (string, error) {
 	}
 	text := withOurMenus(string(rc), program("aura-menu"))
 	switch {
-	case frames == "aura" || frames == "auto" && !own:
+	case ourFrames(frames):
 		theme, err := conf.LoadTheme()
 		if err != nil {
 			log.Print(err) // what could be read is used
