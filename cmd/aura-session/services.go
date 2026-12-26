@@ -220,6 +220,9 @@ func (s *Session) watchScreen(events <-chan xgb.Event) {
 func (s *Session) arrangeScreens() {
 	s.xmu.Lock()
 	defer s.xmu.Unlock()
+	if s.screens == "" {
+		screens.Probe(s.x)
+	}
 	list, stale, err := screens.Read(s.x)
 	if err != nil {
 		return

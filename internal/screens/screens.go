@@ -54,6 +54,13 @@ func (o *Output) Area() image.Rectangle { return image.Rectangle{Min: o.At, Max:
 
 var turns = []uint16{randr.RotationRotate0, randr.RotationRotate270, randr.RotationRotate180, randr.RotationRotate90}
 
+// Probe makes the X server look at the sockets again. That can take a moment.
+func Probe(x *ui.X) {
+	if x.HasRandr {
+		randr.GetScreenResources(x.Conn, x.Root).Reply()
+	}
+}
+
 // Read lists the connected monitors. stale tells that a monitor which is gone still has a place.
 func Read(x *ui.X) (list []*Output, stale bool, err error) {
 	if !x.HasRandr {

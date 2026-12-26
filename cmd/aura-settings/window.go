@@ -12,6 +12,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/screens"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -76,7 +77,7 @@ func newWindow(x *ui.X, start string) (*window, error) {
 	x.Set32(w.win, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, hints...)
 	for i, p := range w.pages {
 		if strings.EqualFold(p.name, start) {
-			w.page = i
+			w.open(i)
 		}
 	}
 	w.build()
@@ -123,6 +124,9 @@ func (w *window) build() {
 func (w *window) open(page int) {
 	w.leave()
 	w.page, w.sel, w.scroll, w.failure = page, 0, 0, ""
+	if w.pages[page].fresh != nil {
+		screens.Probe(w.x)
+	}
 	w.build()
 }
 
