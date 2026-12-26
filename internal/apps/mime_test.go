@@ -11,12 +11,12 @@ func TestExpandExec(t *testing.T) {
 	a := &App{Name: "My App"}
 	two := []string{"/a b", "/c"}
 	for line, want := range map[string][][]string{
-		"x %U --end":     {{"x", "/a b", "/c", "--end"}},
-		"x %f":           {{"x", "/a b"}, {"x", "/c"}},
-		"x --file=%u":    {{"x", "--file=/a b"}, {"x", "--file=/c"}},
-		"x":              {{"x", "/a b", "/c"}},
+		"x %U --end":      {{"x", "/a b", "/c", "--end"}},
+		"x %f":            {{"x", "/a b"}, {"x", "/c"}},
+		"x --file=%u":     {{"x", "--file=/a b"}, {"x", "--file=/c"}},
+		"x":               {{"x", "/a b", "/c"}},
 		`"my x" -n %c %F`: {{"my x", "-n", "My App", "/a b", "/c"}},
-		"x 100%% %i %F":  {{"x", "100%", "/a b", "/c"}},
+		"x 100%% %i %F":   {{"x", "100%", "/a b", "/c"}},
 	} {
 		if got := expandExec(line, a, two); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q gives %q, want %q", line, got, want)
@@ -31,7 +31,7 @@ func TestWithDefault(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "[Default Applications]\ntext/x=a.desktop\n",
 		"[Default Applications]\ntext/x=old.desktop\ntext/y=y.desktop\n\n[Added Associations]\ntext/x=old.desktop;\n": "[Default Applications]\ntext/x=a.desktop\ntext/y=y.desktop\n\n[Added Associations]\ntext/x=old.desktop;\n",
-		"[Added Associations]\ntext/x=b;\n":     "[Added Associations]\ntext/x=b;\n[Default Applications]\ntext/x=a.desktop\n",
+		"[Added Associations]\ntext/x=b;\n":       "[Added Associations]\ntext/x=b;\n[Default Applications]\ntext/x=a.desktop\n",
 		"[Default Applications]\ntext/y=y\n[Z]\n": "[Default Applications]\ntext/y=y\ntext/x=a.desktop\n[Z]\n",
 	} {
 		if got := withDefault(in, "text/x", "a.desktop"); got != want {

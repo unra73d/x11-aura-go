@@ -44,7 +44,7 @@ func Open() (*X, error) {
 
 // Events passes on everything that happens. The channel closes with the connection.
 func (x *X) Events() <-chan xgb.Event {
-	events := make(chan xgb.Event)
+	events := make(chan xgb.Event, 64)
 	go func() {
 		for {
 			ev, xerr := x.WaitForEvent()

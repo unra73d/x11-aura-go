@@ -59,6 +59,7 @@ type Drag struct {
 	asked    bool // an answer to the last position is missing
 	pending  *image.Point
 	dropped  bool
+	released bool // the button is up, but the target has not answered yet
 	shift    uint16
 }
 
@@ -84,12 +85,12 @@ func (d *Drag) Start(paths []string, t xproto.Timestamp) bool {
 		return false
 	}
 	xproto.GrabKeyboard(d.x.Conn, false, d.win, t, xproto.GrabModeAsync, xproto.GrabModeAsync).Reply()
-	d.paths, d.target, d.accepted, d.asked, d.pending, d.dropped = paths, 0, false, false, nil, false
+	d.paths, d.target, d.accepted, d.asked, d.pending, d.dropped, d.released = paths, 0, false, false, nil, false, false
 	return true
 }
 
 // Active reports whether our files are being dragged.
-func (d *Drag) Active() bool { return d.paths != nil && !d.dropped }
+func (d *Drag) Active() bool { return d.paths != nil && !d.dropped && !d.released }
 
 func (d *Drag) offer() uint32 {
 	if d.shift&xproto.ModMaskControl != 0 {
@@ -145,6 +146,15 @@ func (d *Drag) position(p image.Point, t xproto.Timestamp) {
 // Release drops the files, or gives up if nobody wants them.
 func (d *Drag) Release(t xproto.Timestamp) {
 	d.ungrab()
+	if d.target != 0 && d.asked {
+		d.released = true
+		return
+	}
+	d.finish(t)
+}
+
+func (d *Drag) finish(t xproto.Timestamp) {
+	d.released = false
 	if d.target != 0 && d.accepted {
 		d.dropped = true
 		d.send(d.target, "XdndDrop", uint32(d.win), 0, uint32(t))
@@ -292,6 +302,8 @@ func (d *Drag) message(e xproto.ClientMessageEvent) bool {
 			d.accepted, d.asked = v[1]&1 != 0, false
 			if d.pending != nil {
 				d.position(*d.pending, 0)
+			} else if d.released {
+				d.finish(0)
 			}
 		}
 	case d.x.Atom("XdndFinished"):

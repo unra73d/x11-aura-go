@@ -657,3 +657,12 @@ func PutBack(moves []Move) (errs []error) {
 	}
 	return errs
 }
+
+// Free is the space left for the user on the disk of a path.
+func Free(path string) (int64, bool) {
+	var s unix.Statfs_t
+	if unix.Statfs(path, &s) != nil {
+		return 0, false
+	}
+	return int64(s.Bavail) * s.Bsize, true
+}
