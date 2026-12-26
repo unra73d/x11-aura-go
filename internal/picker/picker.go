@@ -209,7 +209,7 @@ func (b *Box) draw() {
 	img := image.NewRGBA(image.Rect(0, 0, b.rect.Dx(), b.rect.Dy()))
 	bg := b.Theme.Background
 	bg.A = max(bg.A, 0xec)
-	ui.RoundRect(img, img.Rect, 14, bg)
+	ui.Bordered(img, img.Rect, 14, bg, b.Theme.Text)
 	dim := b.Theme.Text
 	dim.A = 0x90
 	line := image.Rect(20, 0, boxW-20, fieldH)

@@ -67,6 +67,7 @@ func newWindow(x *ui.X, start string) (*window, error) {
 	x.SetStr(w.win, "_NET_WM_NAME", "UTF8_STRING", "Aura settings")
 	x.SetStr(w.win, "WM_NAME", "STRING", "Aura settings")
 	x.SetType(w.win, "NORMAL")
+	x.SetIcon(w.win, ui.LoadIcon(apps.FindIcon("aura-settings", "", 48), 48))
 	x.Set32(w.win, "WM_PROTOCOLS", xproto.AtomAtom, uint32(x.Atom("WM_DELETE_WINDOW")))
 	s := x.PointerScreen()
 	at := s.Min.Add(s.Size().Sub(w.size).Div(2))

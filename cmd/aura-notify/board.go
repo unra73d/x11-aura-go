@@ -217,7 +217,7 @@ func (b *board) draw(c *card) {
 		bg.A = 0xff
 		ui.RoundRect(img, img.Rect.Inset(2), 10, bg)
 	} else {
-		ui.RoundRect(img, img.Rect, 12, bg)
+		ui.Bordered(img, img.Rect, 12, bg, b.cfg.Text)
 	}
 	ui.DrawIcon(img, c.icon, image.Rect(pad, pad, pad+iconSize, pad+iconSize))
 	x := 2*pad + iconSize

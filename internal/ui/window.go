@@ -197,3 +197,24 @@ func (x *X) Poked(ev xgb.Event, selection string) bool {
 	e, ok := ev.(xproto.ClientMessageEvent)
 	return ok && e.Type == x.Atom(selection)
 }
+
+// SetIcon gives a window its picture for title bars and docks.
+func (x *X) SetIcon(w xproto.Window, img *image.RGBA) {
+	if img == nil {
+		return
+	}
+	b := img.Rect
+	v := make([]uint32, 2, 2+b.Dx()*b.Dy())
+	v[0], v[1] = uint32(b.Dx()), uint32(b.Dy())
+	for i := 0; i < len(img.Pix); i += 4 {
+		p, a := img.Pix[i:i+4], uint32(img.Pix[i+3])
+		plain := func(c uint8) uint32 { // the icon wants colours that are not mixed with the transparency
+			if a == 0 {
+				return 0
+			}
+			return min(255, uint32(c)*255/a)
+		}
+		v = append(v, a<<24|plain(p[0])<<16|plain(p[1])<<8|plain(p[2]))
+	}
+	x.Set32(w, "_NET_WM_ICON", xproto.AtomCardinal, v...)
+}

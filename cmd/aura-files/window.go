@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -110,6 +111,7 @@ func newWindow(x *ui.X, cfg *Config) *window {
 	w.win, w.gc = x.Window("aura-files", false, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
 		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow|xproto.EventMaskKeyPress|xproto.EventMaskStructureNotify|xproto.EventMaskPropertyChange)
 	x.SetType(w.win, "NORMAL")
+	x.SetIcon(w.win, ui.LoadIcon(apps.FindIcon("aura-files", "", 48), 48))
 	x.Set32(w.win, "WM_PROTOCOLS", xproto.AtomAtom, uint32(x.Atom("WM_DELETE_WINDOW")))
 	s := x.PointerScreen()
 	w.size = image.Pt(min(winW, s.Dx()-40), min(winH, s.Dy()-60))

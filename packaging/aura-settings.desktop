@@ -4,6 +4,6 @@ Name=Aura settings
 Name[uk]=Налаштування Aura
 Comment=Settings of the Aura desktop
 Exec=aura-settings
-Icon=preferences-desktop
+Icon=aura-settings
 Categories=Settings;DesktopSettings;
 OnlyShowIn=Aura;

@@ -163,6 +163,29 @@ func RoundRect(dst *image.RGBA, r image.Rectangle, rad float64, c color.NRGBA) {
 	}
 }
 
+// Bordered fills a rounded rectangle with a faint line around it, so that a
+// popup stands out from a window of the same colour.
+func Bordered(dst *image.RGBA, r image.Rectangle, rad float64, c, text color.NRGBA) {
+	text.A = 0x38
+	RoundRect(dst, r, rad, c)
+	line := image.NewRGBA(r)
+	RoundRect(line, r, rad, text)
+	in := r.Inset(1)
+	for y := in.Min.Y; y < in.Max.Y; y++ { // cut out the inside
+		for x := in.Min.X; x < in.Max.X; x++ {
+			d := math.Hypot(math.Max(math.Abs(float64(x)+.5-float64(in.Min.X+in.Max.X)/2)-float64(in.Dx())/2+rad-1, 0),
+				math.Max(math.Abs(float64(y)+.5-float64(in.Min.Y+in.Max.Y)/2)-float64(in.Dy())/2+rad-1, 0))
+			if keep := 1 - math.Max(0, math.Min(1, rad-1+.5-d)); keep < 1 {
+				p := line.Pix[line.PixOffset(x, y):][:4]
+				for i := range p {
+					p[i] = uint8(float64(p[i]) * keep)
+				}
+			}
+		}
+	}
+	draw.Draw(dst, r, line, r.Min, draw.Over)
+}
+
 // fill blends one colour over a part of a row.
 func fill(dst *image.RGBA, from, to, y int, c color.NRGBA) {
 	row := dst.Pix[dst.PixOffset(from, y):][:4*(to-from)]

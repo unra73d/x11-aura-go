@@ -234,7 +234,7 @@ func (d *Dock) drawMenu() {
 	img := image.NewRGBA(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
 	bg := d.cfg.Background
 	bg.A = 0xf0
-	ui.RoundRect(img, img.Rect, 8, bg)
+	ui.Bordered(img, img.Rect, 8, bg, d.cfg.Text)
 	if m.prompt != nil {
 		d.drawPrompt(img)
 		d.x.Put(d.menuWin, d.menuGC, img)

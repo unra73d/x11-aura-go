@@ -21,6 +21,7 @@ install -Dm755 -t "$root/usr/bin" bin/aura-*
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
 install -Dm644 packaging/aura-files.desktop "$root/usr/share/applications/aura-files.desktop"
+install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/aura-files.svg packaging/aura-settings.svg
 install -Dm644 packaging/aura.portal "$root/usr/share/xdg-desktop-portal/portals/aura.portal"
 install -Dm644 packaging/aura-portals.conf "$root/usr/share/xdg-desktop-portal/aura-portals.conf"
 mkdir "$root/DEBIAN"
