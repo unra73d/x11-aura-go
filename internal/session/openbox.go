@@ -2,6 +2,7 @@ package session
 
 import (
 	"cmp"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,13 +37,17 @@ func withOurMenus(rc, program string) string {
 	})
 }
 
-// openboxConfig writes the copy and returns its path.
-func openboxConfig() (string, error) {
+// openboxConfig writes the copy and returns its path. The frames are a theme of Openbox, aura for ours, or auto
+// for the one in the config of the user, and ours without such a config.
+func openboxConfig(frames string) (string, error) {
 	var rc []byte
 	err := os.ErrNotExist
 	dirs := append([]string{conf.UserDir()}, filepath.SplitList(cmp.Or(os.Getenv("XDG_CONFIG_DIRS"), "/etc/xdg"))...)
-	for _, d := range dirs {
+	own := false
+	dirs = append(dirs, "/etc/xdg") // where Openbox itself looks last
+	for i, d := range dirs {
 		if rc, err = os.ReadFile(filepath.Join(d, "openbox", "rc.xml")); err == nil {
+			own = i == 0
 			break
 		}
 	}
@@ -53,5 +58,20 @@ func openboxConfig() (string, error) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return "", err
 	}
-	return p, conf.WriteFile(p, []byte(withOurMenus(string(rc), program("aura-menu"))))
+	text := withOurMenus(string(rc), program("aura-menu"))
+	switch {
+	case frames == "aura" || frames == "auto" && !own:
+		theme, err := conf.LoadTheme()
+		if err != nil {
+			log.Print(err) // what could be read is used
+		}
+		if dir, err := writeFrames(theme); err != nil {
+			log.Print("frames: ", err)
+		} else {
+			text = withFrames(text, dir, true)
+		}
+	case frames != "auto":
+		text = withFrames(text, frames, false)
+	}
+	return p, conf.WriteFile(p, []byte(text))
 }

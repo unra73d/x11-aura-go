@@ -18,7 +18,7 @@ type look int
 
 const (
 	hidden    look = iota
-	listening      // the voice goes out in waves
+	listening      // the light grows with the voice
 	thinking       // the microphone is off, text is on its way: a light goes around
 	failed         // red, crossed out
 )
@@ -26,9 +26,7 @@ const (
 const (
 	auraSize  = 264
 	core      = 24 // the radius of the sign in the middle
-	waveSpeed = 4  // pixels in a frame
 	frameTime = 33 * time.Millisecond
-	waves     = (auraSize/2-core)/waveSpeed + 2
 )
 
 // Badge is a microphone with an aura above all windows. Clicks go through it.
@@ -111,14 +109,13 @@ func (b *Badge) run() {
 	}
 }
 
-// aura remembers how loud the voice was. The past is farther from the middle.
+// aura is the light around the sign.
 type aura struct {
-	past  [waves]float64
-	now   float64
+	now   float64           // how loud the voice is, smoothly
 	turn  float64           // where the light is that goes around
 	alive float64           // grows at the start
 	ring  [turns][3]float64 // the colours around the sign
-	reach [turns]float64    // how far the light goes there; the edge is torn like a flame
+	reach [turns]float64    // how far the light goes there
 	beams [turns]light.Beam // for the aura that is made of rays
 }
 
@@ -135,34 +132,37 @@ var places = sync.OnceValue(func() *[auraSize * auraSize]struct{ turn, dist floa
 	return &p
 })
 
-// flames are the tongues of the light: how many there are around the sign, how high, and how they turn.
-var flames = [...]struct{ count, high, speed float64 }{{3, .34, .5}, {7, .42, -.8}, {13, .36, 1.3}, {29, .2, -2.1}}
+// The size of the cloud in pixels: in silence, and what the loudest voice adds.
+const cloudSmall, cloudMore = 9, 11
 
-// tear computes the reach in each direction.
-func (a *aura) tear() {
+// voice is what the loudness adds, from 0 to 1. A voice of the usual loudness already gives most of it, and
+// shouting hardly more.
+func (a *aura) voice() float64 { return 1 - math.Exp(-3.2*a.now) }
+
+// drift is the size of the cloud in each direction: soft lumps that move slowly, each at its own pace.
+func (a *aura) drift() {
 	t := a.time()
-	wild := .55 + .45*min(1, 1.5*a.now) // the voice makes it wilder
+	size := (cloudSmall + cloudMore*a.voice()) * a.alive
 	for i := range a.reach {
 		at := 2 * math.Pi * float64(i) / turns
-		// Without this bend the tongues would all have the same width.
-		at += .22*math.Sin(2*at+.7*t) + .13*math.Sin(5*at-1.1*t)
-		v := 0.
-		for k, f := range flames {
-			peak := 1 - math.Abs(math.Sin(at*f.count/2+f.speed*t+float64(k)*1.7))
-			v += f.high * peak * peak * (.6 + .4*math.Sin(t*(1.9+float64(k))+at*float64(k+1)))
-		}
-		a.reach[i] = .3 + wild*(.1+1.5*v)
+		lumps := .4*math.Sin(2*at+.5*t) + .35*math.Sin(3*at-.7*t+1) + .25*math.Sin(5*at+.9*t+2)
+		a.reach[i] = max(1, size*(1+.28*lumps))
 	}
+}
+
+// cloud is how bright it is at a distance from the sign.
+func (a *aura) cloud(dir int, out float64) float64 {
+	far := out / a.reach[dir]
+	return .85 * math.Exp(-far*far/2) * a.alive
 }
 
 // The length of the longest ray in pixels: in silence, and what the loudest voice adds.
 const rayShort, rayMore = 16, 30
 
-// shine is the length of the rays, in pixels. They stay where they are. A voice of the usual loudness already
-// gives most of the length, and shouting hardly more.
+// shine is the length of the rays, in pixels. They stay where they are.
 func (a *aura) shine() {
 	light.Beams(a.beams[:], a.time(), 2*math.Pi*55/turns)
-	long := (rayShort + rayMore*(1-math.Exp(-3.2*a.now))) * a.alive
+	long := (rayShort + rayMore*a.voice()) * a.alive
 	for i, b := range a.beams {
 		a.reach[i] = max(1, long*float64(b.Long))
 	}
@@ -170,9 +170,6 @@ func (a *aura) shine() {
 
 // ray is how bright it is at a distance from the sign.
 func (a *aura) ray(dir int, out float64) float64 {
-	if out < 0 {
-		return 0
-	}
 	left := max(0, 1-out/a.reach[dir])
 	return min(1, math.Pow(left, 1.6)*(.02+1.15*float64(a.beams[dir].Bright))+.35*light.Horizon(out)*a.alive)
 }
@@ -226,8 +223,6 @@ func (a *aura) step(l look, loud float64) {
 		pull = .6
 	}
 	a.now += (loud - a.now) * pull
-	copy(a.past[1:], a.past[:waves-1])
-	a.past[0] = a.now
 	a.turn += .16
 	a.alive += (1 - a.alive) * .2
 }
@@ -238,58 +233,28 @@ func (a *aura) draw(img *image.RGBA, l look, t conf.Theme) {
 	if rays {
 		a.shine()
 	} else {
-		a.tear()
+		a.drift()
 	}
 	sign := ui.Bright(t.Text)
 	if l == failed {
 		sign = color.NRGBA{R: 0xff, G: 0x3b, B: 0x3b, A: 0xff}
 	}
-	const half, fine = auraSize / 2, 2
-	var ramp [half*fine + 1]float64
-	for i := range ramp {
-		out := float64(i)/fine - core
-		if out < 0 {
-			continue
-		}
-		at := out / waveSpeed
-		n := min(int(at), waves-2)
-		voice := a.past[n] + (a.past[n+1]-a.past[n])*(at-float64(n))
-		fade := math.Max(0, 1-out/(half-core))
-		near := math.Exp(-out / 17) // always there, so that the microphone is seen to be on
-		ramp[i] = math.Min(1, fade*(.68*near+voice*.8*fade)) * a.alive
-	}
+	const half = auraSize / 2
 	paper := t.Background
 	paper.A = 0xf0
-	// Farther out the tongues bend, each time to another side.
-	var bend [half + 1]int
-	for d := range bend {
-		if rays { // they are straight
-			break
-		}
-		out := max(0, float64(d)-core)
-		bend[d] = int(out / 3.2 * math.Sin(out*.035-a.time()*1.4))
-	}
 	place := places()
 	for y := range auraSize {
 		for x := range auraSize {
 			at := place[y*auraSize+x]
 			d := float64(at.dist)
 			p := img.Pix[img.PixOffset(x, y):][:4]
-			v, dir := 0., int(at.turn)
-			if d < half {
-				dir = (dir + bend[int(d)] + turns) % turns
-				far := core + (d-core)/a.reach[dir]
-				if d < core {
-					far = d
-				}
-				if far < half {
-					v = ramp[int(far*fine)] * min(1, (half-d)/24)
-				}
-				if rays {
-					v = a.ray(dir, d-core)
-				}
+			v, dir := 0., int(at.turn)%turns
+			if out := max(0, d-core); rays {
+				v = a.ray(dir, out)
+			} else if d < half {
+				v = a.cloud(dir, out) * min(1, (half-d)/24)
 			}
-			c := &a.ring[dir%turns]
+			c := &a.ring[dir]
 			p[0], p[1], p[2] = uint8(255*c[0]*v+.5), uint8(255*c[1]*v+.5), uint8(255*c[2]*v+.5)
 			p[3] = max(p[0], p[1], p[2])
 			dx, dy := float64(x)+.5-half, float64(y)+.5-half

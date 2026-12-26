@@ -77,6 +77,8 @@ The config of fridock, the old name of the dock, is taken over on the first star
 - Openbox runs with a copy of your `rc.xml`, where its menus are replaced by [aura-menu](#aura-menu). Your
   file does not change. After an edit run `aura-session reload`. Set `wm` to a command with options, such
   as `openbox --sm-disable`, to keep the menus of Openbox.
+- `frames` is the look of the window frames: `aura` for the colours of the desktop, or the name of a theme of
+  Openbox. `auto` takes the theme from your own `rc.xml`, or `aura` if you have none.
 - When it crashes, it starts again and the windows stay.
 - `autostart = command` starts your own programs. Those in `~/.config/autostart` start too. The
   autostart file of Openbox is not used, so move its lines here.
@@ -220,7 +222,7 @@ Not there yet: the pointer and the touchpad.
 | Drag away from the dock | Remove the app or the widget |
 | Pointer on an icon | Pictures of its windows: click one to go to it, or its cross to close it |
 | Left click on the clock | A calendar. The wheel and the arrows turn the months, and a click on the name comes back |
-| Right click | Menu |
+| Right click | Menu, where `Keep in dock` and `Remove from dock` are too |
 | Wheel | Switch between the app's windows |
 | Left click on the keyboard widget | Next layout |
 | Left click on the Wi-Fi widget | Its menu, the same as right click |

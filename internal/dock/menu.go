@@ -117,7 +117,24 @@ func (d *Dock) menuEntries(it *Item) (list []entry) {
 		}})
 	}
 	section(std)
+	section(d.keepEntry(it))
 	return list
+}
+
+// keepEntry decides whether a program stays in the dock when it does not run.
+func (d *Dock) keepEntry(it *Item) []entry {
+	if it.app == nil || it.widget != "" || it.tray != nil {
+		return nil
+	}
+	label, on := "Keep in dock", true
+	if it.pinned {
+		label, on = "Remove from dock", false
+	}
+	return []entry{{label: label, run: func(uint32) {
+		if d.indexOf(it) >= 0 { // its window may have closed
+			d.pin(it, on)
+		}
+	}}}
 }
 
 // commandEntries are the item's own commands from the config.

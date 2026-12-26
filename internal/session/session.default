@@ -4,6 +4,9 @@
 # installed. The compositor can also be none.
 wm = auto
 compositor = auto
+# The frames of the windows, drawn by Openbox: aura for the colours of the desktop, or the name of a theme of
+# Openbox. auto takes the theme from your own rc.xml, or aura if you have none
+frames = auto
 
 # Our own programs
 dock = true

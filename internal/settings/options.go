@@ -111,6 +111,8 @@ func pages(t *trial) []page {
 			{kind: heading, label: "Font and icons"},
 			{kind: chooser, file: "theme", key: "font", label: "Font", check: fileOrNothing, name: fontName, open: chooseFont},
 			{kind: pick, file: "theme", key: "icon_theme", label: "Icons", value: "hicolor", choices: iconThemes()},
+			{kind: heading, label: "Windows"},
+			{kind: pick, file: "session", key: "frames", label: "Frames", help: "The bar with the title and the buttons", value: "auto", choices: frameThemes()},
 			{kind: heading, label: "Other programs"},
 			{kind: toggle, file: "session", key: "dark", label: "Dark programs", help: "GTK programs and web pages", value: "true"},
 			{kind: pick, file: "session", key: "gtk_theme", label: "Theme of GTK programs", choices: gtkThemes()},
@@ -236,15 +238,25 @@ func iconThemes() (list []string) {
 }
 
 func gtkThemes() []string {
+	return append([]string{"|Default"}, themesWith("gtk-3.0", "gtk*.css")...)
+}
+
+// frameThemes are the looks of the frames that Openbox can draw.
+func frameThemes() []string {
+	return append([]string{"auto|Automatic", "aura|Aura, in the colours above"}, themesWith("openbox-3", "themerc")...)
+}
+
+// themesWith lists the installed themes that have such a file.
+func themesWith(folder, file string) []string {
 	var list []string
 	for _, d := range []string{filepath.Join(conf.Home(), ".themes"), filepath.Join(conf.Home(), ".local/share/themes"), "/usr/share/themes"} {
-		found, _ := filepath.Glob(filepath.Join(d, "*", "gtk-3.0", "gtk*.css"))
+		found, _ := filepath.Glob(filepath.Join(d, "*", folder, file))
 		for _, f := range found {
 			list = append(list, filepath.Base(filepath.Dir(filepath.Dir(f))))
 		}
 	}
 	slices.Sort(list)
-	return append([]string{"|Default"}, slices.Compact(list)...)
+	return slices.Compact(list)
 }
 
 func fileOrNothing(s string) error {

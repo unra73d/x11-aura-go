@@ -242,7 +242,7 @@ func (s *Session) wmJob(c *Config) *job {
 		return nil
 	}
 	if usesOpenbox(c) {
-		if p, err := openboxConfig(); err != nil {
+		if p, err := openboxConfig(c.Frames); err != nil {
 			log.Print("the menus of Openbox stay: ", err)
 		} else {
 			args = []string{"openbox", "--config-file", p}
@@ -302,7 +302,7 @@ func (s *Session) reload() error {
 	}
 	s.apply(c)
 	if usesOpenbox(c) && s.ours("window manager") {
-		if _, err := openboxConfig(); err == nil {
+		if _, err := openboxConfig(c.Frames); err == nil {
 			exec.Command("openbox", "--reconfigure").Run()
 		}
 	}

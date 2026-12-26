@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"maps"
@@ -13,6 +14,7 @@ import (
 
 type Config struct {
 	WM, Compositor, Locker    string
+	Frames                    string // auto, aura or a theme of Openbox
 	Dock, Notify, Run, Glow   bool
 	Panel, Listen, Frieren    bool
 	GlowArgs                  []string
@@ -32,7 +34,7 @@ type Config struct {
 }
 
 func newConfig() *Config {
-	return &Config{WM: "auto", Compositor: "auto", Locker: "auto", Dock: true, Notify: true, Run: true, Glow: true,
+	return &Config{WM: "auto", Compositor: "auto", Locker: "auto", Frames: "auto", Dock: true, Notify: true, Run: true, Glow: true,
 		Color: color.NRGBA{R: 0x20, G: 0x24, B: 0x2c, A: 0xff}, LockOnSleep: true, XDGAutostart: true,
 		Auth: true, Clip: true, Switch: true, LayoutNote: true, MediaKeys: true, BatteryWarning: true, LockAfter: 15, ScreenOff: 10, Dark: true,
 		Keys: maps.Clone(conf.SessionKeys)}
@@ -91,6 +93,8 @@ func (c *Config) set(k, v string) (err error) {
 		}
 	case "wm":
 		c.WM = v
+	case "frames":
+		c.Frames = cmp.Or(v, "auto")
 	case "compositor":
 		c.Compositor = v
 	case "locker":

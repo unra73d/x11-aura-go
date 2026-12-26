@@ -65,10 +65,16 @@ func BenchmarkAura(b *testing.B) {
 	}
 }
 
-// However loud the voice is, the rays end long before the window does.
-func TestRaysAreShort(t *testing.T) {
+// However loud the voice is, the light ends long before the window does.
+func TestLightIsShort(t *testing.T) {
+	for _, shape := range []string{"cloud", "rays"} {
+		t.Run(shape, func(t *testing.T) { testShort(t, shape) })
+	}
+}
+
+func testShort(t *testing.T, shape string) {
 	theme := conf.DefaultTheme()
-	theme.AuraShape = "rays"
+	theme.AuraShape = shape
 	reach := func(loud float64) (far float64) {
 		var a aura
 		img := image.NewRGBA(image.Rect(0, 0, auraSize, auraSize))
@@ -84,8 +90,8 @@ func TestRaysAreShort(t *testing.T) {
 		return far
 	}
 	quiet, usual, loud := reach(0), reach(.4), reach(1)
-	if quiet < 6 || usual < quiet*1.5 || loud > usual*1.5 || loud > rayShort+rayMore {
-		t.Error("rays of", quiet, usual, loud, "pixels")
+	if quiet < 6 || usual < quiet*1.5 || loud > usual*1.5 || loud > 80 {
+		t.Error("light of", quiet, usual, loud, "pixels")
 	}
 	t.Log(quiet, usual, loud)
 }
