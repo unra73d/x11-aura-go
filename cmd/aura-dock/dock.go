@@ -579,26 +579,6 @@ func (d *Dock) drawBattery(img *image.RGBA, r image.Rectangle) {
 	d.fonts.Center(img, text, (body.Min.X+body.Max.X)/2, r.Min.Y+s/2, s*32/100, in.Dx(), color.White)
 }
 
-func (d *Dock) layouts() []string {
-	p := strings.Split(string(d.x.Prop(d.x.Root, "_XKB_RULES_NAMES", 256)), "\x00")
-	if len(p) < 3 {
-		return nil
-	}
-	return strings.Split(p[2], ",")
-}
-
-// layoutName is the short name of the active layout, such as EN.
-func (d *Dock) layoutName() string {
-	text := "?"
-	if l := d.layouts(); d.group < len(l) {
-		text = strings.ToUpper(l[d.group])
-		if text == "US" || text == "GB" {
-			text = "EN"
-		}
-	}
-	return text
-}
-
 // pollWifi repaints the icon if the connection has changed, and runs only while the dock is visible.
 func (d *Dock) pollWifi() {
 	if !d.shown {
@@ -635,7 +615,7 @@ func (d *Dock) drawWifi(img *image.RGBA, r image.Rectangle) {
 }
 
 func (d *Dock) drawKeyboard(img *image.RGBA, r image.Rectangle) {
-	text, s := d.layoutName(), r.Dx()
+	text, s := d.x.LayoutName(d.group), r.Dx()
 	key := image.Rect(r.Min.X+s*6/100, r.Min.Y+s*18/100, r.Max.X-s*6/100, r.Max.Y-s*18/100)
 	line := max(2, s/20)
 	ui.RoundRect(img, key, float64(s)*.14, d.cfg.Text)
@@ -751,7 +731,7 @@ func (d *Dock) click(e xproto.ButtonPressEvent) {
 		return
 	}
 	if it.widget == "keyboard" {
-		if n := len(d.layouts()); e.Detail == 1 && n > 0 && d.xkb != nil {
+		if n := len(d.x.Layouts()); e.Detail == 1 && n > 0 && d.xkb != nil {
 			d.xkb.Lock((d.group + 1) % n)
 		}
 		return

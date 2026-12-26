@@ -33,27 +33,18 @@ type row struct {
 	h     int
 }
 
-// spot is a place that reacts to a click. All of them are made again with every picture.
-type spot struct {
-	image.Rectangle
-	do func()
-}
-
 type window struct {
-	x          *ui.X
-	win        xproto.Window
-	gc         xproto.Gcontext
-	size       image.Point
-	theme      conf.Theme
-	bold, thin *ui.Fonts
+	x    *ui.X
+	win  xproto.Window
+	gc   xproto.Gcontext
+	size image.Point
+	*ui.Paint
 
 	pages  []page
 	page   int
 	rows   []row
 	sel    int
 	scroll int
-	spots  []spot
-	hover  int
 
 	field   *ui.Field // the value being edited in the row sel
 	record  bool      // the next keys become the hotkey
@@ -63,7 +54,7 @@ type window struct {
 }
 
 func newWindow(x *ui.X, start string) (*window, error) {
-	w := &window{x: x, pages: pages(), size: image.Pt(winW, winH), hover: -1, icons: map[string]*image.RGBA{}}
+	w := &window{x: x, pages: pages(), size: image.Pt(winW, winH), icons: map[string]*image.RGBA{}}
 	if err := w.loadTheme(); err != nil {
 		return nil, err
 	}
@@ -95,11 +86,11 @@ func (w *window) loadTheme() error {
 	if err != nil {
 		return err
 	}
-	if w.bold == nil || t.Font != w.theme.Font {
-		w.bold, w.thin = ui.OpenFonts(t.Font, true), ui.OpenFonts(t.Font, false)
-	}
 	t.Background.A = 0xff
-	w.theme = t
+	if w.Paint == nil || t.Font != w.Font {
+		w.Paint = ui.NewPaint(t)
+	}
+	w.Theme = t
 	return nil
 }
 
@@ -263,22 +254,6 @@ func (w *window) activate(i int) {
 
 // --- drawing ---
 
-func dim(c color.NRGBA, a uint8) color.NRGBA { c.A = a; return c }
-
-func (w *window) spot(r image.Rectangle, do func()) bool {
-	w.spots = append(w.spots, spot{r, do})
-	return len(w.spots)-1 == w.hover
-}
-
-func (w *window) button(img *image.RGBA, r image.Rectangle, label string, do func()) {
-	c := dim(w.theme.Highlight, w.theme.Highlight.A/2)
-	if w.spot(r, do) {
-		c = w.theme.Highlight
-	}
-	ui.RoundRect(img, r, 6, c)
-	w.bold.Center(img, label, (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, textPx, r.Dx(), w.theme.Text)
-}
-
 func (w *window) height() (h int) {
 	for _, r := range w.rows {
 		h += r.h
@@ -290,9 +265,8 @@ func (w *window) height() (h int) {
 func (w *window) view() image.Rectangle { return image.Rect(navW, 64, w.size.X, w.size.Y-36) }
 
 func (w *window) draw() {
-	img := image.NewRGBA(image.Rectangle{Max: w.size})
-	ui.RoundRect(img, img.Rect, 0, w.theme.Background)
-	w.spots = w.spots[:0]
+	img := w.Begin(w.size)
+	ui.RoundRect(img, img.Rect, 0, w.Background)
 	v := w.view()
 	w.scroll = max(0, min(w.scroll, w.height()-v.Dy()))
 
@@ -305,7 +279,7 @@ func (w *window) draw() {
 		if i == w.sel {
 			for _, a := range w.matches {
 				m := image.Rect(at.Max.X-valueW, y, at.Max.X, y+itemH-4)
-				w.button(part, m, w.thin.Clip(a.Local, textPx, valueW-20), func() { w.addItem(r.option, a.ID) })
+				w.Button(part, m, w.Thin.Clip(a.Local, textPx, valueW-20), func() { w.addItem(r.option, a.ID) })
 				y += itemH
 			}
 		}
@@ -313,28 +287,24 @@ func (w *window) draw() {
 	if h := w.height(); h > v.Dy() {
 		long := v.Dy() * v.Dy() / h
 		top := v.Min.Y + w.scroll*(v.Dy()-long)/(h-v.Dy())
-		ui.RoundRect(img, image.Rect(v.Max.X-8, top, v.Max.X-4, top+long), 2, w.theme.Highlight)
+		ui.RoundRect(img, image.Rect(v.Max.X-8, top, v.Max.X-4, top+long), 2, w.Highlight)
 	}
-	// Spots that have scrolled out of sight must not react.
-	w.spots = slices.Clone(w.spots)
-	for i := range w.spots {
-		w.spots[i].Rectangle = w.spots[i].Intersect(v)
-	}
+	w.ClipSpots(0, v)
 
-	ui.RoundRect(img, image.Rect(0, 0, navW, w.size.Y), 0, dim(w.theme.Highlight, w.theme.Highlight.A/4))
+	ui.RoundRect(img, image.Rect(0, 0, navW, w.size.Y), 0, ui.Fade(w.Highlight, w.Highlight.A/4))
 	for i, p := range w.pages {
 		r := image.Rect(10, 14+i*42, navW-10, 14+i*42+38)
-		hover := w.spot(r, func() { w.open(i) })
+		hover := w.Spot(r, func() { w.open(i) })
 		if i == w.page {
-			ui.RoundRect(img, r, 8, w.theme.Highlight)
+			ui.RoundRect(img, r, 8, w.Highlight)
 		} else if hover {
-			ui.RoundRect(img, r, 8, dim(w.theme.Highlight, w.theme.Highlight.A/2))
+			ui.RoundRect(img, r, 8, ui.Fade(w.Highlight, w.Highlight.A/2))
 		}
-		w.thin.Left(img, p.name, r.Min.X+14, (r.Min.Y+r.Max.Y)/2, textPx, w.theme.Text)
+		w.Thin.Left(img, p.name, r.Min.X+14, (r.Min.Y+r.Max.Y)/2, textPx, w.Text)
 	}
-	w.bold.Left(img, w.pages[w.page].name, navW+margin, 34, 22, w.theme.Text)
+	w.Bold.Left(img, w.pages[w.page].name, navW+margin, 34, 22, w.Text)
 	if w.failure != "" {
-		w.thin.Left(img, w.thin.Clip(w.failure, 13, v.Dx()-2*margin), navW+margin, w.size.Y-18, 13, color.NRGBA{R: 0xff, G: 0x7b, B: 0x72, A: 0xff})
+		w.Thin.Left(img, w.Thin.Clip(w.failure, 13, v.Dx()-2*margin), navW+margin, w.size.Y-18, 13, ui.Red)
 	}
 	w.x.Put(w.win, w.gc, img)
 }
@@ -342,11 +312,11 @@ func (w *window) draw() {
 func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle) {
 	mid := (at.Min.Y + at.Max.Y) / 2
 	if r.kind == heading {
-		w.bold.Left(img, r.label, at.Min.X, mid+6, textPx, w.theme.Accent)
+		w.Bold.Left(img, r.label, at.Min.X, mid+6, textPx, w.Accent)
 		return
 	}
 	if i == w.sel {
-		ui.RoundRect(img, image.Rect(at.Min.X-12, mid-10, at.Min.X-9, mid+10), 1.5, w.theme.Accent)
+		ui.RoundRect(img, image.Rect(at.Min.X-12, mid-10, at.Min.X-9, mid+10), 1.5, w.Accent)
 	}
 	if r.kind == list && !r.add {
 		w.drawItem(img, i, r, at)
@@ -354,10 +324,10 @@ func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle) {
 	}
 	room := at.Dx() - valueW - 16
 	if r.help == "" {
-		w.thin.Left(img, w.thin.Clip(r.label, textPx, room), at.Min.X, mid, textPx, w.theme.Text)
+		w.Thin.Left(img, w.Thin.Clip(r.label, textPx, room), at.Min.X, mid, textPx, w.Text)
 	} else {
-		w.thin.Left(img, w.thin.Clip(r.label, textPx, room), at.Min.X, mid-9, textPx, w.theme.Text)
-		w.thin.Left(img, w.thin.Clip(r.help, helpPx, room), at.Min.X, mid+10, helpPx, dim(w.theme.Text, 0x90))
+		w.Thin.Left(img, w.Thin.Clip(r.label, textPx, room), at.Min.X, mid-9, textPx, w.Text)
+		w.Thin.Left(img, w.Thin.Clip(r.help, helpPx, room), at.Min.X, mid+10, helpPx, ui.Fade(w.Text, 0x90))
 	}
 	box := image.Rect(at.Max.X-valueW, mid-17, at.Max.X, mid+17)
 	choose := func(by int) func() { return func() { w.leave(); w.sel = i; w.step(w.rows[i], by) } }
@@ -365,10 +335,10 @@ func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle) {
 	case toggle:
 		on, _ := strconv.ParseBool(r.get())
 		sw := image.Rect(box.Max.X-46, mid-13, box.Max.X, mid+13)
-		w.spot(at, func() { w.activate(i) })
-		c, x := w.theme.Highlight, sw.Min.X+13
+		w.Spot(at, func() { w.activate(i) })
+		c, x := w.Highlight, sw.Min.X+13
 		if on {
-			c, x = w.theme.Accent, sw.Max.X-13
+			c, x = w.Accent, sw.Max.X-13
 		}
 		ui.RoundRect(img, sw, 13, c)
 		ui.RoundRect(img, image.Rect(x-10, mid-10, x+10, mid+10), 10, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
@@ -384,16 +354,16 @@ func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle) {
 			}
 			less, more = "‹", "›"
 		}
-		w.button(img, image.Rect(box.Min.X, box.Min.Y, box.Min.X+34, box.Max.Y), less, choose(-1))
-		w.button(img, image.Rect(box.Max.X-34, box.Min.Y, box.Max.X, box.Max.Y), more, choose(1))
-		w.thin.Center(img, w.thin.Clip(label, textPx, valueW-80), (box.Min.X+box.Max.X)/2, mid, textPx, valueW-76, w.theme.Text)
+		w.Button(img, image.Rect(box.Min.X, box.Min.Y, box.Min.X+34, box.Max.Y), less, choose(-1))
+		w.Button(img, image.Rect(box.Max.X-34, box.Min.Y, box.Max.X, box.Max.Y), more, choose(1))
+		w.Thin.Center(img, w.Thin.Clip(label, textPx, valueW-80), (box.Min.X+box.Max.X)/2, mid, textPx, valueW-76, w.Text)
 	default:
-		w.spot(box, func() {
+		w.Spot(box, func() {
 			if w.field == nil || w.sel != i {
 				w.activate(i)
 			}
 		})
-		ui.RoundRect(img, box, 6, dim(w.theme.Highlight, w.theme.Highlight.A/2))
+		ui.RoundRect(img, box, 6, ui.Fade(w.Highlight, w.Highlight.A/2))
 		in := image.Rect(box.Min.X+10, box.Min.Y, box.Max.X-10, box.Max.Y)
 		if r.kind == colour {
 			v := r.get()
@@ -402,24 +372,24 @@ func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle) {
 			}
 			if c, err := conf.ParseColor(v); err == nil {
 				sq := image.Rect(box.Max.X-30, mid-11, box.Max.X-8, mid+11)
-				ui.RoundRect(img, sq.Inset(-1), 5, dim(w.theme.Text, 0x60))
+				ui.RoundRect(img, sq.Inset(-1), 5, ui.Fade(w.Text, 0x60))
 				ui.RoundRect(img, sq, 4, c)
 			}
 			in.Max.X -= 28
 		}
 		switch {
 		case w.field != nil && w.sel == i:
-			w.field.Draw(img, w.thin, in, textPx, w.theme.Text, w.theme.Accent)
+			w.field.Draw(img, w.Thin, in, textPx, w.Text, w.Accent)
 		case w.record && w.sel == i:
-			w.thin.Left(img, "Press the keys…", in.Min.X, mid, textPx, w.theme.Accent)
+			w.Thin.Left(img, "Press the keys…", in.Min.X, mid, textPx, w.Accent)
 		case r.add:
 			hint := "Type to add"
 			if r.key == "item" {
 				hint = "Type to search"
 			}
-			w.thin.Left(img, hint, in.Min.X, mid, textPx, dim(w.theme.Text, 0x70))
+			w.Thin.Left(img, hint, in.Min.X, mid, textPx, ui.Fade(w.Text, 0x70))
 		default:
-			w.thin.Left(img, w.thin.Clip(r.get(), textPx, in.Dx()), in.Min.X, mid, textPx, w.theme.Text)
+			w.Thin.Left(img, w.Thin.Clip(r.get(), textPx, in.Dx()), in.Min.X, mid, textPx, w.Text)
 		}
 	}
 }
@@ -438,9 +408,9 @@ func (w *window) drawItem(img *image.RGBA, i int, r row, at image.Rectangle) {
 		}
 		name, x = label, x+34
 	}
-	w.thin.Left(img, w.thin.Clip(name, textPx, at.Max.X-x-120), x, mid, textPx, w.theme.Text)
+	w.Thin.Left(img, w.Thin.Clip(name, textPx, at.Max.X-x-120), x, mid, textPx, w.Text)
 	small := func(k int, label string, do func()) {
-		w.button(img, image.Rect(at.Max.X-34*k+4, mid-15, at.Max.X-34*(k-1), mid+15), label, func() { w.leave(); w.sel = i; do() })
+		w.Button(img, image.Rect(at.Max.X-34*k+4, mid-15, at.Max.X-34*(k-1), mid+15), label, func() { w.leave(); w.sel = i; do() })
 	}
 	small(3, "↑", func() { w.step(r, -1) })
 	small(2, "↓", func() { w.step(r, 1) })
@@ -456,8 +426,8 @@ func (w *window) appIcon(id string) (*image.RGBA, string) {
 		return nil, id + " (not installed)"
 	}
 	if w.icons[id] == nil {
-		if w.icons[id] = ui.LoadIcon(apps.FindIcon(a.Icon, w.theme.IconTheme, 24), 24); w.icons[id] == nil {
-			w.icons[id] = ui.LetterIcon(w.bold, a.Local, 24)
+		if w.icons[id] = ui.LoadIcon(apps.FindIcon(a.Icon, w.IconTheme, 24), 24); w.icons[id] == nil {
+			w.icons[id] = ui.LetterIcon(w.Bold, a.Local, 24)
 		}
 	}
 	return w.icons[id], a.Local
@@ -557,10 +527,6 @@ func (w *window) key(e xproto.KeyPressEvent) bool {
 	return true
 }
 
-func (w *window) spotAt(x, y int16) int {
-	return slices.IndexFunc(w.spots, func(s spot) bool { return (image.Point{X: int(x), Y: int(y)}).In(s.Rectangle) })
-}
-
 // handle reports whether the window stays open.
 func (w *window) handle(ev xgb.Event) bool {
 	switch e := ev.(type) {
@@ -579,9 +545,7 @@ func (w *window) handle(ev xgb.Event) bool {
 		switch e.Detail {
 		case 1:
 			w.failure = ""
-			if i := w.spotAt(e.EventX, e.EventY); i >= 0 {
-				w.spots[i].do()
-			} else {
+			if !w.Click(e.EventX, e.EventY) {
 				w.leave()
 			}
 		case 4:
@@ -593,13 +557,11 @@ func (w *window) handle(ev xgb.Event) bool {
 		}
 		w.draw()
 	case xproto.MotionNotifyEvent:
-		if i := w.spotAt(e.EventX, e.EventY); i != w.hover {
-			w.hover = i
+		if w.Point(e.EventX, e.EventY) {
 			w.draw()
 		}
 	case xproto.LeaveNotifyEvent:
-		if w.hover >= 0 {
-			w.hover = -1
+		if w.Leave() {
 			w.draw()
 		}
 	case xproto.SelectionNotifyEvent:

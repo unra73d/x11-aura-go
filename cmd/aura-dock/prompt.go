@@ -31,7 +31,7 @@ func (d *Dock) drawPrompt(img *image.RGBA) {
 	p, w := d.menu.prompt, img.Rect.Dx()
 	const pad = 12
 	d.fonts.Left(img, d.fonts.Clip("Password for "+p.net.label(), menuPx, w-2*pad-36), pad, 18, menuPx, d.cfg.Text)
-	lang := d.layoutName()
+	lang := d.x.LayoutName(d.group)
 	d.fonts.Left(img, lang, w-pad-d.fonts.Width(lang, 12), 18, 12, d.cfg.Accent)
 
 	field := image.Rect(pad, 34, w-pad, 62)

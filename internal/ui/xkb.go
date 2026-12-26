@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
@@ -74,4 +75,24 @@ func (x *Xkb) Group() int {
 func (x *Xkb) Lock(group int) {
 	x.send(xkbLatchLockState, false, xkbCoreKbd&0xff, xkbCoreKbd>>8,
 		0, 0, 1, byte(group), 0, 0, 0, 0, 0, 0)
+}
+
+func (x *X) Layouts() []string {
+	p := strings.Split(string(x.Prop(x.Root, "_XKB_RULES_NAMES", 256)), "\x00")
+	if len(p) < 3 {
+		return nil
+	}
+	return strings.Split(p[2], ",")
+}
+
+// LayoutName is the short name of a layout, such as EN.
+func (x *X) LayoutName(group int) string {
+	l := x.Layouts()
+	if group >= len(l) {
+		return "?"
+	}
+	if text := strings.ToUpper(l[group]); text != "US" && text != "GB" {
+		return text
+	}
+	return "EN"
 }

@@ -147,7 +147,7 @@ func (d *Dock) trayVolume(img *image.RGBA, r image.Rectangle) {
 }
 
 func (d *Dock) trayKeyboard(img *image.RGBA, r image.Rectangle) {
-	d.thin.Center(img, d.layoutName(), (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, r.Dx()*64/100, r.Dx()+4, d.cfg.Text)
+	d.thin.Center(img, d.x.LayoutName(d.group), (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, r.Dx()*64/100, r.Dx()+4, d.cfg.Text)
 }
 
 func (d *Dock) trayClock(img *image.RGBA, r image.Rectangle) {

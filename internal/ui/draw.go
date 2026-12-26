@@ -18,6 +18,20 @@ import (
 type Fonts struct {
 	font  *opentype.Font
 	faces map[int]font.Face
+
+	Cache  bool // keep drawn glyphs, for windows with much text
+	glyphs map[glyphKey]*glyph
+}
+
+type glyphKey struct {
+	px int
+	r  rune
+}
+
+type glyph struct {
+	mask    *image.Alpha
+	at      image.Point // of the mask, from the pen
+	advance fixed.Int26_6
 }
 
 // OpenFonts opens the given file, or else a system font in bold or regular weight.
@@ -62,10 +76,20 @@ func (fs *Fonts) face(px int) font.Face {
 }
 
 func (fs *Fonts) Width(s string, px int) int {
-	if f := fs.face(px); f != nil {
-		return font.MeasureString(f, s).Ceil()
+	f := fs.face(px)
+	if f == nil {
+		return 0
 	}
-	return 0
+	if fs.Cache {
+		w := fixed.Int26_6(0)
+		for _, r := range s {
+			if g := fs.glyph(px, r); g != nil {
+				w += g.advance
+			}
+		}
+		return w.Ceil()
+	}
+	return font.MeasureString(f, s).Ceil()
 }
 
 // Clip shortens s with an ellipsis until it fits maxW.
@@ -94,6 +118,10 @@ func (fs *Fonts) Left(dst *image.RGBA, s string, x, cy, px int, c color.Color) {
 	if f == nil {
 		return
 	}
+	if fs.Cache {
+		fs.leftCached(dst, s, x, cy, px, c)
+		return
+	}
 	caps, _ := font.BoundString(f, "H")
 	d := font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: f}
 	d.Dot = fixed.P(x, cy-caps.Min.Y.Round()/2)
@@ -106,18 +134,49 @@ func RoundRect(dst *image.RGBA, r image.Rectangle, rad float64, c color.NRGBA) {
 	cx, cy := float64(r.Min.X+r.Max.X)/2, float64(r.Min.Y+r.Max.Y)/2
 	hw, hh := float64(r.Dx())/2-rad, float64(r.Dy())/2-rad
 	in := r.Intersect(dst.Rect)
+	// Only the corners need care: the rest of a row is filled at once.
+	edge := int(math.Ceil(rad))
 	for y := in.Min.Y; y < in.Max.Y; y++ {
-		for x := in.Min.X; x < in.Max.X; x++ {
-			dx := math.Max(math.Abs(float64(x)+.5-cx)-hw, 0)
+		from, to := in.Min.X, in.Max.X
+		if y < r.Min.Y+edge || y >= r.Max.Y-edge {
+			from, to = min(max(from, r.Min.X+edge), in.Max.X), max(min(to, r.Max.X-edge), in.Min.X)
+			if from > to {
+				from, to = in.Max.X, in.Max.X
+			}
 			dy := math.Max(math.Abs(float64(y)+.5-cy)-hh, 0)
-			cov := rad + .5 - math.Hypot(dx, dy)
-			if rad == 0 {
-				cov = 1
+			for x := in.Min.X; x < in.Max.X; x++ {
+				if x == from {
+					x = to
+					if x >= in.Max.X {
+						break
+					}
+				}
+				dx := math.Max(math.Abs(float64(x)+.5-cx)-hw, 0)
+				if cov := rad + .5 - math.Hypot(dx, dy); cov > 0 {
+					Blend(dst, x, y, c, math.Min(cov, 1))
+				}
 			}
-			if cov <= 0 {
-				continue
-			}
-			Blend(dst, x, y, c, math.Min(cov, 1))
+		}
+		if from < to {
+			fill(dst, from, to, y, c)
+		}
+	}
+}
+
+// fill blends one colour over a part of a row.
+func fill(dst *image.RGBA, from, to, y int, c color.NRGBA) {
+	row := dst.Pix[dst.PixOffset(from, y):][:4*(to-from)]
+	if c.A == 255 {
+		for i := 0; i < len(row); i += 4 {
+			row[i], row[i+1], row[i+2], row[i+3] = c.R, c.G, c.B, 255
+		}
+		return
+	}
+	a := uint32(c.A)
+	add := [4]uint32{uint32(c.R)*a + 127, uint32(c.G)*a + 127, uint32(c.B)*a + 127, 255*a + 127}
+	for i := 0; i < len(row); i += 4 {
+		for k := range add {
+			row[i+k] = uint8((add[k] + uint32(row[i+k])*(255-a)) / 255)
 		}
 	}
 }
@@ -229,4 +288,37 @@ func (fs *Fonts) Wrap(s string, px, maxW, max int) (lines []string) {
 		lines[max-1] = fs.Clip(lines[max-1]+" …", px, maxW)
 	}
 	return lines
+}
+
+func (fs *Fonts) glyph(px int, r rune) *glyph {
+	k := glyphKey{px, r}
+	if g, ok := fs.glyphs[k]; ok {
+		return g
+	}
+	if fs.glyphs == nil || len(fs.glyphs) > 3000 {
+		fs.glyphs = map[glyphKey]*glyph{}
+	}
+	var g *glyph
+	if at, mask, mp, advance, ok := fs.face(px).Glyph(fixed.Point26_6{}, r); ok {
+		g = &glyph{mask: image.NewAlpha(image.Rectangle{Max: at.Size()}), at: at.Min, advance: advance}
+		draw.Draw(g.mask, g.mask.Rect, mask, mp, draw.Src) // the face uses its own mask again
+	}
+	fs.glyphs[k] = g
+	return g
+}
+
+func (fs *Fonts) leftCached(dst *image.RGBA, s string, x, cy, px int, c color.Color) {
+	pen, src := fixed.I(x), image.NewUniform(c)
+	if h := fs.glyph(px, 'H'); h != nil {
+		cy -= h.at.Y / 2
+	}
+	for _, r := range s {
+		g := fs.glyph(px, r)
+		if g == nil {
+			continue
+		}
+		at := g.mask.Rect.Add(image.Pt(pen.Round(), cy).Add(g.at))
+		draw.DrawMask(dst, at, src, image.Point{}, g.mask, image.Point{}, draw.Over)
+		pen += g.advance
+	}
 }
