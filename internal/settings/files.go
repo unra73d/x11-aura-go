@@ -14,6 +14,8 @@ import (
 	"unicode"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	aura "github.com/unra73d/x11-aura-go/internal/light"
+	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font/sfnt"
@@ -93,7 +95,7 @@ func (w *window) forgetThumbs() {
 	defer t.mu.Unlock()
 	t.want = nil
 	for p, img := range t.done { // what was never made may be wanted later
-		if img == nil || len(t.done) > 200 {
+		if img == nil || len(t.done) > 200 || sky.Is(p) { // the sky follows the theme
 			delete(t.done, p)
 		}
 	}
@@ -121,6 +123,10 @@ func (t *thumbs) work(ready func()) {
 
 // smallPicture reads a picture and cuts it to the shape of size.
 func smallPicture(path string, size image.Point) *image.RGBA {
+	if sky.Is(path) {
+		theme, _ := conf.LoadTheme()
+		return sky.Draw(path, sky.Own(), aura.Of(theme), size)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil

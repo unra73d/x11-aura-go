@@ -52,6 +52,7 @@ type Ring struct {
 	Out    int         // how far the light goes
 	In     [4]int      // and how far inside, at the top, right, bottom and left
 	Colors Palette
+	Edge   *Edge // if set, the spots take their colours from it instead
 
 	row  []cell // along the edge, clockwise from the top left corner
 	fade [256]float32
@@ -90,15 +91,19 @@ func (l *Ring) Set(t, level, strength float64) {
 		if v < .004 {
 			continue
 		}
+		color := l.Colors[b]
 		at := (f + .5 + .3*math.Sin(t/(3+float64(b))+f*3)) * gap
 		width := (.4 + .4*v) * gap
+		if l.Edge != nil {
+			color = l.near(at)
+		}
 		for i := int(at - 3.4*width); i <= int(at+3.4*width); i++ {
 			d := (float64(i) + .5 - at) / width
 			c := &l.row[((i%n)+n)%n]
 			w := float32(v * math.Exp(-d*d/2))
-			c.r += w * float32(l.Colors[b][0])
-			c.g += w * float32(l.Colors[b][1])
-			c.b += w * float32(l.Colors[b][2])
+			c.r += w * float32(color[0])
+			c.g += w * float32(color[1])
+			c.b += w * float32(color[2])
 		}
 	}
 	for i := range l.row {

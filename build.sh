@@ -6,12 +6,12 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.9.5
+VERSION=0.12.0
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
-for p in auth dock notify run switch clip glow shot menu settings files get; do
+for p in auth dock notify run switch clip glow shot menu settings files view get; do
 	ln -sfn aura "bin/aura-$p"
 done
 [ "${1:-}" = deb ] || exit 0
@@ -36,8 +36,8 @@ else
 fi
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
-install -Dm644 packaging/aura-files.desktop "$root/usr/share/applications/aura-files.desktop"
-install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/aura-files.svg packaging/aura-settings.svg
+install -Dm644 -t "$root/usr/share/applications" packaging/aura-files.desktop packaging/aura-view.desktop packaging/aura-mimeapps.list
+install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/aura-files.svg packaging/aura-settings.svg packaging/aura-view.svg
 install -Dm644 packaging/aura.portal "$root/usr/share/xdg-desktop-portal/portals/aura.portal"
 install -Dm644 packaging/aura-portals.conf "$root/usr/share/xdg-desktop-portal/aura-portals.conf"
 mkdir "$root/DEBIAN"
@@ -56,7 +56,7 @@ Suggests: network-manager, xdg-desktop-portal-gtk, adwaita-icon-theme
 Homepage: https://github.com/unra73d/x11-aura-go
 Description: small X11 desktop written in Go
  A session, a dock with a tray, notifications, a launcher, a file manager,
- clipboard history, screenshots, a password dialog, settings, and a glow that
+ a picture viewer, clipboard history, screenshots, a password dialog, settings, and a glow that
  follows the sound. It is one static program and uses no toolkit. The window
  manager and the compositor are the ones that you like.
 C

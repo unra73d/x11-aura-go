@@ -288,6 +288,9 @@ func (w *window) save(o *option, vals ...string) {
 		}
 	}
 	w.report(o.set(vals...))
+	if o.file == "theme" {
+		w.forgetThumbs()
+	}
 }
 
 func testNotification(w *window) {

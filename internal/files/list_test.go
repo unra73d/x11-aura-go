@@ -2,6 +2,7 @@ package files
 
 import (
 	"fmt"
+	"github.com/unra73d/x11-aura-go/internal/fileops"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +15,7 @@ func TestNatural(t *testing.T) {
 	want := strings.Fields("_x 1 01 2 9a 10 a a1 a2 a10 a10b b г ґ д е є и і ї й я")
 	got := slices.Clone(want)
 	slices.Reverse(got)
-	slices.SortFunc(got, natural)
+	slices.SortFunc(got, fileops.Natural)
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %v\nwant %v", got, want)
 	}

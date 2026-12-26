@@ -13,6 +13,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -105,7 +106,7 @@ func pages(t *trial) []page {
 			{kind: colour, file: "theme", key: "accent", label: "Accent", help: "Marks and switches", value: "#8fc7ff"},
 			{kind: colour, file: "theme", key: "highlight", label: "Highlight", help: "Behind what is chosen", value: "#ffffff30"},
 			{kind: heading, label: "Wallpaper"},
-			{kind: chooser, file: "session", key: "wallpaper", label: "Picture", check: fileOrNothing, name: fileName, open: chooseWallpaper},
+			{kind: chooser, file: "session", key: "wallpaper", label: "Picture", check: wallpaper, name: wallpaperName, open: chooseWallpaper},
 			{kind: colour, file: "session", key: "wallpaper_color", label: "Colour", help: "Without a picture", value: "#20242c"},
 			{kind: heading, label: "Font and icons"},
 			{kind: chooser, file: "theme", key: "font", label: "Font", check: fileOrNothing, name: fontName, open: chooseFont},
@@ -151,7 +152,6 @@ func pages(t *trial) []page {
 			{kind: pick, file: "notify", key: "corner", label: "Corner", value: "top-right", choices: []string{"top-left|Top left", "top-right|Top right", "bottom-left|Bottom left", "bottom-right|Bottom right"}},
 			{kind: number, file: "notify", key: "timeout", label: "Time on the screen", value: "7", low: 1, high: 600, stops: []int{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 60}, show: seconds},
 			{kind: number, file: "notify", key: "max", label: "How many at once", value: "5", low: 1, high: 20, step: 1, from: 1, to: 10},
-			{kind: pick, file: "notify", key: "aura", label: "Aura", help: "Light that fades while the time runs out", value: "spectrum", choices: []string{"spectrum|All colours", "icon|Colour of the icon", "accent|Accent", "none|None"}},
 			{kind: button, label: "See how it looks", value: "Show one", open: testNotification},
 		}},
 		{name: "Search and windows", options: []option{
@@ -169,7 +169,7 @@ func pages(t *trial) []page {
 			{kind: number, file: "clip", key: "rows", label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
 		}},
 		{name: "Screens", fresh: t.options},
-		{name: "Sound glow", fresh: glowOptions},
+		{name: "Aura", fresh: glowOptions},
 		{name: "Voice", fresh: voiceOptions},
 		{name: "Hotkeys", options: []option{
 			{kind: toggle, file: "session", key: "media_keys", label: "Volume, brightness and player keys", value: "true"},
@@ -259,6 +259,21 @@ func fileOrNothing(s string) error {
 		return errors.New("this is not a file")
 	}
 	return nil
+}
+
+// wallpaper takes a file, nothing, or the sky.
+func wallpaper(s string) error {
+	if sky.Is(s) {
+		return nil
+	}
+	return fileOrNothing(s)
+}
+
+func wallpaperName(s string) string {
+	if l := sky.Label(s); l != "" {
+		return l
+	}
+	return fileName(s)
 }
 
 func fileName(s string) string {
@@ -377,7 +392,7 @@ func save(file string, change func(*conf.File), quiet bool) error {
 	switch file {
 	case "session", "theme":
 		if file == "theme" {
-			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-files")
+			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-files", "aura-view")
 		}
 		out, err := exec.Command("aura-session", "reload").CombinedOutput()
 		if err != nil && !strings.Contains(string(out), "not running") {

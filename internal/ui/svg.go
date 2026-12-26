@@ -67,6 +67,32 @@ func DrawSVG(r io.Reader, size int) (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
+	img, _ := drawRoot(root, size)
+	return img, nil
+}
+
+// DrawSVGWhole draws a picture whose longer side gets the given size. It also tells the size that it asks for.
+func DrawSVGWhole(r io.Reader, size int) (*image.RGBA, image.Point, error) {
+	root, err := parseSVG(r)
+	if err != nil {
+		return nil, image.Point{}, err
+	}
+	img, box := drawRoot(root, size)
+	w, h := box.X, box.Y
+	k := float64(size) / max(w, h)
+	at := image.Rect(0, 0, min(size, max(1, int(w*k+.5))), min(size, max(1, int(h*k+.5))))
+	at = at.Add(image.Pt((size-at.Dx())/2, (size-at.Dy())/2))
+	cut := image.NewRGBA(image.Rect(0, 0, at.Dx(), at.Dy()))
+	draw.Draw(cut, cut.Rect, img, at.Min, draw.Src)
+	if v := length(root.attr["width"], 0); v > 0 && !strings.HasSuffix(root.attr["width"], "%") {
+		w, h = v, v*h/w
+	}
+	return cut, image.Pt(max(1, int(w+.5)), max(1, int(h+.5))), nil
+}
+
+type extent struct{ X, Y float64 }
+
+func drawRoot(root *node, size int) (*image.RGBA, extent) {
 	s := &svg{ids: map[string]*node{}, img: image.NewRGBA(image.Rect(0, 0, size, size)), left: 20000}
 	s.index(root)
 	w, h := length(root.attr["width"], 0), length(root.attr["height"], 0)
@@ -81,7 +107,7 @@ func DrawSVG(r io.Reader, size int) (*image.RGBA, error) {
 	m := matrix{k, 0, 0, k, (float64(size)-box[2]*k)/2 - box[0]*k, (float64(size)-box[3]*k)/2 - box[1]*k}
 	st := style{"fill": "black", "stroke": "none", "stroke-width": "1", "color": "#dddddd"}
 	s.group(root, m, s.style(root, st), s.img)
-	return s.img, nil
+	return s.img, extent{box[2], box[3]}
 }
 
 func parseSVG(r io.Reader) (*node, error) {

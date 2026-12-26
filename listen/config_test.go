@@ -2,6 +2,7 @@ package main
 
 import (
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,7 +58,14 @@ func TestStreams(t *testing.T) {
 
 func TestAura(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, auraSize, auraSize))
-	at := func(r int) uint8 { return img.RGBAAt(auraSize/2+r, auraSize/2).A }
+	at := func(r int) int { // the mean of all directions
+		sum := 0
+		for i := range 360 {
+			sin, cos := math.Sincos(float64(i) * math.Pi / 180)
+			sum += int(img.RGBAAt(auraSize/2+int(float64(r)*cos), auraSize/2+int(float64(r)*sin)).A)
+		}
+		return sum / 360
+	}
 	var quiet, loud aura
 	for range 60 {
 		quiet.step(listening, 0)

@@ -17,6 +17,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -79,8 +80,7 @@ func run(screen, window bool, out string) error {
 			return err
 		}
 	}
-	tell(out)
-	return offer(x, events, b.Bytes())
+	return offer(x, events, tell(out), b.Bytes())
 }
 
 // newPath names the file after the time, and never one that exists.
@@ -134,28 +134,68 @@ func windowArea(x *ui.X, w xproto.Window) image.Rectangle {
 	return r
 }
 
-// tell shows a notification with the picture.
-func tell(path string) {
+// tell shows a notification with the picture. A click on it opens the file. The channel ends with the
+// notification.
+func tell(path string) <-chan struct{} {
+	gone := make(chan struct{})
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
-		return
+		close(gone)
+		return gone
 	}
-	defer bus.Close()
 	hints, body := map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(0))}, "Copied"
+	var actions []string
 	if path != "-" {
+		path, _ = filepath.Abs(path)
 		hints["image-path"] = dbus.MakeVariant(path)
 		body = "Copied, and saved as " + strings.Replace(path, conf.Home(), "~", 1)
+		actions = []string{"default", "Open"}
 	}
-	bus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call("org.freedesktop.Notifications.Notify", 0,
-		"Screenshot", uint32(0), "", "Screenshot", body, []string{}, hints, int32(-1))
+	const name, place = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+	signals := make(chan *dbus.Signal, 16)
+	bus.Signal(signals)
+	bus.AddMatchSignal(dbus.WithMatchInterface(name), dbus.WithMatchObjectPath(place))
+	id := uint32(0)
+	err = bus.Object(name, place).Call(name+".Notify", 0, "Screenshot", uint32(0), "", "Screenshot", body, actions, hints, int32(-1)).Store(&id)
+	if err != nil || path == "-" {
+		bus.Close()
+		close(gone)
+		return gone
+	}
+	go func() {
+		defer close(gone)
+		defer bus.Close()
+		for s := range signals {
+			if len(s.Body) < 2 || s.Body[0] != id {
+				continue
+			}
+			switch s.Name {
+			case name + ".ActionInvoked":
+				open(path)
+			case name + ".NotificationClosed":
+				return
+			}
+		}
+	}()
+	return gone
+}
+
+// open shows the file in the program for pictures.
+func open(path string) {
+	if l := apps.Handlers("image/png"); len(l) > 0 {
+		if err := l[0].Open([]string{path}, ""); err == nil {
+			return
+		}
+	}
+	apps.Start("", "aura-view", path)
 }
 
 // patience is how long the program waits for a choice, and how long it then keeps the picture in the clipboard.
 const patience = time.Minute
 
 // offer keeps the picture in the clipboard for a minute, or until something else is copied. Then it is gone
-// from there.
-func offer(x *ui.X, events <-chan xgb.Event, b []byte) error {
+// from there. It also waits for the end of the notification, which may still be clicked.
+func offer(x *ui.X, events <-chan xgb.Event, gone <-chan struct{}, b []byte) error {
 	w, _ := x.Window("aura-shot", true, xproto.EventMaskPropertyChange)
 	c := ui.NewClipboard(x, w)
 	lost := false
@@ -164,8 +204,10 @@ func offer(x *ui.X, events <-chan xgb.Event, b []byte) error {
 		return errors.New("the clipboard is not free")
 	}
 	late := time.After(patience)
-	for !lost || c.Busy() {
+	for !lost || c.Busy() || gone != nil {
 		select {
+		case <-gone:
+			gone = nil
 		case ev, ok := <-events:
 			if !ok {
 				return nil

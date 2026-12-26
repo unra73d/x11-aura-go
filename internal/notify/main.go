@@ -17,9 +17,9 @@ type Config struct {
 	conf.Theme
 	Corner  string // top-right, top-left, bottom-right or bottom-left
 	Timeout time.Duration
-	Max     int    // how many at once
-	Quiet   bool   // only the critical ones
-	Aura    string // its colours: spectrum, icon, accent, or none for no light
+	Max     int  // how many at once
+	Quiet   bool // only the critical ones
+	Light   bool // around the cards
 }
 
 func loadConfig() (*Config, error) {
@@ -27,7 +27,7 @@ func loadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{Theme: theme, Corner: "top-right", Timeout: 7 * time.Second, Max: 5, Aura: "spectrum"}
+	c := &Config{Theme: theme, Corner: "top-right", Timeout: 7 * time.Second, Max: 5, Light: true}
 	return c, conf.Load(conf.Path("notify"), c.set)
 }
 
@@ -52,10 +52,13 @@ func (c *Config) set(k, v string) (err error) {
 			err = fmt.Errorf("max must be 1..20")
 		}
 	case "aura":
-		if v != "spectrum" && v != "icon" && v != "accent" && v != "none" {
-			err = fmt.Errorf("aura must be spectrum, icon, accent or none, not %q", v)
+		switch v { // the colours were here before they moved to the theme
+		case "spectrum", "icon", "accent":
+			v = "true"
+		case "none":
+			v = "false"
 		}
-		c.Aura = v
+		c.Light, err = strconv.ParseBool(v)
 	case "quiet":
 		c.Quiet, err = strconv.ParseBool(v)
 	default:

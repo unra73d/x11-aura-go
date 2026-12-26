@@ -16,6 +16,8 @@ import (
 	"github.com/jezek/xgb/render"
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -133,6 +135,9 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 	}
 	s := xproto.Setup(c).DefaultScreen(c)
 	l := newLight(int(s.WidthInPixels), strength)
+	if theme, err := conf.LoadTheme(); err == nil {
+		l.colors = light.Of(theme)
+	}
 	panes, err := openPanes(c, s, top, bottom, depth, len(l.row)/4)
 	if err != nil {
 		return err
@@ -158,6 +163,11 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 			return p.Err()
 		case <-gone:
 			return errors.New("the X server is gone")
+		case <-p.Reload:
+			if theme, err := conf.LoadTheme(); err == nil {
+				l.colors = light.Of(theme)
+			}
+			continue
 		case err := <-ended:
 			return errors.Join(errors.New("the sound has ended"), err)
 		case <-timer.C:

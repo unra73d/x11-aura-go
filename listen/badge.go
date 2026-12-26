@@ -10,6 +10,7 @@ import (
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -82,6 +83,9 @@ func (b *Badge) show(l look, loud float64) {
 func (b *Badge) run() {
 	img := image.NewRGBA(image.Rect(0, 0, auraSize, auraSize))
 	for range b.wake {
+		if t, err := conf.LoadTheme(); err == nil { // it may have changed
+			b.theme = t
+		}
 		var a aura
 		for frame := 0; ; frame++ {
 			b.mu.Lock()
@@ -111,8 +115,83 @@ func (b *Badge) run() {
 type aura struct {
 	past  [waves]float64
 	now   float64
-	turn  float64 // where the light is that goes around
-	alive float64 // grows at the start
+	turn  float64           // where the light is that goes around
+	alive float64           // grows at the start
+	ring  [turns][3]float64 // the colours around the sign
+	reach [turns]float64    // how far the light goes there; the edge is torn like a flame
+}
+
+const turns = 1024
+
+// places tells for each pixel its direction and how far it is from the middle.
+var places = sync.OnceValue(func() *[auraSize * auraSize]struct{ turn, dist float32 } {
+	var p [auraSize * auraSize]struct{ turn, dist float32 }
+	for i := range p {
+		dx, dy := float64(i%auraSize)+.5-auraSize/2, float64(i/auraSize)+.5-auraSize/2
+		p[i].turn = float32(math.Mod(math.Atan2(dy, dx)/(2*math.Pi)+1, 1) * turns)
+		p[i].dist = float32(math.Hypot(dx, dy))
+	}
+	return &p
+})
+
+// flames are the tongues of the light: how many there are around the sign, how high, and how they turn.
+var flames = [...]struct{ count, high, speed float64 }{{3, .34, .5}, {7, .42, -.8}, {13, .36, 1.3}, {29, .2, -2.1}}
+
+// tear computes the reach in each direction.
+func (a *aura) tear() {
+	t := a.time()
+	wild := .55 + .45*min(1, 1.5*a.now) // the voice makes it wilder
+	for i := range a.reach {
+		at := 2 * math.Pi * float64(i) / turns
+		// Without this bend the tongues would all have the same width.
+		at += .22*math.Sin(2*at+.7*t) + .13*math.Sin(5*at-1.1*t)
+		v := 0.
+		for k, f := range flames {
+			peak := 1 - math.Abs(math.Sin(at*f.count/2+f.speed*t+float64(k)*1.7))
+			v += f.high * peak * peak * (.6 + .4*math.Sin(t*(1.9+float64(k))+at*float64(k+1)))
+		}
+		a.reach[i] = .3 + wild*(.1+1.5*v)
+	}
+}
+
+func (a *aura) time() float64 { return a.turn / .16 * frameTime.Seconds() }
+
+// paint computes the colours: seven spots that drift around the sign, and flare up each for itself.
+func (a *aura) paint(l look, theme conf.Theme) {
+	colors := light.Of(theme)
+	if l == failed {
+		colors = light.Shades(color.NRGBA{R: 0xff, G: 0x3b, B: 0x20, A: 0xff})
+	}
+	t := a.time()
+	clear(a.ring[:])
+	const gap = float64(turns) / light.Bands
+	for b, c := range colors {
+		f := float64(b)
+		wave := (.5 + .5*math.Sin(t*(1.7+.31*math.Mod(f*1.618, 3))+f*2.4)) * (.5 + .5*math.Sin(t*(2.9-.27*math.Mod(f*2.236, 4))+f*4.1))
+		v := min(1, .3+.9*wave+.5*a.now)
+		at := (f + .35*math.Sin(t/(2+f/3)+f*3)) * gap
+		if l == thinking { // they run around, one after another
+			at, v = (f+.35*t)*gap, .25+.75*math.Pow(.5+.5*math.Cos(2*math.Pi*f/light.Bands-a.turn*.6), 2)
+		}
+		width := (.45 + .3*v) * gap
+		for i := range a.ring {
+			d := math.Mod(float64(i)-at, turns)
+			if d < -turns/2 {
+				d += turns
+			} else if d > turns/2 {
+				d -= turns
+			}
+			w := v * math.Exp(-d*d/(2*width*width))
+			for k := range c {
+				a.ring[i][k] += w * c[k]
+			}
+		}
+	}
+	for i := range a.ring {
+		for k, v := range a.ring[i] {
+			a.ring[i][k] = min(1, v)
+		}
+	}
 }
 
 func (a *aura) step(l look, loud float64) {
@@ -131,12 +210,11 @@ func (a *aura) step(l look, loud float64) {
 }
 
 func (a *aura) draw(img *image.RGBA, l look, t conf.Theme) {
-	light := ui.Bright(t.Accent)
-	switch l {
-	case thinking:
-		light = ui.Bright(t.Text)
-	case failed:
-		light = color.NRGBA{R: 0xff, G: 0x3b, B: 0x3b, A: 0xff}
+	a.paint(l, t)
+	a.tear()
+	sign := ui.Bright(t.Text)
+	if l == failed {
+		sign = color.NRGBA{R: 0xff, G: 0x3b, B: 0x3b, A: 0xff}
 	}
 	const half, fine = auraSize / 2, 2
 	var ramp [half*fine + 1]float64
@@ -149,32 +227,45 @@ func (a *aura) draw(img *image.RGBA, l look, t conf.Theme) {
 		n := min(int(at), waves-2)
 		voice := a.past[n] + (a.past[n+1]-a.past[n])*(at-float64(n))
 		fade := math.Max(0, 1-out/(half-core))
-		near := math.Exp(-out / 9) // always there, so that the microphone is seen to be on
-		ramp[i] = math.Min(1, fade*(.55*near+voice*.8*fade)) * a.alive
+		near := math.Exp(-out / 17) // always there, so that the microphone is seen to be on
+		ramp[i] = math.Min(1, fade*(.68*near+voice*.8*fade)) * a.alive
 	}
 	paper := t.Background
 	paper.A = 0xf0
+	// Farther out the tongues bend, each time to another side.
+	var bend [half + 1]int
+	for d := range bend {
+		out := max(0, float64(d)-core)
+		bend[d] = int(out / 3.2 * math.Sin(out*.035-a.time()*1.4))
+	}
+	place := places()
 	for y := range auraSize {
 		for x := range auraSize {
-			dx, dy := float64(x)+.5-half, float64(y)+.5-half
-			d := math.Hypot(dx, dy)
-			v := 0.
+			at := place[y*auraSize+x]
+			d := float64(at.dist)
+			p := img.Pix[img.PixOffset(x, y):][:4]
+			v, dir := 0., int(at.turn)
 			if d < half {
-				v = ramp[int(d*fine)]
-				if l == thinking && v > 0 {
-					c := .5 + .5*math.Cos(math.Atan2(dy, dx)-a.turn)
-					v = math.Min(1, v*(.25+2.4*c*c*c))
+				dir = (dir + bend[int(d)] + turns) % turns
+				far := core + (d-core)/a.reach[dir]
+				if d < core {
+					far = d
+				}
+				if far < half {
+					v = ramp[int(far*fine)] * min(1, (half-d)/24)
 				}
 			}
-			p := img.Pix[img.PixOffset(x, y):][:4]
-			p[0], p[1], p[2], p[3] = uint8(float64(light.R)*v+.5), uint8(float64(light.G)*v+.5), uint8(float64(light.B)*v+.5), uint8(255*v+.5)
+			c := &a.ring[dir%turns]
+			p[0], p[1], p[2] = uint8(255*c[0]*v+.5), uint8(255*c[1]*v+.5), uint8(255*c[2]*v+.5)
+			p[3] = max(p[0], p[1], p[2])
+			dx, dy := float64(x)+.5-half, float64(y)+.5-half
 			if in := core + .5 - d; in > 0 {
-				ui.Blend(img, x, y, light, math.Min(in, 1))
+				ui.Blend(img, x, y, sign, math.Min(in, 1))
 				if in := in - 1.6; in > 0 {
 					ui.Blend(img, x, y, paper, math.Min(in, 1))
 				}
 				if m := microphone(dx, dy, l == failed); m > 0 {
-					ui.Blend(img, x, y, light, m)
+					ui.Blend(img, x, y, sign, m)
 				}
 			}
 		}

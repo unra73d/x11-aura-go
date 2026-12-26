@@ -9,6 +9,9 @@ import (
 	"os"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/light"
+	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
 )
@@ -28,7 +31,21 @@ func drawWallpaper(cfg *Config) error {
 	all := x.Whole()
 	img := image.NewRGBA(all)
 	draw.Draw(img, all, image.NewUniform(cfg.Color), image.Point{}, draw.Src)
-	if cfg.Wallpaper != "" {
+	switch {
+	case cfg.Wallpaper == "":
+	case sky.Is(cfg.Wallpaper):
+		theme, err := conf.LoadTheme()
+		if err != nil {
+			log.Print(err)
+		}
+		done := map[image.Point]*image.RGBA{} // monitors of the same size
+		for _, m := range x.Screens() {
+			if done[m.Size()] == nil {
+				done[m.Size()] = sky.Draw(cfg.Wallpaper, sky.Own(), light.Of(theme), m.Size())
+			}
+			draw.Draw(img, m, done[m.Size()], image.Point{}, draw.Src)
+		}
+	default:
 		if src, err := readImage(cfg.Wallpaper); err != nil {
 			log.Print(err)
 		} else {

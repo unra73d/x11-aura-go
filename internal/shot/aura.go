@@ -22,8 +22,8 @@ const (
 )
 
 // newAura lights a window. Where the window ends with the screen, all of the light goes inside.
-func newAura(r, screen image.Rectangle) *aura {
-	a := &aura{r: r, born: time.Now(), ring: light.Ring{Size: r.Size(), Out: reach, Colors: light.Spectrum}}
+func newAura(r, screen image.Rectangle, colors light.Palette) *aura {
+	a := &aura{r: r, born: time.Now(), ring: light.Ring{Size: r.Size(), Out: reach, Colors: colors}}
 	for i, edge := range [4]bool{r.Min.Y <= screen.Min.Y, r.Max.X >= screen.Max.X, r.Max.Y >= screen.Max.Y, r.Min.X <= screen.Min.X} {
 		a.ring.In[i] = inside
 		if edge {

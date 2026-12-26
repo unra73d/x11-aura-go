@@ -11,6 +11,7 @@ import (
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
 )
@@ -85,6 +86,7 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 
 	// The screen stays dark until something is dragged. Before that only the light around a window shows what
 	// a click would take.
+	colors := light.Of(theme)
 	var light *aura
 	beat := time.NewTimer(time.Hour)
 	beat.Stop()
@@ -116,7 +118,7 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 				}
 			}
 		}
-		light = newAura(r, shot.Rect)
+		light = newAura(r, shot.Rect, colors)
 		glow()
 	}
 	var old image.Rectangle

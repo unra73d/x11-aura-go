@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pictures
+Name[uk]=Картинки
+Comment=Look at pictures
+Exec=aura-view %F
+Icon=aura-view
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;
+Keywords=image;photo;viewer;

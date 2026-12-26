@@ -12,6 +12,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -619,7 +620,7 @@ const (
 func chooseWallpaper(w *window) {
 	o := w.rows[w.sel].option
 	dir := conf.UserFolder("PICTURES", "Pictures")
-	if v := conf.Expand(o.get()); v != "" {
+	if v := conf.Expand(o.get()); v != "" && !sky.Is(v) {
 		dir = filepath.Dir(v)
 	} else if pics, _ := look(dir); len(pics) == 0 && dirExists("/usr/share/backgrounds") {
 		dir = "/usr/share/backgrounds"
@@ -665,6 +666,9 @@ func (g *gallery) draw(w *window, img *image.RGBA) {
 	part := img.SubImage(v).(*image.RGBA)
 	type cell struct{ name, path, kind string }
 	cells := []cell{}
+	for _, l := range sky.Looks {
+		cells = append(cells, cell{l.Label, l.Name, "picture"})
+	}
 	if g.dir != "/" {
 		cells = append(cells, cell{"One folder up", filepath.Dir(g.dir), "up"})
 	}

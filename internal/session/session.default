@@ -23,7 +23,8 @@ frieren = false
 # For example: -split, or -edge top. See aura-glow -h
 glow_args =
 
-# A PNG or JPEG file. The colour is used without one.
+# A PNG or JPEG file, or a sky that is made for you and this computer: aura (northern lights) or
+# aura-silk. The colour is used without one.
 wallpaper =
 wallpaper_color = #20242c
 

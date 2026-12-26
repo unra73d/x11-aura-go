@@ -14,11 +14,12 @@ const zoom = 8
 // Light is a row of colours along one edge of the screen.
 type Light struct {
 	strength float64
-	row      []byte // premultiplied BGRA
+	colors   light.Palette // from the lowest band to the highest
+	row      []byte        // premultiplied BGRA
 }
 
 func newLight(width int, strength float64) *Light {
-	return &Light{strength, make([]byte, 4*((width+zoom-1)/zoom))}
+	return &Light{strength, light.Spectrum, make([]byte, 4*((width+zoom-1)/zoom))}
 }
 
 // fade returns the brightness by distance from the edge, as BGRA with only
@@ -31,9 +32,6 @@ func fade(depth int) []byte {
 	}
 	return pix
 }
-
-// colors go from the lowest band to the highest.
-var colors = light.Spectrum
 
 // paint computes the row for the time t, in seconds. The left half shows the
 // left channel and the right half the right one. Each band is a spot of its
@@ -65,7 +63,7 @@ func (l *Light) paint(level *Levels, t float64) {
 				}
 				k := s.bright * math.Exp(-d*d/2)
 				for c := range sum {
-					sum[c] += k * colors[b][c]
+					sum[c] += k * l.colors[b][c]
 				}
 			}
 		}

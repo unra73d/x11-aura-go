@@ -83,13 +83,14 @@ func glowOptions() []option {
 			return line.set(g.String())
 		}
 	}
-	list := []option{
+	list := append(auraColours(), []option{
+		{kind: heading, label: "At the edge of the screen"},
 		{kind: toggle, file: "session", key: "glow", label: "Glow with the sound", help: "Needs a compositor and PipeWire", value: "true"},
 		{kind: pick, label: "Follow", choices: []string{"play|Music", "mic|Microphone", "split|Both"}, read: func() string { return g.mode },
 			write: set(func(g *glowArgs, v string) { g.mode = v })},
-	}
+	}...)
 	if g.mode == "split" {
-		list[1].help = "Music at the top, the microphone at the bottom"
+		list[len(list)-1].help = "Music at the top, the microphone at the bottom"
 	} else {
 		list = append(list, option{kind: pick, label: "Edge", choices: []string{"top|Top", "bottom|Bottom", "both|Both"}, read: func() string { return g.edge },
 			write: set(func(g *glowArgs, v string) { g.edge = v })})
@@ -100,7 +101,52 @@ func glowOptions() []option {
 			write: set(func(g *glowArgs, v string) { n, _ := strconv.Atoi(v); g.strength = float64(n) / 100 })},
 		option{kind: number, label: "Height", low: 8, high: 300, step: 4, from: 20, to: 300, show: pixels,
 			read:  func() string { return strconv.Itoa(g.depth) },
-			write: set(func(g *glowArgs, v string) { g.depth, _ = strconv.Atoi(v) })})
+			write: set(func(g *glowArgs, v string) { g.depth, _ = strconv.Atoi(v) })},
+		option{kind: heading, label: "Around notifications"},
+		option{kind: toggle, file: "notify", key: "aura", label: "Light that fades while the time runs out", help: "Critical ones are always red", value: "true"},
+		option{kind: button, label: "See how it looks", value: "Show one", open: testNotification})
+}
+
+// auraColours are for all lights: the edge, notifications, screenshots and the microphone.
+func auraColours() []option {
+	look := option{kind: pick, file: "theme", key: "aura_look", label: "Colours", help: "Of every light in Aura", value: "rainbow",
+		choices: []string{"rainbow|Rainbow", "accent|Accent", "own|Your own"}}
+	list := []option{look}
+	if look.get() != "own" {
+		return list
+	}
+	all := option{kind: chooser, file: "theme", key: "aura_colors", value: conf.AuraColors}
+	now := splitList(all.get())
+	for i, c := range now {
+		if i == 3 {
+			break
+		}
+		list = append(list, option{kind: colour, label: []string{"First colour", "Second colour", "Third colour"}[i],
+			read: func() string { return c },
+			write: func(v string) error {
+				l := splitList(all.get())
+				if i >= len(l) {
+					return nil
+				}
+				if len(v) > 7 {
+					v = v[:7]
+				}
+				l[i] = v
+				return all.set(strings.Join(l, ","))
+			}})
+	}
+	return append(list, option{kind: toggle, label: "A third colour", read: func() string { return strconv.FormatBool(len(now) > 2) },
+		write: func(v string) error {
+			l := splitList(all.get())
+			if len(l) < 2 {
+				l = append(l, "#7a2cff")
+			}
+			l = l[:2]
+			if v == "true" {
+				l = append(l, "#ffffff")
+			}
+			return all.set(strings.Join(l, ","))
+		}})
 }
 
 // --- the keyboard ---

@@ -12,6 +12,7 @@ other system libraries, and talks to the X server directly. Most names below are
 | [aura-switch](#aura-switch) | switches between windows |
 | [aura-notify](#aura-notify) | shows notifications |
 | [aura-files](#aura-files) | a file manager |
+| [aura-view](#aura-view) | shows pictures |
 | [aura-clip](#aura-clip) | remembers what was copied |
 | [aura-shot](#aura-shot) | takes pictures of the screen |
 | [aura-auth](#aura-auth) | asks for the password when a program needs an administrator |
@@ -54,6 +55,14 @@ To try it without installing, run `./build.sh` and put this into `~/.xinitrc`, t
 
 The settings are in `~/.config/aura`: `session`, `dock`, `panel`, `run`, `switch`, `notify`, `clip`, `files`,
 `monitors` and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
+
+The file `theme` also has the colours of every light: at the edge of the screen, around notifications, in
+screenshots and around the microphone. `aura_look` is `rainbow`, `accent` or `own`, and `aura_colors` has up
+to three colours for the last one, such as `#e0143c,#7a2cff`. The picture viewer uses the colours of the picture.
+
+`wallpaper = aura` in the file `session` draws northern lights over mountains, `aura-silk` a cloth of light. The picture is made from the hardware
+and your user name, so nobody else has it, and you always get the same one, also after a new installation.
+It follows `aura_look`: with the rainbow it has the colours of real northern lights. Both only go into a hash; nothing is stored or sent.
 After an edit by hand, run `aura-session reload`. For `listen` it is `pkill -HUP -x aura-listen`.
 
 The config of fridock, the old name of the dock, is taken over on the first start.
@@ -114,9 +123,8 @@ Time stops while the pointer is on it. Critical ones stay until you close them. 
 only those.
 
 A notification has an aura, and it is also its clock: it bursts when the notification comes and fades
-while the time runs out. The pointer brings it back. The colour is that of the icon, white for an icon
-without colours and red for critical ones. `aura = accent` takes the colour of the theme, and
-`aura = none` turns the light off. It needs a compositor.
+while the time runs out. The pointer brings it back. Critical ones are red, and `aura = false` turns
+the light off. It needs a compositor.
 
 # aura-files
 
@@ -141,7 +149,28 @@ A file that no program is known for asks which one to use, from a list of the in
 - A copy appears under its name only when it is complete. When files move to another disk, the original
   is removed only after its copy is written.
 - Disks need `udisks2`.
-- There are no tabs, no picture view and no network folders.
+- There are no tabs and no network folders.
+
+# aura-view
+
+    aura-view picture.jpg        # and the others in its folder
+    aura-view one.png two.png    # only these
+
+It shows PNG, JPEG, GIF, WebP, BMP, TIFF and SVG. A dim, slow light around the picture has the colours of
+its edges. A strip at the bottom shows what else is in the folder.
+
+| Key | Result |
+|---|---|
+| Left, Right, Home, End | The other pictures |
+| Wheel, + and - | Zoom; drag to move |
+| Double click, 1, 0 | Full size, the whole picture |
+| F, Enter | Full screen |
+| R, Shift+R | Turn. The file stays as it is |
+| Delete, Ctrl+Z | Put in the trash, bring back |
+| Ctrl+C | Copy the picture |
+
+In Aura it opens all of these but SVG, unless you have chosen another program. SVG pictures are drawn without
+text and filters. HEIC, AVIF and moving WebP are not supported.
 
 # aura-clip
 
@@ -155,7 +184,7 @@ forgets it. The list is only in memory. What password managers mark as secret is
     aura-shot -screen -delay 3
 
 Print and Shift+Print start it. The picture goes to `Pictures/Screenshots` and to the clipboard.
-Without a choice it gives up after a minute. The picture leaves the clipboard after a minute too; the file
+A click on the notification opens the picture. Without a choice it gives up after a minute. The picture leaves the clipboard after a minute too; the file
 and the clipboard history still have it.
 
 # aura-auth

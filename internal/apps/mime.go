@@ -163,10 +163,21 @@ func ancestors(m string) (list []string) {
 
 // --- which program opens it ---
 
+// mimeappsFiles lists where choices are kept, the strongest first. In each folder a desktop can have its own.
 func mimeappsFiles() (list []string) {
-	list = append(list, filepath.Join(conf.UserDir(), "mimeapps.list"), "/etc/xdg/mimeapps.list")
+	add := func(dir string) {
+		for _, d := range strings.Split(strings.ToLower(os.Getenv("XDG_CURRENT_DESKTOP")), ":") {
+			if d != "" && !strings.Contains(d, "/") {
+				list = append(list, filepath.Join(dir, d+"-mimeapps.list"))
+			}
+		}
+		list = append(list, filepath.Join(dir, "mimeapps.list"))
+	}
+	add(conf.UserDir())
+	add("/etc/xdg")
 	for _, d := range appDirs() {
-		list = append(list, filepath.Join(d, "mimeapps.list"), filepath.Join(d, "defaults.list"))
+		add(d)
+		list = append(list, filepath.Join(d, "defaults.list"))
 	}
 	return list
 }

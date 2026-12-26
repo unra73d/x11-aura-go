@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -59,5 +60,19 @@ func TestMime(t *testing.T) {
 				t.Errorf("%s is %q, want %q", name, got, want)
 			}
 		}
+	}
+}
+
+// A desktop has its own defaults, and the choice of the user is stronger.
+func TestDesktopDefaults(t *testing.T) {
+	home, data := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CURRENT_DESKTOP", "Aura")
+	list := mimeappsFiles()
+	at := func(p string) int { return slices.Index(list, p) }
+	own, all := at(filepath.Join(home, "mimeapps.list")), at(filepath.Join(data, "applications/aura-mimeapps.list"))
+	if own < 0 || all < own || at(filepath.Join(data, "applications/mimeapps.list")) != all+1 {
+		t.Fatal(list)
 	}
 }

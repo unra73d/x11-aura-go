@@ -9,7 +9,6 @@ import (
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/light"
-	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 // aura is the light around a card. It is also its clock: it flares up when the card comes, and fades while
@@ -32,7 +31,7 @@ const (
 	breathe = 12 * time.Second      // a card that stays does not move forever
 )
 
-func (b *board) auras() bool { return b.canGlow && b.cfg.Aura != "none" && b.x.Composited() }
+func (b *board) auras() bool { return b.canGlow && b.cfg.Light && b.x.Composited() }
 
 // light gives the card an aura, or takes it away if they are turned off.
 func (b *board) light(c *card, on bool) {
@@ -48,15 +47,9 @@ func (b *board) light(c *card, on bool) {
 		shape.Rectangles(b.x.Conn, shape.SoSet, shape.SkInput, xproto.ClipOrderingUnsorted, a.win, 0, 0, nil)
 		c.aura = a
 	}
-	switch {
-	case c.critical:
+	c.aura.ring.Colors = light.Of(b.cfg.Theme)
+	if c.critical {
 		c.aura.ring.Colors = light.Shades(color.NRGBA{R: 0xff, G: 0x3b, B: 0x20, A: 0xff})
-	case b.cfg.Aura == "accent":
-		c.aura.ring.Colors = light.Shades(ui.Bright(b.cfg.Accent))
-	case b.cfg.Aura == "icon":
-		c.aura.ring.Colors = light.Shades(ui.IconColor(c.icon, b.cfg.Text))
-	default:
-		c.aura.ring.Colors = light.Spectrum
 	}
 }
 

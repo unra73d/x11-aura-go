@@ -100,15 +100,39 @@ func ParseColor(s string) (c color.NRGBA, err error) {
 type Theme struct {
 	Background, Highlight, Accent, Text color.NRGBA
 	Font, IconTheme                     string
+
+	Aura       string         // the colours of all lights: rainbow, accent or own
+	AuraColors [3]color.NRGBA // for own; the ones that are not used have no opacity
 }
 
+// ParseColors reads one to three colours with commas between them.
+func ParseColors(s string) (list [3]color.NRGBA, err error) {
+	f := strings.Split(s, ",")
+	if len(f) > len(list) {
+		return list, errors.New("there can be only three colours")
+	}
+	for i, v := range f {
+		if list[i], err = ParseColor(strings.TrimSpace(v)); err != nil {
+			return list, err
+		}
+		list[i].A = 0xff
+	}
+	return list, nil
+}
+
+// AuraColors are used until the user has chosen some.
+const AuraColors = "#e0143c,#7a2cff"
+
 func DefaultTheme() Theme {
+	own, _ := ParseColors(AuraColors)
 	return Theme{
 		Background: color.NRGBA{R: 0x18, G: 0x1a, B: 0x20, A: 0xb0},
 		Highlight:  color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x30},
 		Accent:     color.NRGBA{R: 0x8f, G: 0xc7, B: 0xff, A: 0xff},
 		Text:       color.NRGBA{R: 0xee, G: 0xee, B: 0xee, A: 0xff},
 		IconTheme:  "hicolor",
+		Aura:       "rainbow",
+		AuraColors: own,
 	}
 }
 
@@ -127,6 +151,13 @@ func (t *Theme) Set(k, v string) (known bool, err error) {
 		t.Font = Expand(v)
 	case "icon_theme":
 		t.IconTheme = v
+	case "aura_look":
+		if v != "rainbow" && v != "accent" && v != "own" {
+			err = fmt.Errorf("aura_look must be rainbow, accent or own, not %q", v)
+		}
+		t.Aura = v
+	case "aura_colors":
+		t.AuraColors, err = ParseColors(v)
 	default:
 		return false, nil
 	}

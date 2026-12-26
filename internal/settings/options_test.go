@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"image"
 	"os"
 	"slices"
@@ -253,5 +254,23 @@ func TestTurnOnDictation(t *testing.T) {
 	o.set("false")
 	if o.get() != "false" {
 		t.Error("it does not turn off")
+	}
+}
+
+func TestAuraColours(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := auraColours()[0].set("own"); err != nil {
+		t.Fatal(err)
+	}
+	l := auraColours()
+	if len(l) != 4 {
+		t.Fatal("two colours and a switch are missing:", len(l))
+	}
+	if err := errors.Join(l[2].set("#00ff00"), l[3].set("true")); err != nil {
+		t.Fatal(err)
+	}
+	th, err := conf.LoadTheme()
+	if err != nil || th.Aura != "own" || th.AuraColors[1].G != 255 || th.AuraColors[2].A != 255 || len(auraColours()) != 5 {
+		t.Fatal(th, err)
 	}
 }
