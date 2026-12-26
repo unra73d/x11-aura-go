@@ -3,6 +3,8 @@
 # uses all programs. It needs Podman, and downloads the images. Nothing of the own desktop is touched.
 #
 #	./build.sh deb && test/smoke/distros.sh [image...]
+#
+# With MINIMAL=1 the Debian and Ubuntu ones get only the packages of the short list in the README.
 set -eu
 cd "$(dirname "$0")/../.."
 images=("$@")
@@ -20,7 +22,7 @@ one() {
 	name=${name/:/-}
 	rm -rf "${work:?}/$name"
 	mkdir -p "$work/$name"
-	timeout 900 podman --events-backend=none run --rm --name "aura-smoke-$name" --userns=keep-id:uid=1000,gid=1000 --user 0 \
+	timeout 900 podman --events-backend=none run --rm -e MINIMAL="${MINIMAL:-}" --name "aura-smoke-$name" --userns=keep-id:uid=1000,gid=1000 --user 0 \
 		-v "$work/in:/in:ro" -v "$work/$name:/out" "$1" sh /in/inside.sh >"$work/$name/result" 2>"$work/$name/errors" ||
 		echo "FAIL the container ended with $?" >>"$work/$name/result"
 }

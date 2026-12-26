@@ -42,6 +42,16 @@ This repository also has [aura-listen](#aura-listen), which types what you say, 
 
 Then log out and choose Aura on the login screen. Your old desktop stays there too.
 
+On a bare server this brings an X server, a login screen and sound as well, with much that Debian and Ubuntu
+only recommend. This is 120 to 210 MB less, and still has all that Aura uses:
+
+    sudo apt install --no-install-recommends ./dist/aura-desktop_*.deb openbox xcompmgr \
+        xserver-xorg-core xserver-xorg-input-libinput libgl1-mesa-dri x11-xkb-utils \
+        lightdm lightdm-gtk-greeter libpam-systemd pipewire pipewire-bin pipewire-pulse \
+        wireplumber pulseaudio-utils i3lock polkitd udisks2 shared-mime-info fonts-dejavu-core
+
+On Ubuntu 22.04 write `policykit-1` instead of `polkitd`.
+
 Dictation and the voice are in the package only if their libraries are there. This downloads them,
 together with the models, and needs gcc, curl, bzip2 and Python:
 

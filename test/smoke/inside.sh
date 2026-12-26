@@ -9,7 +9,16 @@ if command -v apt-get >/dev/null; then
 	quiet apt-get update
 	size() { dpkg-query -W -f='${Installed-Size}\n' | awk '{ n++; s += $1 } END { print n, int(s / 1024) }'; }
 	had=$(size)
-	quiet apt-get install -y /in/aura.deb || exit 1
+	if [ "${MINIMAL:-}" ]; then # the command in the README
+		polkit=polkitd
+		[ "$VERSION_ID" != 22.04 ] || polkit=policykit-1
+		quiet apt-get install -y --no-install-recommends /in/aura.deb openbox xcompmgr xserver-xorg-core \
+			xserver-xorg-input-libinput libgl1-mesa-dri x11-xkb-utils lightdm lightdm-gtk-greeter libpam-systemd \
+			pipewire pipewire-bin pipewire-pulse wireplumber pulseaudio-utils i3lock $polkit udisks2 \
+			shared-mime-info fonts-dejavu-core || exit 1
+	else
+		quiet apt-get install -y /in/aura.deb || exit 1
+	fi
 	echo "$had $(size)" | awk '{ print "PULLED", $3 - $1, "packages,", $4 - $2, "MB" }'
 	for p in xserver-xorg-core lightdm pipewire-pulse; do dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null | grep -q ii || echo "WITHOUT $p"; done
 	quiet apt-get install -y xvfb
