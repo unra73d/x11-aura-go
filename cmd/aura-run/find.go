@@ -43,6 +43,8 @@ func sessionChoices() []*choice {
 	return []*choice{
 		{id: ":settings", name: "Aura settings", words: []string{"preferences", "налаштування"},
 			run: func() error { return apps.Start("", "aura-settings") }},
+		{id: ":shot", name: "Take a screenshot", words: []string{"screenshot", "скріншот", "знімок"},
+			run: func() error { return apps.Start("", "aura-shot", "-delay", "1") }},
 		{id: ":lock", name: "Lock the screen", words: []string{"заблокувати", "блокування"}, run: cmd("lock")},
 		{id: ":suspend", name: "Sleep", words: []string{"suspend", "сон", "заснути"}, run: cmd("suspend")},
 		{id: ":logout", name: "Log out", words: []string{"logout", "exit", "вийти"},

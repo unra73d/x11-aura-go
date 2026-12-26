@@ -9,11 +9,15 @@ system libraries, and talk to the X server directly.
 | [aura-dock](#aura-dock) | a dock with windows, widgets and a tray |
 | [aura-run](#aura-run) | finds and starts programs |
 | [aura-notify](#aura-notify) | shows notifications |
+| [aura-files](#aura-files) | a file manager |
+| [aura-clip](#aura-clip) | remembers what was copied |
+| [aura-shot](#aura-shot) | takes pictures of the screen |
+| [aura-auth](#aura-auth) | asks for the password when a program needs an administrator |
 | [aura-settings](#aura-settings) | a window for the settings |
 | [aura-glow](#aura-glow) | a glow at the edge of the screen that follows the sound |
 
-The window manager and the compositor are not part of it: Aura uses the ones that are installed. Files,
-Wi-Fi, sound and the password check of the screen locker are also left to other programs.
+The window manager, the compositor and the screen locker are not part of it: Aura uses the ones that are
+installed. Wi-Fi, sound and disks belong to the services of the system.
 
 This repository also has [dictate](#dictate), which types what you say, and [tts](#tts), which reads
 text aloud. They work offline and on any X11 desktop.
@@ -34,8 +38,8 @@ To try it without installing, run `./build.sh` and put this into `~/.xinitrc`, t
 
 ## Config
 
-The settings are in `~/.config/aura`: `session`, `dock`, `run`, `notify` and `theme`, which has the
-colours and the font for all of them. `aura-settings` changes the files and keeps your comments.
+The settings are in `~/.config/aura`: `session`, `dock`, `run`, `notify`, `clip`, `files`, `monitors`
+and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
 After an edit by hand, run `aura-session reload` for `session`, and `pkill -HUP -x aura-dock` (or
 `aura-run`, `aura-notify`) for the others.
 
@@ -43,7 +47,7 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
 # aura-session
 
-    aura-session logout          # also lock, suspend, reboot and poweroff
+    aura-session logout          # also reload, lock, suspend, reboot and poweroff
 
 - `wm`, `compositor` and `locker` are commands, or `auto`, which looks for common ones.
 - When the window manager exits normally, for example from its own menu, the session ends.
@@ -51,9 +55,14 @@ The config of fridock, the old name of the dock, is taken over on the first star
 - `autostart = command` starts your own programs. Those in `~/.config/autostart` start too. The
   autostart file of Openbox is not used, so move its lines here. For example, for dictation:
   `autostart = ~/projects/aura/dictate/start.sh`
-- The screen locks before the computer sleeps if a locker is installed, such as `i3lock`.
-
-Programs are not asked to save their files at logout, so unsaved work is lost.
+- At logout all windows are asked to close. If one stays open, for example because it asks about an
+  unsaved file, you can decide. `aura-session logout now` does not wait.
+- The screen locks before the computer sleeps, and after `lock_after` minutes without input, if a locker
+  is installed, such as `i3lock`. Players and browsers can hold it off while a video runs.
+- `key.super+t = xterm` makes a hotkey. The keys for volume, brightness and players work by themselves.
+- New monitors go to the right. An arrangement from the settings is remembered for each set of monitors.
+- `dark`, `gtk_theme`, `gtk_font` and `dpi` go to GTK programs and browsers. Qt programs have their own
+  settings.
 
 # aura-run
 
@@ -69,13 +78,56 @@ A click closes a notification, or opens what it is about. The middle and right b
 Time stops while the pointer is on it. Critical ones stay until you close them. `quiet = true` shows
 only those.
 
+# aura-files
+
+Type to find something in the folder, also in the wrong keyboard layout. The usual keys work:
+
+| Key | Result |
+|---|---|
+| Enter, Backspace | Open, one folder up |
+| Alt with the arrow keys | Back, forward and up |
+| Space | Look at a picture or a text |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste, with other programs too |
+| Delete, Shift+Delete | Put in the trash, delete for good |
+| Ctrl+Z | Undo the last move, renaming or throwing away |
+| F2, Ctrl+Shift+N, F4 | Rename, new folder, terminal |
+| Ctrl+L, Ctrl+H | Type a path, show hidden files |
+
+- Files can be dragged between windows and programs. On the same disk they are moved, and to another one
+  copied. With Ctrl they are always copied.
+- Nothing is replaced without a question, and Enter never confirms a dangerous button.
+- A copy appears under its name only when it is complete. When files move to another disk, the original
+  is removed only after its copy is written.
+- Disks need `udisks2`.
+- There are no tabs, no picture view and no network folders.
+
+# aura-clip
+
+Super+V shows what was copied, texts and pictures. Enter puts a line back into the clipboard, and Delete
+forgets it. The list is only in memory. What password managers mark as secret is not remembered.
+
+# aura-shot
+
+    aura-shot                    # drag over a part, click a window, or Enter for everything
+    aura-shot -window            # the active window
+    aura-shot -screen -delay 3
+
+Print and Shift+Print start it. The picture goes to `Pictures/Screenshots` and to the clipboard.
+
+# aura-auth
+
+It shows what polkit wants to know. It holds the keyboard meanwhile, so no other window gets the password.
+With polkit 127 and newer it uses the socket of the helper, which is not tested yet.
+
 # aura-settings
 
     aura-settings -page Dock
 
 All settings are saved right away. Arrow keys, Tab, Space and Enter work too.
 
-Not there yet: monitors, the pointer, and the theme of GTK and Qt programs. Use `arandr` and `lxappearance`.
+A new arrangement of the monitors goes back after 15 seconds unless you keep it.
+
+Not there yet: the pointer and the touchpad.
 
 # aura-dock
 
@@ -160,11 +212,11 @@ and uses `wpctl`.
 ### Icons
 
 `icon.<desktop file name> = <path or name>` in the config sets a custom icon.
-PNG files in `~/.config/aura/icons` and `~/.icons` are found by name before
+PNG and SVG files in `~/.config/aura/icons` and `~/.icons` are found by name before
 the icon theme.
 
-Only PNG is supported. If an app ships only an SVG, the dock uses the icon of
-its open window, or a tile with the first letter of its name.
+PNG and SVG files work. SVG icons are drawn without text, filters and masks. An app
+without an icon gets a tile with the first letter of its name.
 
 ### Limits
 

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -281,49 +280,6 @@ func (a *App) Launch() error {
 		args = append([]string{"x-terminal-emulator", "-e"}, args...)
 	}
 	return Start(a.Dir, args...)
-}
-
-var sizeDir = regexp.MustCompile(`/(\d+)x\d+/`)
-
-// FindIcon resolves an icon name to a PNG no smaller than size when possible.
-func FindIcon(name, theme string, size int) string {
-	if name == "" {
-		return ""
-	}
-	if filepath.IsAbs(name) {
-		return name
-	}
-	name = strings.TrimSuffix(name, ".png")
-	local := filepath.Join(conf.Home(), ".local/share/icons")
-	user := filepath.Join(conf.Home(), ".icons")
-	for _, d := range []string{filepath.Join(conf.Dir(), "icons"), user, local} {
-		if p := filepath.Join(d, name+".png"); Exists(p) {
-			return p
-		}
-	}
-	for _, t := range []string{theme, "hicolor"} {
-		best, bestSize := "", 0
-		for _, root := range []string{user, local, "/usr/local/share/icons", "/usr/share/icons"} {
-			files, _ := filepath.Glob(filepath.Join(root, t, "*x*", "*", name+".png"))
-			for _, f := range files {
-				m := sizeDir.FindStringSubmatch(f)
-				if m == nil {
-					continue
-				}
-				n, _ := strconv.Atoi(m[1])
-				if best == "" || (bestSize < size && n > bestSize) || (n >= size && n < bestSize) {
-					best, bestSize = f, n
-				}
-			}
-		}
-		if best != "" {
-			return best
-		}
-	}
-	if p := filepath.Join("/usr/share/pixmaps", name+".png"); Exists(p) {
-		return p
-	}
-	return ""
 }
 
 func Exists(p string) bool { _, err := os.Stat(p); return err == nil }

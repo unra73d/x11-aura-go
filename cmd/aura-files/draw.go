@@ -242,7 +242,7 @@ func (w *window) drawList(img *image.RGBA) {
 	if w.over == w.dir && w.over != "" {
 		ui.RoundRect(part, a, 0, ui.Fade(w.Accent, 0x18))
 	}
-	sizeX, timeX := w.size.X-timeW-30, w.size.X-timeW-8
+	sizeX, timeX := w.size.X-w.whenW()-30, w.size.X-timeW-8
 	for i := w.scroll / rowH; i < len(w.shown); i++ {
 		y := a.Min.Y + i*rowH - w.scroll
 		if y >= a.Max.Y {
@@ -270,7 +270,9 @@ func (w *window) drawList(img *image.RGBA) {
 			s := sizeText(e.size)
 			w.Thin.Left(part, s, sizeX-w.Thin.Width(s, 13), mid, 13, c)
 		}
-		w.Thin.Left(part, timeText(e.time), timeX, mid, 13, c)
+		if w.whenW() > 0 {
+			w.Thin.Left(part, timeText(e.time), timeX, mid, 13, c)
+		}
 	}
 	w.ClipSpots(from, a)
 	if len(w.shown) == 0 {
@@ -317,7 +319,9 @@ func (w *window) drawList(img *image.RGBA) {
 	}
 	column("Name", "name", sideW+6, sizeX-sizeW, sideW+46, false)
 	column("Size", "size", sizeX-sizeW, sizeX+8, sizeX, true)
-	column(when, "time", timeX-8, w.size.X-12, timeX, false)
+	if w.whenW() > 0 {
+		column(when, "time", timeX-8, w.size.X-12, timeX, false)
+	}
 }
 
 // printable shows control characters in names, which could hide something.

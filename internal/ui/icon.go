@@ -4,6 +4,7 @@ import (
 	"image"
 	_ "image/png"
 	"os"
+	"strings"
 
 	"golang.org/x/image/draw"
 )
@@ -17,6 +18,13 @@ func LoadIcon(path string, size int) *image.RGBA {
 		return nil
 	}
 	defer f.Close()
+	if strings.HasSuffix(path, ".svg") {
+		img, err := DrawSVG(f, size)
+		if err != nil {
+			return nil
+		}
+		return img
+	}
 	src, _, err := image.Decode(f)
 	if err != nil {
 		return nil

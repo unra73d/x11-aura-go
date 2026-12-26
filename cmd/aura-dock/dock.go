@@ -113,6 +113,7 @@ func newDock(cfg *Config, path string) (*Dock, error) {
 func (d *Dock) apply() {
 	d.fonts, d.thin = ui.OpenFonts(d.cfg.Font, true), ui.OpenFonts(d.cfg.Font, false)
 	d.items = nil
+	apps.ForgetIcons()
 	for _, s := range d.cfg.Items {
 		it := &Item{pinned: true}
 		switch s {

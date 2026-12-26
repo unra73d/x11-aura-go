@@ -122,7 +122,7 @@ func newWindow(x *ui.X, cfg *Config) *window {
 	w.clip.Lost = func() { w.cut = nil }
 	w.drag = ui.NewDrag(x, w.win)
 	w.drag.Over, w.drag.Drop = w.dragOver, w.dropped
-	w.drag.Gone = func() { w.over = "" }
+	w.drag.Gone = func() { w.over, w.dirty = "", true }
 	w.places = append(userPlaces(), bookmarks()...)
 	go func() { // a slow bus must not hold up the window
 		d := openDisks(func() { w.posts <- w.readDisks })
@@ -422,7 +422,15 @@ func (w *window) rowAt(p image.Point) int {
 	return -1
 }
 
-func (w *window) nameWidth() int { return w.size.X - sideW - sizeW - timeW - 70 }
+// whenW is the width of the column with the time. A narrow window has none.
+func (w *window) whenW() int {
+	if w.size.X < 700 {
+		return 0
+	}
+	return timeW
+}
+
+func (w *window) nameWidth() int { return w.size.X - sideW - sizeW - w.whenW() - 90 }
 
 // onName reports whether a point is on the icon or the name, and not on the empty rest of the row.
 func (w *window) onName(p image.Point, row int) bool {

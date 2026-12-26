@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[uk]=Файли
+Comment=Look at, copy and remove files
+Exec=aura-files %u
+Icon=system-file-manager
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=folder;disk;trash;explorer;

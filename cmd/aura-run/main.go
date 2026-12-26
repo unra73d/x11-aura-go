@@ -66,7 +66,7 @@ type box struct {
 func newBox(x *ui.X) *box {
 	b := &box{Box: picker.New(x, "aura-run")}
 	b.Hint = "Find a program or type a command"
-	b.Opened = func() { b.all, b.used = append(appChoices(), sessionChoices()...), loadUsed() }
+	b.Opened = func() { apps.ForgetIcons(); b.all, b.used = append(appChoices(), sessionChoices()...), loadUsed() }
 	b.Closed = func() { b.all, b.used = nil, nil }
 	b.Search = func(text, other string) (list []*picker.Choice) {
 		found := search(b.all, text, other, b.used)

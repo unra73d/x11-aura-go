@@ -142,8 +142,8 @@ func iconThemes() (list []string) {
 	for _, d := range []string{filepath.Join(conf.Home(), ".icons"), filepath.Join(conf.Home(), ".local/share/icons"), "/usr/share/icons"} {
 		found, _ := filepath.Glob(filepath.Join(d, "*", "index.theme"))
 		for _, f := range found {
-			// Themes for the pointer have no folders with sizes.
-			if m, _ := filepath.Glob(filepath.Join(filepath.Dir(f), "*x*")); len(m) > 0 {
+			// Themes for the pointer have no list of folders.
+			if b, _ := os.ReadFile(f); strings.Contains(string(b), "\nDirectories=") {
 				list = append(list, filepath.Base(filepath.Dir(f)))
 			}
 		}
