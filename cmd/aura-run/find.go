@@ -46,11 +46,11 @@ func sessionChoices() []*choice {
 		{id: ":lock", name: "Lock the screen", words: []string{"заблокувати", "блокування"}, run: cmd("lock")},
 		{id: ":suspend", name: "Sleep", words: []string{"suspend", "сон", "заснути"}, run: cmd("suspend")},
 		{id: ":logout", name: "Log out", words: []string{"logout", "exit", "вийти"},
-			confirm: "Log out? Unsaved work will be lost", run: cmd("logout")},
+			confirm: "Log out?", run: cmd("logout")},
 		{id: ":reboot", name: "Restart the computer", words: []string{"reboot", "перезавантажити"},
-			confirm: "Restart? Unsaved work will be lost", run: cmd("reboot")},
+			confirm: "Restart?", run: cmd("reboot")},
 		{id: ":poweroff", name: "Shut down", words: []string{"poweroff", "turn off", "вимкнути"},
-			confirm: "Shut down? Unsaved work will be lost", run: cmd("poweroff")},
+			confirm: "Shut down?", run: cmd("poweroff")},
 	}
 }
 

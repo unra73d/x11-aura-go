@@ -21,11 +21,13 @@ const usage = `aura-session starts the Aura desktop. Usually the login screen ru
 
   aura-session             start the desktop
   aura-session reload      read the config again and restart what has changed
-  aura-session logout      end the desktop
+  aura-session logout      close all programs and end the desktop
   aura-session lock        lock the screen
   aura-session suspend     lock the screen and sleep
   aura-session reboot
   aura-session poweroff
+  aura-session logout now  do not wait for programs that have unsaved files;
+                           works with reboot and poweroff too
   aura-session wallpaper   draw the wallpaper again
 `
 
@@ -48,18 +50,19 @@ func main() {
 	switch cmd := flag.Arg(0); cmd {
 	case "":
 		err = run(cfg)
-	case "logout", "reload":
-		err = askSession(cmd)
+	case "reload":
+		err = askSession("Reload")
+	case "logout", "reboot", "poweroff":
+		err = askSession("Leave", cmd, flag.Arg(1) == "now")
+		if way := leaveWays[cmd].logind; errors.Is(err, errNotRunning) && way != "" {
+			err = logind(way) // from another desktop
+		}
 	case "lock":
 		err = lock(cfg)
 	case "suspend":
 		if err = lock(cfg); err == nil || errors.Is(err, errNoLocker) {
 			err = logind("Suspend")
 		}
-	case "reboot":
-		err = logind("Reboot")
-	case "poweroff":
-		err = logind("PowerOff")
 	case "wallpaper":
 		err = drawWallpaper(cfg)
 	default:
@@ -89,7 +92,7 @@ func run(cfg *Config) error {
 	os.Setenv("XDG_SESSION_TYPE", "x11")
 	// The menu commands of the dock call aura-session, so it has to be in PATH.
 	if dir := filepath.Dir(self()); !inPath(dir) {
-		os.Setenv("PATH", os.Getenv("PATH")+":"+dir)
+		os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	}
 
 	s, err := newSession(cfg)

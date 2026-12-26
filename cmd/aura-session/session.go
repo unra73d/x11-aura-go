@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -30,11 +31,18 @@ type Session struct {
 	jobs  []*job
 	extra []child // from autostart; they are not started again
 
-	x    *ui.X
-	xmu  sync.Mutex // atoms are cached without a lock
-	bus  *dbus.Conn
-	over chan struct{}
-	once sync.Once
+	x       *ui.X
+	xmu     sync.Mutex // atoms are cached without a lock
+	bus     *dbus.Conn
+	over    chan struct{}
+	leaving atomic.Bool
+
+	// These may be nil: without them only a part of the comfort is missing.
+	keys    *keyboard
+	idle    *idle
+	look    *look
+	battery chan struct{} // closed to stop the warnings
+	once    sync.Once
 }
 
 func newSession(cfg *Config) (*Session, error) {
@@ -67,11 +75,26 @@ func (s *Session) composited() bool {
 }
 
 func (s *Session) start() {
+	// Before the window manager, which may want the same keys: the first one gets them.
+	var err error
+	if s.keys, err = newKeyboard(); err != nil {
+		log.Print("hotkeys: ", err)
+	} else {
+		s.keys.keys = s.cfg.hotkeys()
+		s.keys.grab()
+		go s.keys.loop()
+	}
 	events := s.x.Events()
 	go s.watchScreen(events)
-	setKeyboard(s.cfg)
 	shareEnvironment(s.bus)
 	go s.watchSleep()
+	if s.idle, err = newIdle(s.bus, s.lockNow); err != nil {
+		log.Print("the screen will not lock by itself: ", err)
+	}
+	if s.look, err = newLook(s.bus); err != nil {
+		log.Print("themes: ", err)
+	}
+	s.apply(s.cfg)
 
 	if s.hasWM() {
 		log.Print("a window manager is already running")
@@ -99,6 +122,36 @@ func (s *Session) add(j *job) {
 	defer s.mu.Unlock()
 	s.jobs = append(s.jobs, j)
 	j.start()
+}
+
+// apply uses the settings that are not about jobs.
+func (s *Session) apply(c *Config) {
+	setKeyboard(c)
+	if s.keys != nil {
+		s.keys.set <- c.hotkeys()
+	}
+	if s.idle != nil {
+		s.idle.set(time.Duration(c.LockAfter)*time.Minute, time.Duration(c.ScreenOff)*time.Minute)
+	}
+	if s.look != nil {
+		s.look.set(c)
+	}
+	if c.BatteryWarning && s.battery == nil {
+		s.battery = make(chan struct{})
+		go watchBattery(s.battery)
+	} else if !c.BatteryWarning && s.battery != nil {
+		close(s.battery)
+		s.battery = nil
+	}
+}
+
+func (s *Session) lockNow() {
+	s.mu.Lock()
+	c := s.cfg
+	s.mu.Unlock()
+	if err := lock(c); err != nil {
+		log.Print("lock: ", err)
+	}
 }
 
 // find returns the command for a setting: a command line, auto or none.
@@ -146,6 +199,12 @@ func (s *Session) wanted(c *Config) (list []*job) {
 	if c.Notify {
 		list = append(list, &job{name: "notify", args: []string{program("aura-notify")}, maxWait: slow})
 	}
+	if c.Auth {
+		list = append(list, &job{name: "auth", args: []string{program("aura-auth")}, maxWait: slow})
+	}
+	if c.Clip {
+		list = append(list, &job{name: "clip", args: []string{program("aura-clip")}, maxWait: slow})
+	}
 	if c.Dock {
 		list = append(list, &job{name: "dock", args: []string{program("aura-dock")}, maxWait: slow})
 	}
@@ -192,7 +251,7 @@ func (s *Session) reload() error {
 	}
 	s.jobs = append(keep, want...)
 	s.mu.Unlock()
-	setKeyboard(c)
+	s.apply(c)
 	s.wallpaper()
 	return nil
 }

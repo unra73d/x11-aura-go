@@ -155,6 +155,9 @@ func (b *board) layout(c *card) {
 	c.title = b.bold.Clip(c.summary, titlePx, textW)
 	c.lines = b.thin.Wrap(c.body, bodyPx, textW, bodyMax)
 	c.h = max(iconSize, 22+len(c.lines)*bodyRow) + 2*pad
+	if c.level >= 0 {
+		c.h = max(c.h, pad+22+len(c.lines)*bodyRow+pad+pad)
+	}
 	c.buttons = nil
 	if n := len(c.actions); n > 0 {
 		w := (cardW - 2*pad - (n-1)*6) / n
@@ -227,6 +230,12 @@ func (b *board) draw(c *card) {
 	dim.A = 0xd0
 	for i, l := range c.lines {
 		b.thin.Left(img, l, x, pad+31+i*bodyRow, bodyPx, dim)
+	}
+	if c.level >= 0 {
+		bar := image.Rect(x, pad+28+len(c.lines)*bodyRow, cardW-pad, pad+34+len(c.lines)*bodyRow)
+		ui.RoundRect(img, bar, 3, b.cfg.Highlight)
+		bar.Max.X = bar.Min.X + bar.Dx()*c.level/100
+		ui.RoundRect(img, bar, 3, b.cfg.Accent)
 	}
 	for i, r := range c.buttons {
 		h := b.cfg.Highlight

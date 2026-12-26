@@ -24,7 +24,7 @@ func TestNewNote(t *testing.T) {
 	v := dbus.MakeVariant
 	n := newNote("app", "file:///a%20b.png", "S\x01", "", []string{"default", "", "ok", "OK", "odd"},
 		map[string]dbus.Variant{"urgency": v(byte(2))}, -1)
-	if n.icon != "/a b.png" || n.summary != "S" || !n.fallback || !slices.Equal(n.actions, []action{{"ok", "OK"}}) ||
+	if n.level != -1 || n.icon != "/a b.png" || n.summary != "S" || !n.fallback || !slices.Equal(n.actions, []action{{"ok", "OK"}}) ||
 		!n.critical || n.timeout >= 0 {
 		t.Errorf("%+v", n)
 	}

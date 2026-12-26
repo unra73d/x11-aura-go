@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"image"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,7 +23,9 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	want := newConfig()
 	if got.WM != want.WM || got.Color != want.Color || got.Glow != want.Glow || got.LockOnSleep != want.LockOnSleep ||
-		got.Autostart != nil || got.XDGAutostart != want.XDGAutostart || got.Locker != want.Locker {
+		got.Autostart != nil || got.LockAfter != want.LockAfter || got.ScreenOff != want.ScreenOff || got.Dark != want.Dark ||
+		!maps.Equal(got.Keys, want.Keys) || got.Auth != want.Auth || got.Clip != want.Clip || got.MediaKeys != want.MediaKeys ||
+		got.BatteryWarning != want.BatteryWarning || got.DPI != 0 || got.XDGAutostart != want.XDGAutostart || got.Locker != want.Locker {
 		t.Errorf("the file and newConfig differ: %+v and %+v", got, want)
 	}
 }
@@ -96,5 +101,63 @@ func TestAutostartApps(t *testing.T) {
 	}
 	if l := autostartApps(); len(l) != 1 || l[0].ID != "a" {
 		t.Errorf("got %d programs", len(l))
+	}
+}
+
+func TestWarner(t *testing.T) {
+	w := &warner{}
+	for i, c := range []struct {
+		pct  int
+		down bool
+		want int
+	}{{50, true, 0}, {20, true, 20}, {19, true, 0}, {9, true, 10}, {8, true, 0}, {5, true, 5}, {4, true, 0}, {4, false, 0}, {4, true, 5}} {
+		if got := w.check(c.pct, c.down); got != c.want {
+			t.Errorf("step %d: got %d, want %d", i, got, c.want)
+		}
+	}
+}
+
+func TestBrightness(t *testing.T) {
+	for _, top := range []int{7, 100, 1515, 96000} {
+		v := top
+		for range 200 {
+			next := brighterBy(v, top, -1)
+			if next < 1 || next > v {
+				t.Fatalf("of %d: %d became %d", top, v, next)
+			}
+			v = next
+		}
+		low := v
+		for range 200 {
+			v = brighterBy(v, top, 1)
+		}
+		if low < 1 || low > top/50+1 || v != top {
+			t.Errorf("of %d: from %d to %d", top, low, v)
+		}
+	}
+}
+
+func TestXSettings(t *testing.T) {
+	b := xsettings(7, map[string]any{"Xft/DPI": int32(98304), "Net/ThemeName": "Abcde"})
+	want := []byte{0, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0,
+		1, 0, 13, 0, 'N', 'e', 't', '/', 'T', 'h', 'e', 'm', 'e', 'N', 'a', 'm', 'e', 0, 0, 0, 7, 0, 0, 0, 5, 0, 0, 0, 'A', 'b', 'c', 'd', 'e', 0, 0, 0,
+		0, 0, 7, 0, 'X', 'f', 't', '/', 'D', 'P', 'I', 0, 7, 0, 0, 0}
+	want = binary.LittleEndian.AppendUint32(want, 98304)
+	if !bytes.Equal(b, want) {
+		t.Errorf("got\n%v\nwant\n%v", b, want)
+	}
+}
+
+func TestBattery(t *testing.T) {
+	d := t.TempDir()
+	if _, _, ok := battery(d); ok {
+		t.Error("found a battery in an empty folder")
+	}
+	for f, s := range map[string]string{"BAT0/capacity": "40\n", "BAT0/status": "Discharging\n", "BAT1/capacity": "20\n", "BAT1/status": "Unknown\n"} {
+		os.MkdirAll(filepath.Join(d, filepath.Dir(f)), 0o700)
+		os.WriteFile(filepath.Join(d, f), []byte(s), 0o600)
+	}
+	if p, down, ok := battery(d); p != 30 || !down || !ok {
+		t.Error(p, down, ok)
 	}
 }

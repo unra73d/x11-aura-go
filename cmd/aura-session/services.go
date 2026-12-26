@@ -27,8 +27,11 @@ const (
 // remote is what other programs can call.
 type remote struct{ s *Session }
 
-func (r remote) Logout() *dbus.Error {
-	r.s.finish()
+func (r remote) Leave(way string, now bool) *dbus.Error {
+	if _, ok := leaveWays[way]; !ok {
+		return dbus.MakeFailedError(errors.New("no such way to leave"))
+	}
+	go r.s.leave(way, now)
 	return nil
 }
 
@@ -57,23 +60,24 @@ func (s *Session) serve() (*dbus.Conn, error) {
 	return bus, nil
 }
 
-// askSession passes a command on to the running session.
-func askSession(cmd string) error {
+var errNotRunning = errors.New("Aura is not running")
+
+// askSession calls a method of the running session.
+func askSession(method string, args ...any) error {
 	if !knownBus() {
-		return errors.New("Aura is not running")
+		return errNotRunning
 	}
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return err
 	}
 	defer bus.Close()
-	method := map[string]string{"logout": "Logout", "reload": "Reload"}[cmd]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	err = bus.Object(busName, busPath).CallWithContext(ctx, busName+"."+method, dbus.FlagNoAutoStart).Err
+	err = bus.Object(busName, busPath).CallWithContext(ctx, busName+"."+method, dbus.FlagNoAutoStart, args...).Err
 	var e dbus.Error
 	if errors.As(err, &e) && (e.Name == "org.freedesktop.DBus.Error.ServiceUnknown" || e.Name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
-		return errors.New("Aura is not running")
+		return errNotRunning
 	}
 	return err
 }
@@ -173,12 +177,10 @@ func (s *Session) watchSleep() {
 			continue
 		}
 		s.mu.Lock()
-		cfg := s.cfg
+		on := s.cfg.LockOnSleep
 		s.mu.Unlock()
-		if cfg.LockOnSleep {
-			if err := lock(cfg); err != nil {
-				log.Print("lock: ", err)
-			}
+		if on {
+			s.lockNow()
 		}
 		if fd >= 0 {
 			syscall.Close(int(fd))

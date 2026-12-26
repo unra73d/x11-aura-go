@@ -17,6 +17,8 @@ import (
 func main() {
 	forPID := flag.Int("process", 0, "ask only for this process and not for the whole session, to test")
 	flag.Parse()
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
 	log.SetFlags(0)
 	log.SetPrefix("aura-auth: ")
 	runtime.GOMAXPROCS(1)
@@ -36,8 +38,6 @@ func main() {
 		log.Fatal(err)
 	}
 	events := x.Events()
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
 	for {
 		select {
 		case ev, ok := <-events:

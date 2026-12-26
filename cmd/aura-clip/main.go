@@ -65,6 +65,8 @@ func (c *Config) set(k, v string) (err error) {
 func main() {
 	show := flag.Bool("show", false, "open the window of the copy that runs in the background")
 	flag.Parse()
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
 	log.SetFlags(0)
 	log.SetPrefix("aura-clip: ")
 	runtime.GOMAXPROCS(1)
@@ -95,8 +97,6 @@ func main() {
 	h.changed()
 
 	events := x.Events()
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
 	for {
 		select {
 		case ev, ok := <-events:

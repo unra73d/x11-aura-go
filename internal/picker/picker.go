@@ -48,6 +48,8 @@ type Box struct {
 	gc         xproto.Gcontext
 	bold, thin *ui.Fonts
 
+	mods     uint16 // of the hotkey
+	code     xproto.Keycode
 	open     bool
 	rect     image.Rectangle
 	field    ui.Field
@@ -78,12 +80,21 @@ func (b *Box) Apply() {
 }
 
 func (b *Box) grab() {
+	var mods uint16
+	var code xproto.Keycode
+	if b.Key != "none" {
+		m, sym, _ := ui.ParseHotkey(b.Key)
+		mods, code = m, b.x.Code(sym)
+	}
+	if mods == b.mods && code == b.code && code != 0 {
+		return // letting go for a moment would give the key to another program
+	}
 	b.x.UngrabAll()
+	b.mods, b.code = mods, code
 	if b.Key == "none" {
 		return
 	}
-	mods, sym, _ := ui.ParseHotkey(b.Key)
-	if err := b.x.Grab(mods, sym); err != nil {
+	if err := b.x.Grab(mods, code); err != nil {
 		log.Printf("key %s: %v", b.Key, err)
 	}
 }
@@ -286,7 +297,7 @@ func (b *Box) Handle(ev xgb.Event) {
 	switch e := ev.(type) {
 	case xproto.KeyPressEvent:
 		if b.open {
-			if name := ui.HotkeyName(e.State, b.x.Key(e).Sym); name != "" && name == b.Key {
+			if e.Detail == b.code && e.State&(xproto.ModMaskShift|xproto.ModMaskControl|xproto.ModMask1|xproto.ModMask4) == b.mods {
 				b.Close() // the hotkey again
 				return
 			}

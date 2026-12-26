@@ -12,7 +12,10 @@ var modifiers = map[string]uint16{"shift": xproto.ModMaskShift, "ctrl": xproto.M
 
 var keyNames = map[string]uint32{"space": ' ', "return": KeyReturn, "enter": KeyReturn, "tab": KeyTab, "escape": KeyEscape,
 	"home": KeyHome, "end": KeyEnd, "delete": KeyDelete, "up": KeyUp, "down": KeyDown, "left": KeyLeft, "right": KeyRight,
-	"print": 0xff61, "menu": 0xff67}
+	"print": 0xff61, "menu": 0xff67, "volumeup": 0x1008ff13, "volumedown": 0x1008ff11, "mute": 0x1008ff12,
+	"micmute": 0x1008ffb2, "brighter": 0x1008ff02, "darker": 0x1008ff03, "play": 0x1008ff14, "stop": 0x1008ff15,
+	"previous": 0x1008ff16, "next": 0x1008ff17, "calculator": 0x1008ff1d, "mail": 0x1008ff19, "www": 0x1008ff2e,
+	"display": 0x1008ff59, "tools": 0x1008ff81, "favorites": 0x1008ff30}
 
 // ParseHotkey reads a combination such as super+space.
 func ParseHotkey(s string) (mods uint16, sym uint32, err error) {
@@ -58,37 +61,45 @@ func HotkeyName(state uint16, sym uint32) string {
 	case sym > ' ' && sym <= '~' && sym != '+':
 		return name + strings.ToLower(string(rune(sym)))
 	}
-	for _, n := range []string{"space", "return", "tab", "escape", "home", "end", "delete", "up", "down", "left", "right", "print", "menu"} {
-		if keyNames[n] == sym {
-			return name + n
+	best := ""
+	for n, k := range keyNames {
+		if k == sym && n != "enter" {
+			best = name + n
 		}
 	}
-	return ""
+	return best
 }
 
-// Grab makes a combination ours in all windows, whatever Caps Lock and Num Lock are.
-func (x *X) Grab(mods uint16, sym uint32) error {
+// Code finds the key that types a symbol, or 0.
+func (x *X) Code(sym uint32) xproto.Keycode {
 	s := xproto.Setup(x.Conn)
 	n := byte(s.MaxKeycode - s.MinKeycode + 1)
 	r, err := xproto.GetKeyboardMapping(x.Conn, s.MinKeycode, n).Reply()
 	if err != nil {
-		return err
+		return 0
 	}
 	per := int(r.KeysymsPerKeycode)
-	for i := range int(n) {
-		if uint32(r.Keysyms[i*per]) != sym {
-			continue
-		}
-		code := s.MinKeycode + xproto.Keycode(i)
-		for _, lock := range []uint16{0, xproto.ModMaskLock, xproto.ModMask2, xproto.ModMaskLock | xproto.ModMask2} {
-			if xproto.GrabKeyChecked(x.Conn, true, x.Root, mods|lock, code,
-				xproto.GrabModeAsync, xproto.GrabModeAsync).Check() != nil {
-				return fmt.Errorf("another program already uses this key")
+	for _, col := range []int{0, 2} { // the second layout has the Latin letters if the first one has none
+		for i := range int(n) {
+			if col < per && uint32(r.Keysyms[i*per+col]) == sym {
+				return s.MinKeycode + xproto.Keycode(i)
 			}
 		}
-		return nil
 	}
-	return fmt.Errorf("the keyboard has no such key")
+	return 0
+}
+
+// Grab makes a combination ours in all windows, whatever Caps Lock and Num Lock are.
+func (x *X) Grab(mods uint16, code xproto.Keycode) error {
+	if code == 0 {
+		return fmt.Errorf("the keyboard has no such key")
+	}
+	for _, lock := range []uint16{0, xproto.ModMaskLock, xproto.ModMask2, xproto.ModMaskLock | xproto.ModMask2} {
+		if xproto.GrabKeyChecked(x.Conn, true, x.Root, mods|lock, code, xproto.GrabModeAsync, xproto.GrabModeAsync).Check() != nil {
+			return fmt.Errorf("another program already uses this key")
+		}
+	}
+	return nil
 }
 
 func (x *X) UngrabAll() { xproto.UngrabKey(x.Conn, 0, x.Root, xproto.ModMaskAny) }

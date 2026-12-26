@@ -33,6 +33,7 @@ type note struct {
 	actions       []action
 	fallback      bool // a click on the note itself means something
 	critical, low bool
+	level         int           // of a bar in percent, or -1
 	timeout       time.Duration // 0 is the default, below 0 is never
 }
 
@@ -99,7 +100,10 @@ func (s *server) Notify(app string, replaces uint32, icon, summary, body string,
 }
 
 func newNote(app, icon, summary, body string, actions []string, hints map[string]dbus.Variant, expire int32) *note {
-	n := &note{app: clean(app), summary: clean(summary), body: clean(plain(body)), icon: iconPath(icon)}
+	n := &note{app: clean(app), summary: clean(summary), body: clean(plain(body)), icon: iconPath(icon), level: -1}
+	if v, ok := hints["value"].Value().(int32); ok {
+		n.level = int(max(0, min(v, 100)))
+	}
 	if n.summary == "" {
 		n.summary = n.app
 	}

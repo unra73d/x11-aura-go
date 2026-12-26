@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"strings"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/randr"
@@ -71,7 +72,7 @@ func (x *X) Window(name string, override bool, mask uint32) (xproto.Window, xpro
 		[]uint32{0, 0, o, mask, uint32(x.cmap)})
 	gc, _ := xproto.NewGcontextId(x.Conn)
 	xproto.CreateGC(x.Conn, gc, xproto.Drawable(w), 0, nil)
-	x.SetStr(w, "WM_CLASS", "STRING", name+"\x00A"+name[1:]+"\x00")
+	x.SetStr(w, "WM_CLASS", "STRING", name+"\x00"+strings.ToUpper(name[:1])+name[1:]+"\x00")
 	x.SetStr(w, "_NET_WM_NAME", "UTF8_STRING", name)
 	return w, gc
 }
