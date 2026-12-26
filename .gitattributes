@@ -1,0 +1,2 @@
+# The headers of ONNX Runtime are not ours, so GitHub leaves them out of the languages.
+frieren/liltts/include/** linguist-vendored
