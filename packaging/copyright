@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: aura
+Source: https://github.com/unra73d/x11-aura-go
+
+Files: *
+Copyright: 2026 unra73d
+License: GPL-3
+ Aura is free software under the GNU General Public License, version 3, and
+ comes without any warranty. The full text is in
+ /usr/share/common-licenses/GPL-3.
+Comment:
+ The programs contain Go and its libraries. Their licences are in
+ /usr/share/doc/aura-desktop/licenses.
+ .
+ /usr/lib/aura/frieren/liltts contains a port of liltts, Copyright 2026 The
+ liltts authors, under the Apache License 2.0. See its NOTICE and
+ LICENSE.code.

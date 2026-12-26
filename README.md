@@ -396,7 +396,14 @@ It is off at first too, on the same page of the settings, and downloads about 0.
 By default it speaks with the voice `siren`, at speed 1.3, in the emotion `sad`. `TTS_VOICE`,
 `TTS_SPEED` and `TTS_EMOTION` change that. It needs PipeWire with `pw-play`, and Perl.
 
-# Models and licences
+# Licence
+
+Copyright (C) 2026 unra73d. Aura is free software under the [GNU General Public License, version 3](LICENSE), and
+comes without any warranty. `frieren/liltts` contains work of others under the Apache License 2.0, and the
+headers in its `include` folder are under the MIT licence. The licences of Go and of its libraries, which are
+inside the programs, are in [licenses](licenses).
+
+# Models and their licences
 
 | Used for | Model or library | Licence |
 |---|---|---|

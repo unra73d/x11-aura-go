@@ -6,7 +6,7 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.14.2
+VERSION=0.14.3
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
@@ -34,6 +34,9 @@ if [ -e listen/lib/libonnxruntime.so ] && [ -e frieren/liltts/lib/libonnxruntime
 else
 	echo "Dictation and the voice are left out: run ./setup.sh listen frieren first." >&2
 fi
+install -Dm644 packaging/copyright "$root/usr/share/doc/aura-desktop/copyright"
+install -Dm644 -t "$root/usr/share/doc/aura-desktop/licenses" licenses/*.txt
+[ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/include/LICENSE.onnxruntime "$root/usr/share/doc/aura-desktop/licenses/onnxruntime.txt"
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
 install -Dm644 -t "$root/usr/share/applications" packaging/aura-files.desktop packaging/aura-view.desktop packaging/aura-mimeapps.list
