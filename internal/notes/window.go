@@ -96,12 +96,14 @@ func newWindow(x *ui.X, t conf.Theme, s *store) *window {
 	w.win, w.gc, w.size = x.Normal("aura-notes", "Notes", image.Pt(820, 620), image.Pt(360, 320), icon,
 		xproto.EventMaskButtonRelease|xproto.EventMaskFocusChange|xproto.EventMaskPropertyChange)
 	w.clip = ui.NewClipboard(x, w.win)
+	x.Solid(w.win, w.Background)
 	return w
 }
 
 func (w *window) setTheme(t conf.Theme) {
 	t.Background.A = 0xff
 	w.Paint, w.dirty = ui.NewPaint(t), true
+	w.x.Solid(w.win, t.Background)
 	for _, t := range w.Tabs {
 		if t.text != nil {
 			t.wide = 0

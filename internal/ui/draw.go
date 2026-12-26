@@ -1,6 +1,11 @@
 package ui
 
 import (
+	"cmp"
+	"io/fs"
+	"slices"
+	"sync"
+
 	"image"
 	"image/color"
 	"math"
@@ -57,30 +62,74 @@ func OpenFonts(path string, bold bool) *Fonts {
 	if bold && path != "" {
 		paths = []string{boldOf(path), path}
 	}
-	names := []string{"noto/NotoSans-Regular", "dejavu/DejaVuSans", "liberation*/LiberationSans-Regular", "*/*Sans*Regular", "*/*"}
-	if bold {
-		names = []string{"noto/NotoSans-Bold", "noto/NotoSans-SemiCondensedBold",
-			"dejavu/DejaVuSans-Bold", "liberation*/LiberationSans-Bold", "*/*Sans*Bold", "*/*"}
-	}
-	for _, p := range names {
-		m, _ := filepath.Glob("/usr/share/fonts/truetype/" + p + ".ttf")
-		paths = append(paths, m...)
-	}
 	for _, p := range paths {
-		if p == "" {
-			continue
+		if fs.open(p) {
+			return fs
 		}
-		f, err := os.Open(p)
-		if err != nil {
-			continue
+	}
+	for _, p := range systemFonts(bold) {
+		if fs.open(p) && fs.Has("Aa1я") {
+			return fs
 		}
-		if fs.font, err = opentype.ParseReaderAt(f); err == nil {
-			break
-		}
-		f.Close()
 	}
 	return fs
 }
+
+func (fs *Fonts) open(path string) bool {
+	if path == "" {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	if fs.font, err = opentype.ParseReaderAt(f); err != nil {
+		f.Close()
+		fs.font = nil
+		return false
+	}
+	return true
+}
+
+// Has reports whether the font can show a text. Many fonts are only for one script.
+func (fs *Fonts) Has(text string) bool {
+	if fs.font == nil {
+		return false
+	}
+	for _, r := range text {
+		if i, err := fs.font.GlyphIndex(nil, r); err != nil || i == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// systemFonts lists the files that could be the font of the desktop, the best ones first. Each system has other folders.
+var systemFonts = func() func(bool) []string {
+	var all []string
+	var once sync.Once
+	return func(bold bool) []string {
+		once.Do(func() {
+			filepath.WalkDir("/usr/share/fonts", func(p string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() && strings.Contains(p, "Sans") && (strings.HasSuffix(p, ".ttf") || strings.HasSuffix(p, ".otf")) {
+					all = append(all, p)
+				}
+				return nil
+			})
+		})
+		first := []string{"NotoSans-Regular", "DejaVuSans", "LiberationSans-Regular", "Sans-Regular", ""}
+		if bold {
+			first = append([]string{"NotoSans-Bold", "NotoSans-SemiCondensedBold", "DejaVuSans-Bold", "LiberationSans-Bold", "Sans-Bold"}, first...)
+		}
+		rank := func(p string) int {
+			name := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+			return slices.IndexFunc(first, func(f string) bool { return name == f || f == "" || f[0] == 'S' && strings.HasSuffix(name, f) })
+		}
+		list := slices.Clone(all)
+		slices.SortStableFunc(list, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
+		return list
+	}
+}()
 
 // kerned corrects the kerning of a face, which package opentype gives in units of the font.
 type kerned struct {

@@ -6,7 +6,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"log"
-	"os"
+	"sync"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -23,6 +23,16 @@ const drawnProperty = "_AURA_WALLPAPER"
 // drawWallpaper fills every monitor with the picture, cropped to its shape. The
 // picture stays in the X server after this program ends.
 func drawWallpaper(cfg *Config) error {
+	if sky.Is(cfg.Wallpaper) { // a new sky takes seconds, and nobody should look at an empty screen for so long
+		if err := hang(cfg, true); err != nil {
+			return err
+		}
+	}
+	return hang(cfg, false)
+}
+
+// hang draws the wallpaper. With rough it is only a quick sky for the first moment, if the right one is not kept.
+func hang(cfg *Config, rough bool) error {
 	x, err := ui.Open()
 	if err != nil {
 		return err
@@ -37,7 +47,7 @@ func drawWallpaper(cfg *Config) error {
 	if err != nil {
 		log.Print(err)
 	}
-	// A sky takes a second or two of all processors, and any change of the settings leads here.
+	// Any change of the settings leads here.
 	key := ""
 	if sky.Is(cfg.Wallpaper) {
 		key = fmt.Sprint(cfg.Wallpaper, light.Of(theme), x.Screens(), all)
@@ -45,37 +55,51 @@ func drawWallpaper(cfg *Config) error {
 			return nil
 		}
 	}
+	if rough {
+		ready := true
+		for _, m := range x.Screens() {
+			ready = ready && sky.Ready(sky.Folder(), cfg.Wallpaper, sky.Own(), light.Of(theme), m.Size(), 1)
+		}
+		if ready || len(x.Prop32(x.Root, "_XROOTPMAP_ID")) > 0 {
+			return nil
+		}
+		key = "rough"
+	}
 	img := image.NewRGBA(all)
 	draw.Draw(img, all, image.NewUniform(cfg.Color), image.Point{}, draw.Src)
 	var parts []*image.RGBA // of a sky that moves
 	switch {
 	case cfg.Wallpaper == "":
-	case sky.Is(cfg.Wallpaper):
-		done := map[image.Point]*image.RGBA{} // monitors of the same size
+	case rough:
 		for _, m := range x.Screens() {
-			if done[m.Size()] == nil {
-				done[m.Size()] = sky.Draw(cfg.Wallpaper, sky.Own(), light.Of(theme), m.Size())
-			}
-			draw.Draw(img, m, done[m.Size()], image.Point{}, draw.Src)
+			draw.Draw(img, m, sky.Rough(cfg.Wallpaper, sky.Own(), light.Of(theme), m.Size()), image.Point{}, draw.Src)
 		}
+	case sky.Is(cfg.Wallpaper):
+		strong, into := []float64{1}, []*image.RGBA{img}
 		if cfg.Wallpaper == sky.Live {
 			parts = []*image.RGBA{image.NewRGBA(all), image.NewRGBA(all)}
-			for size := range done {
-				dim, bright := sky.Pair(cfg.Wallpaper, sky.Own(), light.Of(theme), size)
-				for _, m := range x.Screens() {
-					if m.Size() == size {
-						draw.Draw(parts[0], m, dim, image.Point{}, draw.Src)
-						draw.Draw(parts[1], m, bright, image.Point{}, draw.Src)
-					}
-				}
-			}
+			strong, into = append(strong, sky.Dim, sky.Bright), append(into, parts...)
 		}
+		screens := x.Screens()
+		var wg sync.WaitGroup
+		for i, k := range strong {
+			wg.Go(func() {
+				done := map[image.Point]*image.RGBA{} // monitors of the same size
+				for _, m := range screens {
+					if done[m.Size()] == nil {
+						done[m.Size()] = sky.Kept(sky.Folder(), cfg.Wallpaper, sky.Own(), light.Of(theme), m.Size(), k)
+					}
+					draw.Draw(into[i], m, done[m.Size()], image.Point{}, draw.Src)
+				}
+			})
+		}
+		wg.Wait()
 	default:
-		if src, err := readImage(cfg.Wallpaper); err != nil {
+		if src, err := ui.ReadImage(cfg.Wallpaper); err != nil {
 			log.Print(err)
 		} else {
 			for _, m := range x.Screens() {
-				draw.CatmullRom.Scale(img, m, src, cover(src.Bounds(), m.Size()), draw.Over, nil)
+				draw.CatmullRom.Scale(img, m, src, ui.Cover(src.Bounds(), m.Size()), draw.Over, nil)
 			}
 		}
 	}
@@ -109,29 +133,4 @@ func drawWallpaper(cfg *Config) error {
 	}
 	x.Sync()
 	return nil
-}
-
-func readImage(path string) (image.Image, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return img, nil
-}
-
-// cover is the largest part from the middle of b that has the shape of size.
-func cover(b image.Rectangle, size image.Point) image.Rectangle {
-	w, h := b.Dx(), b.Dy()
-	if w*size.Y > h*size.X {
-		w = max(1, h*size.X/size.Y)
-	} else {
-		h = max(1, w*size.Y/size.X)
-	}
-	at := b.Min.Add(image.Pt((b.Dx()-w)/2, (b.Dy()-h)/2))
-	return image.Rectangle{Min: at, Max: at.Add(image.Pt(w, h))}
 }

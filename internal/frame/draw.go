@@ -24,19 +24,27 @@ const strong = .45 // how much of the accent there is at the edge
 
 // picture is the accent at the left edge, which fades into the background, with the icon over it.
 func picture(size image.Point, t conf.Theme, icon *image.RGBA) *image.RGBA {
-	img := image.NewRGBA(image.Rectangle{Max: size})
-	base := Title(t)
-	for x := range size.X {
-		left := 1 - (float64(x)+.5)/float64(size.X)
-		c := Mix(base, t.Accent, strong*left*left)
-		for y := range size.Y {
-			img.SetRGBA(x, y, color.RGBA(c)) // it is opaque
-		}
-	}
+	img := gradient(size, size.X, t)
 	if icon != nil {
 		side := iconSize(size.Y)
 		at := image.Pt(iconLeft, (size.Y-side)/2)
 		ui.DrawIcon(img, icon, image.Rectangle{Min: at, Max: at.Add(image.Pt(side, side))})
+	}
+	return img
+}
+
+// Accent is the background of a whole title, with the accent in the left tenth.
+func Accent(size image.Point, t conf.Theme) *image.RGBA { return gradient(size, max(size.X/10, 72), t) }
+
+func gradient(size image.Point, wide int, t conf.Theme) *image.RGBA {
+	img := image.NewRGBA(image.Rectangle{Max: size})
+	base := Title(t)
+	for x := range size.X {
+		left := max(0, 1-(float64(x)+.5)/float64(wide))
+		c := Mix(base, t.Accent, strong*left*left)
+		for y := range size.Y {
+			img.SetRGBA(x, y, color.RGBA(c)) // it is opaque
+		}
 	}
 	return img
 }

@@ -9,7 +9,10 @@ other system libraries, and talks to the X server directly. Most names below are
 | [aura-session](#aura-session) | starts everything at login, and starts again what crashes |
 | [aura-dock](#aura-dock) | a dock with windows, widgets and a tray, and a panel |
 | [aura-run](#aura-run) | finds and starts programs |
+| [aura-wm](#aura-wm) | the window manager: frames, moving, focus and desktops |
+| [aura-greeter](#aura-greeter) | the login window, for LightDM |
 | [aura-switch](#aura-switch) | switches between windows |
+| [aura-ring](#aura-ring) | programs and windows in a circle around the pointer |
 | [aura-notify](#aura-notify) | shows notifications |
 | [aura-files](#aura-files) | a file manager |
 | [aura-view](#aura-view) | shows pictures |
@@ -29,8 +32,8 @@ The login screen takes it for the session, so it is as small and simple as it ca
 switcher, the clipboard history and the glow. When one of the visible parts crashes, it alone starts again.
 If the whole process falls, it is back in about half a second, and the windows and other programs stay. The password dialog and the others run only while they are used.
 
-The window manager, the compositor and the screen locker are not part of it: Aura uses the ones that are
-installed. Wi-Fi, sound and disks belong to the services of the system.
+The window manager is a process of its own too. The compositor and the screen locker are not part of it: Aura
+uses the ones that are installed. Wi-Fi, sound and disks belong to the services of the system.
 
 This repository also has [aura-listen](#aura-listen), which types what you say, and
 [aura-frieren](#aura-frieren), which reads text aloud. They work offline and on any X11 desktop.
@@ -45,9 +48,9 @@ Then log out and choose Aura on the login screen. Your old desktop stays there t
 On a bare server this brings an X server, a login screen and sound as well, with much that Debian and Ubuntu
 only recommend. This is 120 to 210 MB less, and still has all that Aura uses:
 
-    sudo apt install --no-install-recommends ./dist/aura-desktop_*.deb openbox xcompmgr \
+    sudo apt install --no-install-recommends ./dist/aura-desktop_*.deb xcompmgr \
         xserver-xorg-core xserver-xorg-input-libinput libgl1-mesa-dri x11-xkb-utils \
-        lightdm lightdm-gtk-greeter libpam-systemd pipewire pipewire-bin pipewire-pulse \
+        lightdm libpam-systemd pipewire pipewire-bin pipewire-pulse \
         wireplumber pulseaudio-utils i3lock polkitd udisks2 shared-mime-info fonts-dejavu-core
 
 On Ubuntu 22.04 write `policykit-1` instead of `polkitd`.
@@ -57,7 +60,7 @@ together with the models, and needs gcc, curl, bzip2 and Python:
 
     ./setup.sh listen frieren
 
-It needs Go 1.27.5 or newer to build, and an X server, D-Bus and a window manager such as Openbox to run.
+It needs Go 1.27.5 or newer to build, and an X server and D-Bus to run.
 For transparency and the glow it needs a compositor: `xcompmgr`, or `picom`, which also prevents tearing.
 
 To try it without installing, run `./build.sh` and put this into `~/.xinitrc`, then run `startx`:
@@ -66,7 +69,7 @@ To try it without installing, run `./build.sh` and put this into `~/.xinitrc`, t
 
 ## Config
 
-The settings are in `~/.config/aura`: `session`, `dock`, `panel`, `run`, `switch`, `notify`, `clip`, `files`,
+The settings are in `~/.config/aura`: `session`, `dock`, `panel`, `run`, `wm`, `switch`, `ring`, `notify`, `clip`, `files`,
 `monitors` and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
 
 The file `theme` also has the colours of every light: at the edge of the screen, around notifications, in
@@ -76,7 +79,7 @@ to three colours for the last one, such as `#e0143c,#7a2cff`. The picture viewer
 
 `wallpaper = aura` in the file `session` draws northern lights over mountains, `aura-live` the same ones moving slowly, and `aura-silk` a cloth of light. The picture is made from the hardware
 and your user name, so nobody else has it, and you always get the same one, also after a new installation.
-It follows `aura_look`: with the rainbow it has the colours of real northern lights. Both only go into a hash; nothing is stored or sent.
+It follows `aura_look`: with the rainbow it has the colours of real northern lights. Both only go into a hash, and nothing is sent. The finished pictures are kept in `~/.cache/aura/sky`. On battery the sky stands still.
 After an edit by hand, run `aura-session reload`. For `listen` it is `pkill -HUP -x aura-listen`.
 
 The config of fridock, the old name of the dock, is taken over on the first start.
@@ -85,12 +88,13 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
     aura-session logout          # also reload, lock, switch-user, suspend, reboot and poweroff
 
-- `wm`, `compositor` and `locker` are commands, or `auto`, which looks for common ones.
+- `wm`, `compositor` and `locker` are commands, or `auto`, which looks for common ones and prefers
+  [aura-wm](#aura-wm).
 - When the window manager exits normally, the session ends.
-- Openbox runs with a copy of your `rc.xml`, where its menus are replaced by [aura-menu](#aura-menu). Your
+- With `wm = openbox`, Openbox runs with a copy of your `rc.xml`, where its menus are replaced by [aura-menu](#aura-menu). Your
   file does not change. After an edit run `aura-session reload`. Set `wm` to a command with options, such
   as `openbox --sm-disable`, to keep the menus of Openbox.
-- `frames` is the look of the window frames: `aura` for the background of the desktop with a little of the
+- `frames` is the look of the frames that Openbox draws: `aura` for the background of the desktop with a little of the
   accent at the left end of the active title, or the name of a theme of Openbox. `auto`
   takes the theme from your own `rc.xml`, or `aura` if you have none.
 - When it crashes, it starts again and the windows stay.
@@ -111,9 +115,17 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
 # aura-run
 
-Alt+Space opens it. Type a part of a name, or any command. It finds programs also when you type in
-the wrong keyboard layout: `ашку` finds Firefox. What you use often comes first. It can also lock the
-screen, switch user, sleep, log out, restart and shut down.
+Alt+Space opens a wheel with a field in the middle. Type a part of a name, and what fits is around it:
+
+- Programs, also when you type in the wrong keyboard layout: `ашку` finds Firefox. What you use often comes first.
+- Settings of Aura, by the name of a page or of a single setting.
+- Files and folders in your home folder, from two letters on. Hidden ones are left out. Pictures show themselves.
+- Open windows, by their title.
+- Sums: `17*3` shows 51, and Enter goes on with the result.
+- Any command, and locking the screen, switching the user, sleep, logging out, restarting and shutting down.
+
+The mouse, the arrow keys and Tab choose, and Enter or a click starts. The wheel of the mouse turns the page.
+Escape or a click outside closes it. `look = list` in the file `run` brings a plain list instead.
 
 `aura-run -show` opens it from a script or a key of the window manager.
 
@@ -122,8 +134,73 @@ screen, switch user, sleep, log out, restart and shut down.
 A right click on the desktop opens programs, settings and ways to leave. A right click on the title bar
 of a window minimizes, maximizes or closes it. A middle click on the desktop lists the windows.
 
-`aura-session` connects these to Openbox. In another window manager, bind `aura-menu desktop`,
+`aura-wm` opens these, and `aura-session` connects them to Openbox. In another window manager, bind `aura-menu desktop`,
 `aura-menu window` and `aura-menu windows` yourself.
+
+# aura-greeter
+
+The login window for [LightDM](https://github.com/canonical/lightdm). LightDM checks the passwords and starts the sessions, and this
+only asks. Where no other login window is installed, it is used by itself. To change to it from another one:
+
+    aura-greeter demo                # look at it on your desktop first
+    sudo aura-greeter setup
+    sudo aura-greeter setup undo     # the one from before
+
+- `setup` writes `/etc/lightdm/aura-greeter.conf` with your colours and the picture that the GTK greeter had.
+  `wallpaper` is a picture that everybody may read, or `aura` or `aura-silk` for a sky. `aura_shape` is `cloud`
+  or `rays`. `users` is `list`, `type` or `auto`.
+- The users stand in a circle around the password, and the light turns to the chosen one. The arrow keys and Tab
+  choose too, and the wheel turns the page when there are more than eight. A picture comes from AccountsService,
+  if there is one.
+- The menu at the lower right chooses the session. It can also sleep, restart and shut down. "Last session" is
+  what the user had before.
+- If it ends with an error, the next start within a minute goes to the GTK greeter, if that is installed.
+- After two minutes without input the light stops and the screen goes dark.
+
+# aura-wm
+
+Windows get a title with their icon and three buttons. Click a window to use it.
+
+- Drag the title to move a window. At the left or right edge of the screen it fills that half, in a corner a
+  quarter, and at the top the whole screen. Away from the edge it has its old size again.
+- Drag near an edge of a window, inside or up to 6 pixels outside, to change its size.
+- Hold Alt and drag anywhere in a window: the left button moves it, the right one changes its size.
+- Two clicks on the title maximize. A middle click puts the window below the others, a right click opens its
+  menu. The maximize button works only upwards with the middle button, and only sideways with the right one.
+- Escape while dragging puts the window back.
+
+| Keys | |
+|---|---|
+| Super+left, right | fill a half of the screen, and again to undo it |
+| Super+up, down | maximize; restore, then minimize |
+| Super+F, Super+D | full screen; show the desktop |
+| Super+Shift+arrows | go to the window in that direction |
+| Alt+F4, Alt+Escape | close; put below the others |
+| Ctrl+Alt+left, right, Super+F1 to F4 | go to another desktop, if there are more than one |
+| Shift+Alt+left, right | take the window there |
+| Ctrl+Alt+T | a terminal |
+
+The file `~/.config/aura/wm` has `desktops`, `mouse` (`alt`, `super` or `none`), `snap` and `tile`. A line such
+as `key.super+q = :close` changes a key. `none` frees it, and anything without a colon is a command. The actions
+are `:close`, `:lower`, `:minimize`, `:maximize`, `:restore`, `:fullscreen`, `:left`, `:right`, `:menu`,
+`:show-desktop`, `:focus-left`, `:focus-right`, `:focus-up`, `:focus-down`, `:previous-desktop`,
+`:next-desktop`, `:send-previous`, `:send-next` and `:desktop-1` to `:desktop-16`.
+
+If a program does not answer when you close it, its title says so, and a second click ends it. When the window
+manager falls, it starts again and the windows keep their places and states. `aura-wm -replace` takes the place of another
+window manager. To use Openbox instead, set `wm = openbox` in `session` and log in again.
+
+# aura-ring
+
+Hold Super+A: a circle opens around the pointer. Move the mouse towards something and let go of the keys. Only
+the direction counts, so you need not aim.
+
+- The first page has the programs of the dock in their order, so each one keeps its place. A dot marks those that
+  run, and choosing one goes to its window. The windows follow on the next pages.
+- The wheel, Tab and the signs at the bottom of the circle turn the page. The digits choose at once.
+- A short press keeps the circle open for a click. Escape closes it.
+
+`key` in the file `ring` is the hotkey. `ring = false` in `session` turns it off.
 
 # aura-switch
 

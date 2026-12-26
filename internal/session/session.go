@@ -23,7 +23,7 @@ import (
 
 // What auto looks for, the best choice first.
 var (
-	windowManagers = []string{"openbox", "xfwm4", "icewm", "marco", "kwin_x11", "metacity", "jwm", "fluxbox", "i3"}
+	windowManagers = []string{"aura-wm", "openbox", "xfwm4", "icewm", "marco", "kwin_x11", "metacity", "jwm", "fluxbox", "i3"}
 	compositors    = []string{"picom", "xcompmgr"}
 )
 
@@ -39,6 +39,7 @@ type Session struct {
 	changed chan struct{} // the config was read again
 	screens string        // the set of monitors that are arranged now
 	leaving atomic.Bool
+	paint   sync.Mutex // one wallpaper after the other
 
 	// These may be nil: without them only a part of the comfort is missing.
 	keys    *keyboard
@@ -112,6 +113,7 @@ func (s *Session) start() {
 		go s.keys.loop()
 	}
 	s.arrangeScreens()
+	go s.wallpaper() // nothing waits for it
 	go s.watchScreen(s.x.Events())
 	shareEnvironment(s.bus)
 	go s.watchSleep()
@@ -127,7 +129,6 @@ func (s *Session) start() {
 	if !s.ours(keeper.LastJob) {
 		s.startWM()
 	}
-	s.wallpaper()
 	want := s.wanted(s.cfg)
 	s.mu.Lock()
 	s.jobs = change(s.keep, s.jobs, want, isWM)
@@ -147,7 +148,7 @@ func (s *Session) startWM() {
 	}
 	j := s.wmJob(s.cfg)
 	if j == nil {
-		log.Print("no window manager found: install one, such as openbox")
+		log.Print("no window manager found")
 		return
 	}
 	s.waitForKeys()
@@ -155,13 +156,12 @@ func (s *Session) startWM() {
 	s.jobs = append(s.jobs, j)
 	j.start(s.keep)
 	s.mu.Unlock()
-	for range 50 {
-		if s.hasWM() {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
+	for end := time.Now().Add(5 * time.Second); !s.hasWM() && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(300 * time.Millisecond) // some window managers are compositors too
+	if name := filepath.Base(j.args[0]); name != "aura-wm" && name != "openbox" {
+		time.Sleep(300 * time.Millisecond) // it may be a compositor too
+	}
 }
 
 // waitForKeys waits until the parts with hotkeys have them. Each takes its selection when the key is its own.
@@ -218,7 +218,10 @@ func find(setting string, known []string) []string {
 		return nil
 	case "auto", "":
 		for _, name := range known {
-			if _, err := exec.LookPath(name); err == nil {
+			if p, err := exec.LookPath(program(name)); err == nil {
+				if strings.HasPrefix(name, "aura-") {
+					name = p // beside this program, also when that is not installed
+				}
 				return []string{name}
 			}
 		}
@@ -376,6 +379,8 @@ func setKeyboard(c *Config) {
 
 // wallpaper runs in a short process of its own, so its memory does not stay.
 func (s *Session) wallpaper() {
+	s.paint.Lock()
+	defer s.paint.Unlock()
 	if err := command([]string{program("aura"), "session", "wallpaper"}).Run(); err != nil {
 		log.Print("wallpaper: ", err)
 	}

@@ -11,6 +11,11 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
+const (
+	selection = "_AURA_SETTINGS" // held by the running copy
+	wanted    = "_AURA_PAGE"     // of its window: the page that another copy was started for
+)
+
 func Main() {
 	start := flag.String("page", "", "the page to open, such as Dock")
 	flag.Parse()
@@ -22,6 +27,12 @@ func Main() {
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)
+	}
+	if other := x.Owner(selection); other != 0 {
+		x.SetStr(other, wanted, "UTF8_STRING", *start)
+		if x.Poke(selection) {
+			return
+		}
 	}
 	w, err := newWindow(x, *start)
 	if err != nil {
@@ -41,6 +52,10 @@ func Main() {
 		case ev, ok := <-events:
 			if !ok {
 				return
+			}
+			if x.Poked(ev, selection) {
+				w.comeBack()
+				continue
 			}
 			if !w.handle(ev) {
 				w.closePopup()

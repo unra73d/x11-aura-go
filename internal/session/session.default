@@ -17,6 +17,7 @@ run = true
 clip = true
 # Alt+Tab
 switch = true
+ring = true
 # Asks for the password when a program needs an administrator
 auth = true
 # Passkeys for websites, with the fingerprint reader and the TPM. Run once before: sudo aura-key setup

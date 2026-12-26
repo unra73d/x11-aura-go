@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"bytes"
 	"image"
 	_ "image/png"
+	"io"
 	"os"
 	"strings"
 
@@ -19,7 +21,17 @@ func LoadIcon(path string, size int) *image.RGBA {
 	}
 	defer f.Close()
 	if strings.HasSuffix(path, ".svg") {
-		img, err := DrawSVG(f, size)
+		data, err := io.ReadAll(f)
+		if err != nil {
+			return nil
+		}
+		if bytes.Contains(data, []byte("<pattern")) { // we would draw it black
+			png := strings.TrimSuffix(strings.Replace(path, "/scalable/", "/48x48/", 1), ".svg") + ".png"
+			if img := LoadIcon(png, size); img != nil {
+				return img
+			}
+		}
+		img, err := DrawSVG(bytes.NewReader(data), size)
 		if err != nil {
 			return nil
 		}

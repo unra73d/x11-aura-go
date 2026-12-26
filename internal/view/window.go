@@ -99,6 +99,7 @@ func newWindow(x *ui.X, t conf.Theme) *window {
 	w.win, w.gc = x.Window("aura-view", false, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
 		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow|xproto.EventMaskKeyPress|xproto.EventMaskStructureNotify|xproto.EventMaskPropertyChange)
 	x.SetType(w.win, "NORMAL")
+	x.Solid(w.win, w.Background)
 	x.SetIcon(w.win, ui.LoadIcon(apps.FindIcon("aura-view", "", 48), 48))
 	x.Set32(w.win, "WM_PROTOCOLS", xproto.AtomAtom, uint32(x.Atom("WM_DELETE_WINDOW")))
 	s := x.PointerScreen()
@@ -116,6 +117,7 @@ func newWindow(x *ui.X, t conf.Theme) *window {
 func (w *window) setTheme(t conf.Theme) {
 	t.Background.A = 0xff
 	w.Paint = ui.NewPaint(t)
+	w.x.Solid(w.win, t.Background)
 	w.newBelow, w.redraw = true, true
 }
 

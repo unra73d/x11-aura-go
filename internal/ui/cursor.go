@@ -22,15 +22,15 @@ func (x *X) OverText(w xproto.Window, on bool) {
 	c := xproto.Cursor(0) // that of the window below
 	if on {
 		if x.textCursor == 0 {
-			x.textCursor = x.loadCursor("text", "xterm")
+			x.textCursor = x.Cursor(152, "text", "xterm")
 		}
 		x.overText, c = w, x.textCursor
 	}
 	xproto.ChangeWindowAttributes(x.Conn, w, xproto.CwCursor, []uint32{uint32(c)})
 }
 
-// loadCursor takes a cursor from the theme of the user, or a plain one of the X server.
-func (x *X) loadCursor(names ...string) xproto.Cursor {
+// Cursor takes a cursor from the theme of the user, or a plain one of the X server by its number.
+func (x *X) Cursor(plain uint16, names ...string) xproto.Cursor {
 	id, err := xproto.NewCursorId(x.Conn)
 	if err != nil {
 		return 0
@@ -44,7 +44,7 @@ func (x *X) loadCursor(names ...string) xproto.Cursor {
 	}
 	font, _ := xproto.NewFontId(x.Conn)
 	xproto.OpenFont(x.Conn, font, 6, "cursor")
-	xproto.CreateGlyphCursor(x.Conn, id, font, font, 152, 153, 0, 0, 0, 0xffff, 0xffff, 0xffff)
+	xproto.CreateGlyphCursor(x.Conn, id, font, font, plain, plain+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
 	xproto.CloseFont(x.Conn, font)
 	return id
 }

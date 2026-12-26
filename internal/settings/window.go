@@ -96,6 +96,7 @@ func newWindow(x *ui.X, start string) (*window, error) {
 	x.SetStr(w.win, "_NET_WM_NAME", "UTF8_STRING", "Aura settings")
 	x.SetStr(w.win, "WM_NAME", "STRING", "Aura settings")
 	x.SetType(w.win, "NORMAL")
+	x.Solid(w.win, w.Background)
 	x.SetIcon(w.win, ui.LoadIcon(apps.FindIcon("aura-settings", "", 48), 48))
 	x.Set32(w.win, "WM_PROTOCOLS", xproto.AtomAtom, uint32(x.Atom("WM_DELETE_WINDOW")))
 	s := x.PointerScreen()
@@ -107,8 +108,19 @@ func newWindow(x *ui.X, start string) (*window, error) {
 	hints[1], hints[2], hints[3], hints[4], hints[5], hints[6] = uint32(at.X), uint32(at.Y), uint32(w.size.X), uint32(w.size.Y), 700, 420
 	x.Set32(w.win, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, hints...)
 	w.open(w.find(start))
+	x.Claim(selection, w.win)
 	xproto.MapWindow(x.Conn, w.win)
 	return w, nil
+}
+
+// comeBack shows the window to someone who has started the settings again.
+func (w *window) comeBack() {
+	if page := string(w.x.Prop(w.win, wanted, 64)); page != "" {
+		w.closePopup()
+		w.open(w.find(page))
+		w.dirty = true
+	}
+	w.x.Ask(w.win, "_NET_ACTIVE_WINDOW", 2) // also when it is minimized, or on another desktop
 }
 
 // find returns the page with a name, or the first one.
@@ -131,6 +143,7 @@ func (w *window) loadTheme() error {
 		w.Paint = ui.NewPaint(t)
 	}
 	w.Theme = t
+	w.x.Solid(w.win, t.Background)
 	return nil
 }
 

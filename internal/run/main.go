@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"maps"
+	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -21,6 +25,7 @@ type Config struct {
 	conf.Theme
 	Key  string // the hotkey, or none
 	Rows int
+	Look string // wheel or list
 }
 
 func loadConfig() (*Config, error) {
@@ -28,7 +33,7 @@ func loadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{Theme: theme, Key: "alt+space", Rows: 8}
+	c := &Config{Theme: theme, Key: "alt+space", Rows: 8, Look: "wheel"}
 	return c, conf.Load(conf.Path("run"), c.set)
 }
 
@@ -39,6 +44,11 @@ func (c *Config) set(k, v string) (err error) {
 			_, _, err = ui.ParseHotkey(v)
 		}
 		c.Key = v
+	case "look":
+		if v != "wheel" && v != "list" {
+			err = errors.New("look must be wheel or list")
+		}
+		c.Look = v
 	case "rows":
 		if _, err = fmt.Sscan(v, &c.Rows); err == nil && (c.Rows < 1 || c.Rows > 20) {
 			err = errors.New("rows must be 1..20")
@@ -55,26 +65,82 @@ func (c *Config) set(k, v string) (err error) {
 // box is the list of programs.
 type box struct {
 	*picker.Box
-	all  []*choice
-	used map[string]int
+	x *ui.X
+
+	lock  sync.Mutex // for all below, since searches run in the background
+	all   []*choice
+	files func() []*choice // waits until they are read
+	used  map[string]int
+	theme string
+	icons map[string]*image.RGBA
+}
+
+// icon keeps the icons while the window is open, since every letter shows many of them again.
+func (b *box) icon(c *choice, size int) *image.RGBA {
+	find, file := apps.FindIcon, strings.HasPrefix(c.id, ":file ")
+	if file {
+		find = apps.ThemeIcon
+	}
+	key := fmt.Sprint(size, file, c.icon)
+	b.lock.Lock()
+	theme, icons := b.theme, b.icons
+	img, ok := icons[key]
+	b.lock.Unlock()
+	if ok {
+		return img
+	}
+	path := find(c.icon, theme, size)
+	if path == "" && file {
+		group, _, _ := strings.Cut(c.icon, "-")
+		if path = find(group+"-x-generic", theme, size); path == "" {
+			path = find("text-x-generic", theme, size)
+		}
+	}
+	img = ui.LoadIcon(path, size)
+	b.lock.Lock()
+	if icons != nil {
+		icons[key] = img
+	}
+	b.lock.Unlock()
+	return img
 }
 
 func newBox(x *ui.X) *box {
-	b := &box{Box: picker.New(x, "aura-run")}
-	b.Hint = "Find a program or type a command"
-	b.Opened = func() { apps.ForgetIcons(); b.all, b.used = allChoices(), loadUsed() }
-	b.Closed = func() { b.all, b.used = nil, nil }
+	b := &box{x: x, Box: picker.New(x, "aura-run")}
+	b.Opened = func() {
+		apps.ForgetIcons()
+		used, all := loadUsed(), append(allChoices(), windowChoices(x)...)
+		files := sync.OnceValue(fileChoices)
+		go files()
+		b.lock.Lock()
+		defer b.lock.Unlock()
+		b.used, b.all, b.files = used, append(all, settingChoices()...), files
+		b.theme, b.icons = b.Theme.IconTheme, map[string]*image.RGBA{}
+	}
+	b.Closed = func() {
+		b.lock.Lock()
+		defer b.lock.Unlock()
+		b.all, b.files, b.used, b.icons = nil, nil, nil, nil
+	}
 	b.Search = func(text, other string) (list []*picker.Choice) {
-		found := search(b.all, text, other, b.used)
+		b.lock.Lock()
+		all, readFiles, used := b.all, b.files, b.used
+		b.lock.Unlock()
+		found := search(all, text, other, used)
+		if readFiles != nil && utf8.RuneCountInString(strings.TrimSpace(text)) > 1 {
+			files := search(readFiles(), text, other, used)
+			found = append(found, files[:min(len(files), 12)]...)
+		}
 		if c := commandChoice(text); c != nil {
 			found = append(found, c)
 		}
+		if c := sumChoice(text); c != nil {
+			found = append([]*choice{c}, found...)
+		}
 		for _, c := range found {
-			list = append(list, &picker.Choice{Name: c.name, Hint: c.hint, Confirm: c.confirm,
-				Icon: func(size int) *image.RGBA {
-					return ui.LoadIcon(apps.FindIcon(c.icon, b.Theme.IconTheme, size), size)
-				},
-				Run: func() error { return b.run(c) }})
+			list = append(list, &picker.Choice{Name: c.name, Hint: c.hint, Confirm: c.confirm, Text: c.text, Key: c.id, Picture: c.picture,
+				Icon: func(size int) *image.RGBA { return b.icon(c, size) },
+				Run:  func() error { return b.run(c) }})
 		}
 		return list
 	}
@@ -82,7 +148,11 @@ func newBox(x *ui.X) *box {
 }
 
 func (b *box) apply(cfg *Config) {
-	b.Theme, b.Key, b.Rows = cfg.Theme, cfg.Key, cfg.Rows
+	b.Theme, b.Key, b.Rows, b.Wheel = cfg.Theme, cfg.Key, cfg.Rows, cfg.Look == "wheel"
+	b.Hint = "Find a program, a file, a setting…"
+	if b.Wheel {
+		b.Hint = "Type to find"
+	}
 	b.Apply()
 }
 
@@ -91,7 +161,7 @@ func (b *box) run(c *choice) error {
 		return err
 	}
 	if c.id != "" {
-		if err := saveUsed(b.used, c.id); err != nil {
+		if err := saveUsed(maps.Clone(b.used), c.id); err != nil {
 			log.Print(err)
 		}
 	}
@@ -100,6 +170,7 @@ func (b *box) run(c *choice) error {
 
 func Main() {
 	show := flag.Bool("show", false, "open the window of the copy that runs in the background")
+	try := flag.String("try", "", "wait for this hotkey, beside the copy that already runs")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-run: ")
@@ -113,11 +184,17 @@ func Main() {
 		}
 		return
 	}
+	if *try != "" {
+		part.Main(func(p *part.Part) error { return run(p, *try) })
+		return
+	}
 	part.Main(Run)
 }
 
 // Run waits for the hotkey.
-func Run(p *part.Part) error {
+func Run(p *part.Part) error { return run(p, "") }
+
+func run(p *part.Part, try string) error {
 	x, err := p.Open()
 	if err != nil {
 		return err
@@ -127,12 +204,16 @@ func Run(p *part.Part) error {
 		return err
 	}
 	b := newBox(x)
-	if x.Owner(selection) != 0 {
+	if try != "" {
+		if err := cfg.set("key", try); err != nil {
+			return err
+		}
+	} else if x.Owner(selection) != 0 {
 		return errors.New("it is already running")
 	}
 	b.apply(cfg)
 	// After the hotkey is ours: the session waits for this before it starts the window manager.
-	if !x.Claim(selection, b.Window()) {
+	if try == "" && !x.Claim(selection, b.Window()) {
 		return errors.New("it is already running")
 	}
 
@@ -150,11 +231,16 @@ func Run(p *part.Part) error {
 			} else {
 				b.Handle(ev)
 			}
+		case <-b.Ticks():
+			b.Frame()
 		case <-p.Reload:
 			cfg, err := loadConfig()
 			if err != nil {
 				log.Print("config not reloaded: ", err)
 				continue
+			}
+			if try != "" {
+				cfg.Key = try
 			}
 			b.apply(cfg)
 		}

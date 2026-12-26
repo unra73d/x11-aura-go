@@ -155,12 +155,14 @@ func (a *App) TakesFiles() bool {
 	return false
 }
 
+// Installed reports whether the program is there. A removed one can leave its file in the home folder.
 func (a *App) Installed() bool {
-	if a.TryExec == "" {
-		return true
+	for _, name := range append([]string{a.TryExec}, a.Exec[:min(1, len(a.Exec))]...) {
+		if _, err := exec.LookPath(name); name != "" && err != nil {
+			return false
+		}
 	}
-	_, err := exec.LookPath(a.TryExec)
-	return err == nil
+	return true
 }
 
 // All lists the programs to show in a menu, by name. A file in an earlier

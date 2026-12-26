@@ -26,7 +26,7 @@ type Config struct {
 	Autostart                 []string
 
 	Auth, Clip, MediaKeys, BatteryWarning bool
-	Switch, LayoutNote                    bool
+	Switch, Ring, LayoutNote              bool
 	LockAfter, ScreenOff                  int // minutes, or 0 for never
 	Dark                                  bool
 	GTKTheme, GTKFont                     string
@@ -37,7 +37,7 @@ type Config struct {
 func newConfig() *Config {
 	return &Config{WM: "auto", Compositor: "auto", Locker: "auto", Frames: "auto", Dock: true, Notify: true, Run: true, Glow: true,
 		Color: color.NRGBA{R: 0x20, G: 0x24, B: 0x2c, A: 0xff}, LockOnSleep: true, XDGAutostart: true,
-		Auth: true, Clip: true, Switch: true, LayoutNote: true, MediaKeys: true, BatteryWarning: true, LockAfter: 15, ScreenOff: 10, Dark: true,
+		Auth: true, Clip: true, Switch: true, Ring: true, LayoutNote: true, MediaKeys: true, BatteryWarning: true, LockAfter: 15, ScreenOff: 10, Dark: true,
 		Keys: maps.Clone(conf.SessionKeys)}
 }
 
@@ -68,6 +68,8 @@ func (c *Config) set(k, v string) (err error) {
 		c.Key, err = strconv.ParseBool(v)
 	case "clip":
 		c.Clip, err = strconv.ParseBool(v)
+	case "ring":
+		c.Ring, err = strconv.ParseBool(v)
 	case "switch":
 		c.Switch, err = strconv.ParseBool(v)
 	case "media_keys":

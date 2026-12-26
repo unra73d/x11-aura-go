@@ -16,13 +16,14 @@ mkdir -p "$work/in/root"
 cp "$deb" "$work/in/aura.deb"
 dpkg-deb -x "$deb" "$work/in/root"
 CGO_ENABLED=0 go build -trimpath -o "$work/in/smoke" ./test/smoke
+CGO_ENABLED=0 go test -c -trimpath -o "$work/in/wm.test" ./internal/wm
 cp test/smoke/inside.sh "$work/in/"
 one() {
 	local name=${1##*/}
 	name=${name/:/-}
-	rm -rf "${work:?}/$name"
+	podman unshare rm -rf "${work:?}/$name" # some files belong to users of the container
 	mkdir -p "$work/$name"
-	timeout 900 podman --events-backend=none run --rm -e MINIMAL="${MINIMAL:-}" --name "aura-smoke-$name" --userns=keep-id:uid=1000,gid=1000 --user 0 \
+	timeout 900 podman --events-backend=none run --rm -e MINIMAL="${MINIMAL:-}" --name "aura-smoke-$name-$$" --userns=keep-id:uid=1000,gid=1000 --user 0 \
 		-v "$work/in:/in:ro" -v "$work/$name:/out" "$1" sh /in/inside.sh >"$work/$name/result" 2>"$work/$name/errors" ||
 		echo "FAIL the container ended with $?" >>"$work/$name/result"
 }
@@ -36,6 +37,9 @@ for i in "${images[@]}"; do
 	echo
 	grep -v '^ok' "$work/$name/result" || true
 	echo "$(grep -c '^ok' "$work/$name/result" || true) ok"
-	! grep -q '^FAIL' "$work/$name/result" || bad=1
+	if ! grep -q '^ok' "$work/$name/result" || grep -q '^FAIL' "$work/$name/result"; then
+		echo "$name FAILED"
+		bad=1
+	fi
 done
 exit $bad

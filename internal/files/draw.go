@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,7 +165,7 @@ func (w *window) drawSide(img *image.RGBA) {
 // themeIcon is the first of these icons that the theme has, or nil.
 func (w *window) themeIcon(names []string) *image.RGBA {
 	for _, n := range names {
-		if icon := ui.LoadIcon(apps.FindIcon(n, w.IconTheme, iconPx), iconPx); icon != nil {
+		if icon := ui.LoadIcon(apps.ThemeIcon(n, w.IconTheme, iconPx), iconPx); icon != nil {
 			return icon
 		}
 	}
@@ -224,14 +225,18 @@ func (w *window) entryIcon(img *image.RGBA, e *entry, x, mid int) {
 	if !e.dir {
 		mime = apps.MimeByName(e.name)
 	}
-	icon, known := w.icons[mime]
-	if !known {
-		names := []string{strings.ReplaceAll(mime, "/", "-")}
-		if e.dir {
-			names = []string{"folder"}
-		} else if group, _, ok := strings.Cut(mime, "/"); ok {
-			names = append(names, group+"-x-generic")
+	key, names := mime, []string{strings.ReplaceAll(mime, "/", "-")}
+	if e.dir {
+		names = []string{"folder"}
+		if i := slices.IndexFunc(w.places, func(p place) bool { return p.path == e.path && p.icon != "" }); i >= 0 {
+			names = w.places[i].icons() // the same as at the side
+			key = "place " + names[0]
 		}
+	} else if group, _, ok := strings.Cut(mime, "/"); ok {
+		names = append(names, group+"-x-generic")
+	}
+	icon, known := w.icons[key]
+	if !known {
 		if icon = w.themeIcon(names); icon == nil {
 			icon = image.NewRGBA(image.Rect(0, 0, iconPx, iconPx))
 			if e.dir {
@@ -250,7 +255,7 @@ func (w *window) entryIcon(img *image.RGBA, e *entry, x, mid int) {
 				}
 			}
 		}
-		w.icons[mime] = icon
+		w.icons[key] = icon
 	}
 	ui.DrawIcon(img, icon, image.Rect(x, mid-iconPx/2, x+iconPx, mid+iconPx/2))
 	if e.link {

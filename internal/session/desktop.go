@@ -18,6 +18,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/live"
 	"github.com/unra73d/x11-aura-go/internal/notify"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/ring"
 	"github.com/unra73d/x11-aura-go/internal/run"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/switcher"
@@ -32,6 +33,7 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	}
 	add(&early, c.Run, "run", run.Run)
 	add(&early, c.Switch, "switch", switcher.Run)
+	add(&early, c.Ring, "ring", ring.Run)
 	add(&early, c.Clip, "clip", clip.Run)
 	add(&rest, c.Notify, "notify", notify.Run)
 	add(&rest, c.Auth, "auth", auth.Run)

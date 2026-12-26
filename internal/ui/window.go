@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"image"
+	"image/color"
 	"io"
 	"strings"
 	"time"
@@ -78,6 +79,15 @@ func (x *X) Window(name string, override bool, mask uint32) (xproto.Window, xpro
 	return w, gc
 }
 
+// Solid is for a window without transparent parts. When its size changes, it keeps what is drawn, and the new parts
+// have the colour c. Without this the window below is seen until the next picture.
+func (x *X) Solid(w xproto.Window, c color.NRGBA) {
+	if w != 0 {
+		xproto.ChangeWindowAttributes(x.Conn, w, xproto.CwBackPixel|xproto.CwBitGravity,
+			[]uint32{0xff<<24 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B), xproto.GravityNorthWest})
+	}
+}
+
 // SetType sets the EWMH type, such as DOCK or NOTIFICATION.
 func (x *X) SetType(w xproto.Window, typ string) {
 	x.Set32(w, "_NET_WM_WINDOW_TYPE", xproto.AtomAtom, uint32(x.Atom("_NET_WM_WINDOW_TYPE_"+typ)))
@@ -97,6 +107,7 @@ func (x *X) Raise(w xproto.Window) {
 
 // Screens lists the monitors, the primary one first. There is always at least one.
 func (x *X) Screens() (list []image.Rectangle) {
+	whole := x.Whole()
 	if x.HasRandr {
 		primary := randr.Output(0)
 		if r, err := randr.GetOutputPrimary(x.Conn, x.Root).Reply(); err == nil {
@@ -112,7 +123,10 @@ func (x *X) Screens() (list []image.Rectangle) {
 				if err != nil || c.Width == 0 {
 					continue
 				}
-				m := image.Rect(int(c.X), int(c.Y), int(c.X)+int(c.Width), int(c.Y)+int(c.Height))
+				m := image.Rect(int(c.X), int(c.Y), int(c.X)+int(c.Width), int(c.Y)+int(c.Height)).Intersect(whole) // some servers without a screen name a larger mode
+				if m.Empty() {
+					continue
+				}
 				if out == primary {
 					list = append([]image.Rectangle{m}, list...)
 				} else {
@@ -122,7 +136,7 @@ func (x *X) Screens() (list []image.Rectangle) {
 		}
 	}
 	if len(list) == 0 {
-		list = []image.Rectangle{x.Whole()}
+		list = []image.Rectangle{whole}
 	}
 	return list
 }

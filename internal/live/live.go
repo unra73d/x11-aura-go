@@ -21,6 +21,8 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
+const power = "/sys/class/power_supply"
+
 // Property of the root window has the weak and the strong picture, and their width and height.
 const Property = "_AURA_SKY"
 
@@ -76,7 +78,7 @@ func Run(p *part.Part, locked func() bool) error {
 			return p.Err()
 		case <-p.Reload: // the wallpaper is drawn again, and the property tells when
 		case <-check.C:
-			seen := s.win != 0 && s.seen() && !onBattery("/sys/class/power_supply") && !locked()
+			seen := s.win != 0 && s.seen() && !onBattery(power) && !locked()
 			if seen && !moving {
 				tick.Reset(time.Second / perSecond)
 			} else if !seen && moving {

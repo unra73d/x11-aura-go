@@ -155,7 +155,7 @@ func usedBy(keys string) string {
 		return commandName(cmd)
 	}
 	for _, p := range []struct{ file, usual, name string }{{"run", "alt+space", "Search for programs"},
-		{"switch", "alt+tab", "Switch between windows"}, {"clip", "super+v", "Clipboard history"}} {
+		{"switch", "alt+tab", "Switch between windows"}, {"ring", "super+a", "Programs and windows in a circle"}, {"clip", "super+v", "Clipboard history"}} {
 		f, err := conf.Open(conf.Path(p.file))
 		if err == nil && strings.EqualFold(f.Get("key", p.usual), keys) {
 			return p.name

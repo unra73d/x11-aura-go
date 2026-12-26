@@ -1,0 +1,143 @@
+package run
+
+import (
+	"image"
+	"io/fs"
+	"log"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/apps"
+	"github.com/unra73d/x11-aura-go/internal/calc"
+	"github.com/unra73d/x11-aura-go/internal/settings"
+	"github.com/unra73d/x11-aura-go/internal/ui"
+	"golang.org/x/image/draw"
+)
+
+// Their ids start with a colon, so they are not there before something is typed.
+
+func settingChoices() (list []*choice) {
+	for _, e := range settings.Entries() {
+		list = append(list, &choice{id: ":set " + e.Page + "/" + e.Label, name: e.Label, hint: "Settings: " + e.Page, icon: "aura-settings", words: e.Words,
+			run: func() error { return apps.Start("", "aura-settings", "-page", e.Page) }})
+	}
+	return list
+}
+
+func windowChoices(x *ui.X) (list []*choice) {
+	for _, v := range x.Prop32(x.Root, "_NET_CLIENT_LIST") {
+		w := xproto.Window(v)
+		title := x.Title(w)
+		if x.Skip(w) || title == "" {
+			continue
+		}
+		c := &choice{id: ":window", name: title, hint: "Open window"}
+		if a := apps.ForWindow(x.Class(w)); a != nil {
+			c.icon, c.words = a.Icon, []string{a.Name, a.Local}
+		}
+		c.run = func() error {
+			x.Ask(w, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+			return nil
+		}
+		list = append(list, c)
+	}
+	return list
+}
+
+// fileChoices looks through the home folder, for a short time.
+func fileChoices() (list []*choice) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	const most, deep = 30000, 7
+	end := time.Now().Add(150 * time.Millisecond)
+	filepath.WalkDir(home, func(path string, d fs.DirEntry, err error) error {
+		if path == home {
+			return err
+		}
+		if len(list) >= most || len(list)%256 == 0 && time.Now().After(end) {
+			return fs.SkipAll
+		}
+		name := d.Name()
+		if err != nil || name[0] == '.' || name == "node_modules" || name == "__pycache__" {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		folder := filepath.Dir(path)
+		c := &choice{id: ":file " + path, name: name, hint: "~" + strings.TrimPrefix(folder, home)}
+		if c.icon = "folder"; !d.IsDir() {
+			c.icon = strings.ReplaceAll(apps.MimeByName(name), "/", "-")
+		}
+		c.run = func() error { return open(path, d.IsDir()) }
+		if strings.HasPrefix(c.icon, "image-") {
+			c.picture = func(size int) *image.RGBA { return thumb(path, size) }
+		}
+		list = append(list, c)
+		if d.IsDir() && strings.Count(path[len(home):], "/") >= deep {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return list
+}
+
+// thumb is a small copy of a picture, or nil.
+func thumb(path string, size int) (small *image.RGBA) {
+	defer func() {
+		if p := recover(); p != nil { // a broken file must not end the desktop
+			log.Printf("%s: %v", path, p)
+			small = nil
+		}
+	}()
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	c, _, err := image.DecodeConfig(f)
+	f.Close()
+	if err != nil || c.Width*c.Height > 50e6 || max(c.Width, c.Height) < 8 { // too much memory, or nothing to see
+		return nil
+	}
+	src, err := ui.ReadImage(path)
+	if err != nil {
+		return nil
+	}
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	long := max(w, h, 1)
+	img := image.NewRGBA(image.Rect(0, 0, max(1, w*size/long), max(1, h*size/long)))
+	draw.ApproxBiLinear.Scale(img, img.Rect, src, src.Bounds(), draw.Src, nil)
+	return img
+}
+
+func open(path string, folder bool) error {
+	if folder {
+		return apps.Start("", "aura-files", path)
+	}
+	if list := apps.Handlers(apps.Mime(path)); len(list) > 0 {
+		return list[0].Open([]string{path}, filepath.Dir(path))
+	}
+	return apps.Start("", "aura-files", filepath.Dir(path))
+}
+
+// sumChoice is the result, when a sum was typed.
+func sumChoice(text string) *choice {
+	if !strings.ContainsAny(text, "0123456789") || !strings.ContainsAny(strings.TrimLeft(text, "-+ "), "+-*/^%×÷√!(") {
+		return nil
+	}
+	v, err := calc.Eval(text, new(big.Float))
+	if err != nil {
+		return nil
+	}
+	s := calc.Format(v)
+	if s == strings.TrimSpace(text) {
+		return nil
+	}
+	return &choice{name: "= " + s, hint: "Enter goes on with the result", icon: "aura-calc", text: s}
+}

@@ -85,6 +85,7 @@ func Main() {
 	icon := ui.LoadIcon(apps.FindIcon("aura-calc", "", 48), 48)
 	w.win, w.gc, w.size = x.Normal("aura-calc", "Calculator", image.Pt(340, 520), image.Pt(280, 400), icon, xproto.EventMaskPropertyChange)
 	w.clip = ui.NewClipboard(x, w.win)
+	x.Solid(w.win, w.Background)
 	w.draw()
 	x.Raise(w.win)
 	events := x.Events()
@@ -109,6 +110,7 @@ func Main() {
 func (w *window) setTheme(t conf.Theme) {
 	t.Background.A = 0xff
 	w.Paint, w.dirty = ui.NewPaint(t), true
+	w.x.Solid(w.win, t.Background)
 }
 
 func (w *window) compute() {

@@ -43,7 +43,7 @@ func concerns(comm, cmdline string, names []string) bool {
 
 func shared(name string) bool {
 	switch name {
-	case "aura-desktop", "aura-dock", "aura-notify", "aura-run", "aura-switch", "aura-clip":
+	case "aura-desktop", "aura-dock", "aura-notify", "aura-run", "aura-switch", "aura-ring", "aura-clip":
 		return true
 	}
 	return false

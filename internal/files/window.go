@@ -118,6 +118,7 @@ func newWindow(x *ui.X, cfg *Config, pick *chooser, parent xproto.Window) *windo
 	w.win, w.gc = x.Window("aura-files", false, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
 		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow|xproto.EventMaskKeyPress|xproto.EventMaskStructureNotify|xproto.EventMaskPropertyChange)
 	x.SetType(w.win, "NORMAL")
+	x.Solid(w.win, w.Background)
 	if parent != 0 {
 		x.SetType(w.win, "DIALOG")
 		x.Set32(w.win, "WM_TRANSIENT_FOR", xproto.AtomWindow, uint32(parent))
@@ -157,6 +158,7 @@ func (w *window) side() []place {
 func (w *window) setTheme(t conf.Theme) {
 	t.Background.A = 0xff
 	w.Paint = ui.NewPaint(t)
+	w.x.Solid(w.win, t.Background)
 	w.icons = map[string]*image.RGBA{}
 }
 

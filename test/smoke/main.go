@@ -38,6 +38,7 @@ type tester struct {
 func main() {
 	out := flag.String("out", "", "folder for pictures")
 	sure := flag.Bool("yes", false, "really type and click on this screen")
+	login := flag.String("login", "", "only log in at the window of LightDM, with this password")
 	flag.Parse()
 	if !*sure {
 		fmt.Fprintln(os.Stderr, "smoke types and clicks on the screen of DISPLAY. Use -yes on a test screen.")
@@ -59,11 +60,50 @@ func main() {
 		os.Exit(1)
 	}
 	t.keys, t.per = m.Keysyms, int(m.KeysymsPerKeycode)
-	t.all()
+	if *login != "" {
+		t.login(*login)
+	} else {
+		t.all()
+	}
 	fmt.Printf("RESULT %d failed\n", t.failed)
 	if t.failed > 0 {
 		os.Exit(1)
 	}
+}
+
+// login goes through the login window into a session.
+func (t *tester) login(password string) {
+	t.check("login window", func() error { return t.shows("aura-greeter", "login") })
+	t.check("login with a wrong password", func() error {
+		t.typeText("no-" + password)
+		t.key("Return")
+		time.Sleep(4 * time.Second) // PAM lets everybody wait
+		if len(t.windows("aura-greeter")) == 0 {
+			return errors.New("the login window is gone")
+		}
+		t.picture("login wrong")
+		return nil
+	})
+	t.check("login", func() error {
+		t.typeText(password)
+		t.key("Return")
+		if err := t.gone("aura-greeter"); err != nil {
+			return err
+		}
+		return t.dock()
+	})
+}
+
+// dock shows it: it hides at the left edge.
+func (t *tester) dock() error {
+	g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(t.x.Root)).Reply()
+	if err != nil {
+		return err
+	}
+	t.fake(xproto.MotionNotify, 0, 200, int(g.Height)/2)
+	t.fake(xproto.MotionNotify, 0, 0, int(g.Height)/2)
+	defer t.fake(xproto.MotionNotify, 0, int(g.Width)/2, int(g.Height)/2)
+	return t.shows("aura-dock", "")
 }
 
 func (t *tester) all() {
@@ -73,17 +113,7 @@ func (t *tester) all() {
 	picture := filepath.Join(home, "picture.png")
 	drawPicture(picture)
 
-	dock := func() error { // it hides at the left edge
-		g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(t.x.Root)).Reply()
-		if err != nil {
-			return err
-		}
-		t.fake(xproto.MotionNotify, 0, 200, int(g.Height)/2)
-		t.fake(xproto.MotionNotify, 0, 0, int(g.Height)/2)
-		defer t.fake(xproto.MotionNotify, 0, int(g.Width)/2, int(g.Height)/2)
-		return t.shows("aura-dock", "")
-	}
-	t.check("dock", dock)
+	t.check("dock", t.dock)
 	t.check("light with sound", t.light)
 	t.check("desktop menu", func() error {
 		t.click(300, 300, 3) // away from the dock
@@ -152,6 +182,25 @@ func (t *tester) all() {
 			return until("the picture is not shown", func() bool { return strings.Contains(t.title("aura-view"), "picture.png") })
 		})
 	})
+	t.check("settings, only once", func() error {
+		return t.with("aura-settings", nil, func() error {
+			first := t.windows("aura-settings")[0]
+			t.x.Ask(first, "WM_CHANGE_STATE", 3) // minimize
+			if err := until("it is not minimized", func() bool { return t.x.HasAtom(first, "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN") }); err != nil {
+				return err
+			}
+			if err := run("aura-settings", "-page", "Dock"); err != nil {
+				return err
+			}
+			if n := len(t.windows("aura-settings")); n != 1 {
+				return fmt.Errorf("%d windows", n)
+			}
+			return until("it is not in front", func() bool {
+				v := t.x.Prop32(t.x.Root, "_NET_ACTIVE_WINDOW")
+				return len(v) > 0 && v[0] == uint32(first)
+			})
+		})
+	})
 	for _, p := range []string{"Look", "Dock", "Panel", "Notifications", "Search and windows", "Screens", "Aura", "Voice", "Hotkeys", "Keyboard", "Power and lock", "Login"} {
 		t.check("settings, "+p, func() error {
 			return t.with("aura-settings", []string{"-page", p}, func() error { return nil })
@@ -170,6 +219,13 @@ func (t *tester) all() {
 			return err
 		}
 		return t.shows("aura-notify", "")
+	})
+	t.check("ring", func() error {
+		if err := run("aura-ring", "-show"); err != nil {
+			return err
+		}
+		defer t.key("Escape")
+		return t.shows("aura-ring", "")
 	})
 	t.check("clipboard history", func() error {
 		if err := run("aura-clip", "-show"); err != nil {
@@ -212,7 +268,7 @@ func (t *tester) all() {
 		}
 		return err
 	})
-	t.check("dock is still there", dock)
+	t.check("dock is still there", t.dock)
 }
 
 // light plays a tone and looks for the glow at the bottom of the screen.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"fmt"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,8 @@ type choice struct {
 	words          []string // other names to find it by
 	confirm        string   // asked before it runs, if not empty
 	run            func() error
+	text           string // is typed instead
+	picture        func(size int) *image.RGBA
 }
 
 func appChoices() (list []*choice) {

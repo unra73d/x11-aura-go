@@ -40,6 +40,12 @@ func TestAll(t *testing.T) {
 		os.MkdirAll(filepath.Dir(p), 0o700)
 		os.WriteFile(p, []byte("[Desktop Entry]\nType=Application\n"+s), 0o600)
 	}
+	t.Setenv("PATH", filepath.Join(d, "bin"))
+	os.Mkdir(filepath.Join(d, "bin"), 0o700)
+	for _, name := range []string{"files", "b", "c", "d", "e", "g"} {
+		os.WriteFile(filepath.Join(d, "bin", name), nil, 0o700)
+	}
+	write("home/applications/removed.desktop", "Name=Removed\nExec=removed %U\n")
 	write("sys/applications/a.desktop", "Name=Files\nName[uk]=Файли\nExec=files\nKeywords=folder;disk;\n[Desktop Action x]\nName=no\nExec=no\n")
 	write("sys/applications/b.desktop", "Name=B\nExec=b\n")
 	write("home/applications/b.desktop", "Name=B\nExec=b\nHidden=true\n") // hides the one of the system

@@ -112,7 +112,7 @@ func pages(t *trial) []page {
 			{kind: chooser, file: "theme", key: "font", label: "Font", check: fileOrNothing, name: fontName, open: chooseFont},
 			{kind: pick, file: "theme", key: "icon_theme", label: "Icons", value: "hicolor", choices: iconThemes()},
 			{kind: heading, label: "Windows"},
-			{kind: pick, file: "session", key: "frames", label: "Frames", help: "The bar with the title and the buttons", value: "auto", choices: frameThemes()},
+			{kind: pick, file: "session", key: "frames", label: "Frames of Openbox", help: "If it is the window manager", value: "auto", choices: frameThemes()},
 			{kind: heading, label: "Other programs"},
 			{kind: toggle, file: "session", key: "dark", label: "Dark programs", help: "GTK programs and web pages", value: "true"},
 			{kind: pick, file: "session", key: "gtk_theme", label: "Theme of GTK programs", choices: gtkThemes()},
@@ -160,10 +160,20 @@ func pages(t *trial) []page {
 			{kind: heading, label: "Find programs"},
 			{kind: toggle, file: "session", key: "run", label: "Search for programs", value: "true"},
 			{kind: hotkey, file: "run", key: "key", label: "Hotkey", value: "alt+space"},
+			{kind: pick, file: "run", key: "look", label: "Look", value: "wheel", choices: []string{"wheel|Wheel", "list|List"}},
 			{kind: number, file: "run", key: "rows", label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
 			{kind: heading, label: "Switch between windows"},
 			{kind: toggle, file: "session", key: "switch", label: "Show the windows while the keys are held", value: "true"},
 			{kind: hotkey, file: "switch", key: "key", label: "Hotkey", help: "With Shift it goes back", value: "alt+tab"},
+			{kind: heading, label: "Programs in a circle"},
+			{kind: toggle, file: "session", key: "ring", label: "Show it around the pointer while the keys are held", help: "The programs of the dock, then the windows", value: "true"},
+			{kind: hotkey, file: "ring", key: "key", label: "Hotkey", value: "super+a"},
+			{kind: heading, label: "Move windows", help: "In the window manager of Aura"},
+			{kind: toggle, file: "wm", key: "tile", label: "Fill a half of the screen", help: "When a window is moved to its edge", value: "true"},
+			{kind: toggle, file: "wm", key: "snap", label: "Edges pull each other", value: "true"},
+			{kind: pick, file: "wm", key: "mouse", label: "Drag windows anywhere with", help: "The left button moves, the right one changes the size", value: "alt",
+				choices: []string{"alt|Alt", "super|Super", "none|Nothing"}},
+			{kind: number, file: "wm", key: "desktops", label: "Desktops", help: "Ctrl+Alt+arrows go between them", value: "1", low: 1, high: 16, step: 1, from: 1, to: 8},
 			{kind: heading, label: "Clipboard history"},
 			{kind: toggle, file: "session", key: "clip", label: "Remember what was copied", help: "Until you log out. Passwords from password managers are left out", value: "true"},
 			{kind: hotkey, file: "clip", key: "key", label: "Hotkey", value: "super+v"},
@@ -195,7 +205,7 @@ func pages(t *trial) []page {
 			{kind: toggle, file: "session", key: "xdg_autostart", label: "Programs that ask for it", help: "From ~/.config/autostart and /etc/xdg/autostart", value: "true"},
 			{kind: heading, label: "Parts of the desktop"},
 			{kind: pick, file: "session", key: "wm", label: "Window manager", help: "Changes at the next login", value: "auto",
-				choices: installed("openbox", "xfwm4", "icewm", "marco", "kwin_x11", "metacity", "jwm", "fluxbox", "i3")},
+				choices: withOurs(installed("openbox", "xfwm4", "icewm", "marco", "kwin_x11", "metacity", "jwm", "fluxbox", "i3"))},
 			{kind: pick, file: "session", key: "compositor", label: "Compositor", help: "Draws transparency", value: "auto",
 				choices: append(installed("picom", "xcompmgr"), "none|None")},
 			{kind: toggle, file: "session", key: "auth", label: "Ask for the administrator password", help: "When a program needs it", value: "true"},
@@ -211,6 +221,8 @@ func greeter() []string {
 	}
 	return []string{"greeter|Login screen"}
 }
+
+func withOurs(list []string) []string { return slices.Insert(list, 1, "aura-wm|Aura") }
 
 func installed(names ...string) []string {
 	list := []string{"auto|Automatic"}
@@ -405,7 +417,7 @@ func save(file string, change func(*conf.File), quiet bool) error {
 	switch file {
 	case "session", "theme":
 		if file == "theme" {
-			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-files", "aura-view")
+			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-ring", "aura-files", "aura-view", "aura-wm")
 		}
 		out, err := exec.Command("aura-session", "reload").CombinedOutput()
 		if err != nil && !strings.Contains(string(out), "not running") {

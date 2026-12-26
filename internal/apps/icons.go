@@ -136,6 +136,12 @@ func FindIcon(name, theme string, size int) string {
 			}
 		}
 	}
+	return ThemeIcon(name, theme, size)
+}
+
+// ThemeIcon does not look at the user's own icons for single programs. One of them may be called "folder", and
+// folders would look unlike the rest of the theme.
+func ThemeIcon(name, theme string, size int) string {
 	chain := []string{theme}
 	for i := 0; i < len(chain) && len(chain) < 20; i++ {
 		for _, p := range readTheme(chain[i]).parents {

@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/unra73d/x11-aura-go/internal/ui"
 	"image"
 	"maps"
 	"os"
@@ -28,7 +29,7 @@ func TestDefaultConfig(t *testing.T) {
 	want := newConfig()
 	if got.WM != want.WM || got.Color != want.Color || got.Glow != want.Glow || got.LockOnSleep != want.LockOnSleep ||
 		got.Autostart != nil || got.LockAfter != want.LockAfter || got.ScreenOff != want.ScreenOff || got.Dark != want.Dark ||
-		!maps.Equal(got.Keys, want.Keys) || got.Auth != want.Auth || got.Clip != want.Clip || got.Switch != want.Switch || got.MediaKeys != want.MediaKeys || got.LayoutNote != want.LayoutNote ||
+		!maps.Equal(got.Keys, want.Keys) || got.Auth != want.Auth || got.Clip != want.Clip || got.Switch != want.Switch || got.Ring != want.Ring || got.MediaKeys != want.MediaKeys || got.LayoutNote != want.LayoutNote ||
 		got.BatteryWarning != want.BatteryWarning || got.DPI != 0 || got.XDGAutostart != want.XDGAutostart || got.Locker != want.Locker {
 		t.Errorf("the file and newConfig differ: %+v and %+v", got, want)
 	}
@@ -44,8 +45,8 @@ func TestCover(t *testing.T) {
 		{image.Rect(10, 10, 110, 210), image.Pt(10, 10), image.Rect(10, 60, 110, 160)},
 		{image.Rect(0, 0, 16, 9), image.Pt(1600, 900), image.Rect(0, 0, 16, 9)},
 	} {
-		if got := cover(c.b, c.size); got != c.want {
-			t.Errorf("cover(%v, %v) = %v, want %v", c.b, c.size, got, c.want)
+		if got := ui.Cover(c.b, c.size); got != c.want {
+			t.Errorf("Cover(%v, %v) = %v, want %v", c.b, c.size, got, c.want)
 		}
 	}
 }
@@ -89,7 +90,7 @@ func TestAutostartApps(t *testing.T) {
 	t.Setenv("XDG_CONFIG_DIRS", filepath.Join(d, "s"))
 	t.Setenv("XDG_CURRENT_DESKTOP", "Aura")
 	for p, s := range map[string]string{
-		"s/a.desktop": "Exec=a", "s/b.desktop": "Exec=b", "u/b.desktop": "Hidden=true",
+		"s/a.desktop": "Exec=sh", "s/b.desktop": "Exec=b", "u/b.desktop": "Hidden=true",
 		"s/c.desktop": "Exec=c\nOnlyShowIn=GNOME;", "u/d.desktop": "Exec=d\nX-GNOME-Autostart-enabled=false",
 	} {
 		p = filepath.Join(d, filepath.Dir(p), "autostart", filepath.Base(p))
