@@ -1,0 +1,63 @@
+package apps
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestExpandExec(t *testing.T) {
+	a := &App{Name: "My App"}
+	two := []string{"/a b", "/c"}
+	for line, want := range map[string][][]string{
+		"x %U --end":     {{"x", "/a b", "/c", "--end"}},
+		"x %f":           {{"x", "/a b"}, {"x", "/c"}},
+		"x --file=%u":    {{"x", "--file=/a b"}, {"x", "--file=/c"}},
+		"x":              {{"x", "/a b", "/c"}},
+		`"my x" -n %c %F`: {{"my x", "-n", "My App", "/a b", "/c"}},
+		"x 100%% %i %F":  {{"x", "100%", "/a b", "/c"}},
+	} {
+		if got := expandExec(line, a, two); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q gives %q, want %q", line, got, want)
+		}
+	}
+	if got := expandExec("x %f", a, nil); !reflect.DeepEqual(got, [][]string{{"x"}}) {
+		t.Errorf("without files: %q", got)
+	}
+}
+
+func TestWithDefault(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "[Default Applications]\ntext/x=a.desktop\n",
+		"[Default Applications]\ntext/x=old.desktop\ntext/y=y.desktop\n\n[Added Associations]\ntext/x=old.desktop;\n": "[Default Applications]\ntext/x=a.desktop\ntext/y=y.desktop\n\n[Added Associations]\ntext/x=old.desktop;\n",
+		"[Added Associations]\ntext/x=b;\n":     "[Added Associations]\ntext/x=b;\n[Default Applications]\ntext/x=a.desktop\n",
+		"[Default Applications]\ntext/y=y\n[Z]\n": "[Default Applications]\ntext/y=y\ntext/x=a.desktop\n[Z]\n",
+	} {
+		if got := withDefault(in, "text/x", "a.desktop"); got != want {
+			t.Errorf("%q became %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestMime(t *testing.T) {
+	d := t.TempDir()
+	for name, c := range map[string][2]string{"a": {"hello, привіт", "text/plain"}, "b": {"\x89PNG\r\n\x1a\n", "image/png"},
+		"c": {"\x00\x01\xff", "application/octet-stream"}, "d": {"", "text/plain"}, "e": {"#!/bin/sh", "application/x-shellscript"}} {
+		p := filepath.Join(d, name)
+		os.WriteFile(p, []byte(c[0]), 0o600)
+		if got := Mime(p); got != c[1] {
+			t.Errorf("%s is %s, want %s", name, got, c[1])
+		}
+	}
+	if Mime(d) != "inode/directory" {
+		t.Error("a folder is not a folder")
+	}
+	if _, err := os.Stat("/usr/share/mime/globs2"); err == nil {
+		for name, want := range map[string]string{"x.PDF": "application/pdf", "a.b.tar.gz": "application/x-compressed-tar", "Makefile": "text/x-makefile", "none": ""} {
+			if got := MimeByName(name); got != want {
+				t.Errorf("%s is %q, want %q", name, got, want)
+			}
+		}
+	}
+}

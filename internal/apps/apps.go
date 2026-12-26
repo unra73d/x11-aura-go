@@ -19,7 +19,8 @@ import (
 // App is the part of a .desktop file that Aura needs.
 type App struct {
 	ID, Name, Icon, WMClass, Dir string
-	Exec                         []string
+	Exec                         []string // without the places for files
+	Line                         string   // Exec as it is in the file
 	Terminal                     bool
 
 	Local             string // the name in the user's language
@@ -103,7 +104,7 @@ func Read(path string) *App {
 		case "Terminal":
 			a.Terminal = v == "true"
 		case "Exec":
-			a.Exec = SplitExec(v)
+			a.Exec, a.Line = SplitExec(v), v
 		}
 	}
 	if len(a.Exec) == 0 && !a.Hidden {
@@ -142,12 +143,15 @@ func (a *App) Fits() bool {
 	if (len(a.OnlyIn) > 0 && !in(a.OnlyIn)) || in(a.NotIn) {
 		return false
 	}
-	if a.TryExec != "" {
-		if _, err := exec.LookPath(a.TryExec); err != nil {
-			return false
-		}
+	return a.Installed()
+}
+
+func (a *App) Installed() bool {
+	if a.TryExec == "" {
+		return true
 	}
-	return true
+	_, err := exec.LookPath(a.TryExec)
+	return err == nil
 }
 
 // All lists the programs to show in a menu, by name. A file in an earlier
@@ -222,6 +226,12 @@ func Find(name string) *App {
 	for _, d := range appDirs() {
 		if a := Read(filepath.Join(d, name)); a != nil {
 			return a
+		}
+		if i := strings.IndexByte(name, '-'); i > 0 { // kde-x.desktop can be kde/x.desktop
+			if a := Read(filepath.Join(d, name[:i], name[i+1:])); a != nil {
+				a.ID = strings.TrimSuffix(name, ".desktop")
+				return a
+			}
 		}
 	}
 	return nil
