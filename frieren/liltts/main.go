@@ -273,12 +273,30 @@ func serve() error {
 		return err
 	}
 	releaseMemory()
+	go func() {
+		waitForEnd("/run/systemd/sessions/"+os.Getenv("XDG_SESSION_ID"), 5*time.Second)
+		os.Exit(0)
+	}()
 	for {
 		c, err := l.Accept()
 		if err != nil {
 			return err
 		}
 		go s.answer(c)
+	}
+}
+
+// waitForEnd returns when the login session with this file of logind has ended. A program that stays keeps
+// all services of the user running. Without such a file it waits forever.
+func waitForEnd(file string, every time.Duration) {
+	if st, err := os.Stat(file); err != nil || st.IsDir() {
+		select {}
+	}
+	for range time.Tick(every) {
+		b, err := os.ReadFile(file)
+		if errors.Is(err, os.ErrNotExist) || strings.Contains("\n"+string(b), "\nSTATE=closing\n") {
+			return
+		}
 	}
 }
 
