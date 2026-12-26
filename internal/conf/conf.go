@@ -1,0 +1,143 @@
+// Package conf reads and edits the "key = value" files in ~/.config/aura.
+package conf
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"image/color"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+func Home() string { h, _ := os.UserHomeDir(); return h }
+
+func xdg(env, fallback string) string {
+	if d := os.Getenv(env); filepath.IsAbs(d) {
+		return d
+	}
+	return filepath.Join(Home(), fallback)
+}
+
+// UserDir is where all programs keep their settings.
+func UserDir() string { return xdg("XDG_CONFIG_HOME", ".config") }
+
+// Dir is ~/.config/aura.
+func Dir() string { return filepath.Join(UserDir(), "aura") }
+
+// Path is the config file of one program, such as "dock".
+func Path(name string) string { return filepath.Join(Dir(), name) }
+
+// StatePath is a file the programs write for themselves.
+func StatePath(name string) string {
+	return filepath.Join(xdg("XDG_STATE_HOME", ".local/state"), "aura", name)
+}
+
+func Expand(p string) string {
+	if strings.HasPrefix(p, "~/") {
+		return filepath.Join(Home(), p[2:])
+	}
+	return p
+}
+
+// split returns the key and the value of a line; ok is false for comments and junk.
+func split(line string) (k, v string, ok bool) {
+	line = strings.TrimSpace(line)
+	if line == "" || line[0] == '#' {
+		return "", "", false
+	}
+	k, v, ok = strings.Cut(line, "=")
+	return strings.TrimSpace(k), strings.TrimSpace(v), ok
+}
+
+// Load calls set for every line. A missing file is not an error.
+func Load(path string, set func(k, v string) error) error {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		k, v, ok := split(line)
+		if !ok {
+			return fmt.Errorf("%s:%d: expected key = value", path, n)
+		}
+		if err := set(k, v); err != nil {
+			return fmt.Errorf("%s:%d: %w", path, n, err)
+		}
+	}
+	return sc.Err()
+}
+
+// ParseColor accepts #rrggbb and #rrggbbaa.
+func ParseColor(s string) (c color.NRGBA, err error) {
+	h := strings.TrimPrefix(s, "#")
+	if len(h) == 6 {
+		h += "ff"
+	}
+	v, err := strconv.ParseUint(h, 16, 32)
+	if err != nil || len(h) != 8 {
+		return c, fmt.Errorf("bad color %q", s)
+	}
+	return color.NRGBA{R: uint8(v >> 24), G: uint8(v >> 16), B: uint8(v >> 8), A: uint8(v)}, nil
+}
+
+// Theme is what all windows share. It is read from the file "theme".
+type Theme struct {
+	Background, Highlight, Accent, Text color.NRGBA
+	Font, IconTheme                     string
+}
+
+func DefaultTheme() Theme {
+	return Theme{
+		Background: color.NRGBA{R: 0x18, G: 0x1a, B: 0x20, A: 0xb0},
+		Highlight:  color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x30},
+		Accent:     color.NRGBA{R: 0x8f, G: 0xc7, B: 0xff, A: 0xff},
+		Text:       color.NRGBA{R: 0xee, G: 0xee, B: 0xee, A: 0xff},
+		IconTheme:  "hicolor",
+	}
+}
+
+// Set handles the keys of a theme; known is false for any other key.
+func (t *Theme) Set(k, v string) (known bool, err error) {
+	switch k {
+	case "background":
+		t.Background, err = ParseColor(v)
+	case "highlight":
+		t.Highlight, err = ParseColor(v)
+	case "accent":
+		t.Accent, err = ParseColor(v)
+	case "text":
+		t.Text, err = ParseColor(v)
+	case "font":
+		t.Font = Expand(v)
+	case "icon_theme":
+		t.IconTheme = v
+	default:
+		return false, nil
+	}
+	return true, err
+}
+
+func LoadTheme() (Theme, error) {
+	t := DefaultTheme()
+	err := Load(Path("theme"), func(k, v string) error {
+		known, err := t.Set(k, v)
+		if !known {
+			return fmt.Errorf("unknown key %q", k)
+		}
+		return err
+	})
+	return t, err
+}

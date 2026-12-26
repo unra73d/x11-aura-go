@@ -1,0 +1,179 @@
+package ui
+
+import (
+	"errors"
+	"image"
+	"io"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/randr"
+	"github.com/jezek/xgb/res"
+	"github.com/jezek/xgb/xproto"
+)
+
+// Open connects to the X server and prepares what windows with transparency need.
+func Open() (*X, error) {
+	xgb.Logger.SetOutput(io.Discard)
+	c, err := xgb.NewConn()
+	if err != nil {
+		return nil, err
+	}
+	s := xproto.Setup(c).DefaultScreen(c)
+	x := &X{Conn: c, Root: s.Root, atoms: map[string]xproto.Atom{}}
+	// Extensions register their events in a shared map, so set them up before selecting any.
+	x.HasRandr = randr.Init(c) == nil
+	if res.Init(c) == nil {
+		v, err := res.QueryVersion(c, 1, 2).Reply()
+		x.HasRes = err == nil && (v.ServerMajor > 1 || v.ServerMinor >= 2)
+	}
+	for _, dep := range s.AllowedDepths {
+		for _, v := range dep.Visuals {
+			if dep.Depth == 32 && v.Class == xproto.VisualClassTrueColor && x.visual == 0 {
+				x.visual = v.VisualId
+			}
+		}
+	}
+	if x.visual == 0 {
+		return nil, errors.New("the X server has no 32-bit visual")
+	}
+	x.cmap, _ = xproto.NewColormapId(c)
+	xproto.CreateColormap(c, xproto.ColormapAllocNone, x.cmap, s.Root, x.visual)
+	return x, nil
+}
+
+// Events passes on everything that happens. The channel closes with the connection.
+func (x *X) Events() <-chan xgb.Event {
+	events := make(chan xgb.Event)
+	go func() {
+		for {
+			ev, xerr := x.WaitForEvent()
+			if ev == nil && xerr == nil {
+				close(events)
+				return
+			}
+			if ev != nil { // errors are about windows that have just closed
+				events <- ev
+			}
+		}
+	}()
+	return events
+}
+
+// Window creates a window with transparency. The window manager leaves override windows alone.
+func (x *X) Window(name string, override bool, mask uint32) (xproto.Window, xproto.Gcontext) {
+	w, _ := xproto.NewWindowId(x.Conn)
+	o := uint32(0)
+	if override {
+		o = 1
+	}
+	xproto.CreateWindow(x.Conn, 32, w, x.Root, 0, 0, 1, 1, 0, xproto.WindowClassInputOutput, x.visual,
+		xproto.CwBackPixel|xproto.CwBorderPixel|xproto.CwOverrideRedirect|xproto.CwEventMask|xproto.CwColormap,
+		[]uint32{0, 0, o, mask, uint32(x.cmap)})
+	gc, _ := xproto.NewGcontextId(x.Conn)
+	xproto.CreateGC(x.Conn, gc, xproto.Drawable(w), 0, nil)
+	x.SetStr(w, "WM_CLASS", "STRING", name+"\x00A"+name[1:]+"\x00")
+	x.SetStr(w, "_NET_WM_NAME", "UTF8_STRING", name)
+	return w, gc
+}
+
+// SetType sets the EWMH type, such as DOCK or NOTIFICATION.
+func (x *X) SetType(w xproto.Window, typ string) {
+	x.Set32(w, "_NET_WM_WINDOW_TYPE", xproto.AtomAtom, uint32(x.Atom("_NET_WM_WINDOW_TYPE_"+typ)))
+}
+
+func (x *X) Move(w xproto.Window, r image.Rectangle) {
+	xproto.ConfigureWindow(x.Conn, w,
+		xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth|xproto.ConfigWindowHeight,
+		[]uint32{uint32(r.Min.X), uint32(r.Min.Y), uint32(r.Dx()), uint32(r.Dy())})
+}
+
+// Raise maps the window above all others.
+func (x *X) Raise(w xproto.Window) {
+	xproto.ConfigureWindow(x.Conn, w, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+	xproto.MapWindow(x.Conn, w)
+}
+
+// Screens lists the monitors, the primary one first. There is always at least one.
+func (x *X) Screens() (list []image.Rectangle) {
+	if x.HasRandr {
+		primary := randr.Output(0)
+		if r, err := randr.GetOutputPrimary(x.Conn, x.Root).Reply(); err == nil {
+			primary = r.Output
+		}
+		if r, err := randr.GetScreenResourcesCurrent(x.Conn, x.Root).Reply(); err == nil {
+			for _, out := range r.Outputs {
+				o, err := randr.GetOutputInfo(x.Conn, out, 0).Reply()
+				if err != nil || o.Crtc == 0 {
+					continue
+				}
+				c, err := randr.GetCrtcInfo(x.Conn, o.Crtc, 0).Reply()
+				if err != nil || c.Width == 0 {
+					continue
+				}
+				m := image.Rect(int(c.X), int(c.Y), int(c.X)+int(c.Width), int(c.Y)+int(c.Height))
+				if out == primary {
+					list = append([]image.Rectangle{m}, list...)
+				} else {
+					list = append(list, m)
+				}
+			}
+		}
+	}
+	if len(list) == 0 {
+		list = []image.Rectangle{x.Whole()}
+	}
+	return list
+}
+
+// Whole is the area of all monitors together.
+func (x *X) Whole() image.Rectangle {
+	g, err := xproto.GetGeometry(x.Conn, xproto.Drawable(x.Root)).Reply()
+	if err != nil {
+		return image.Rect(0, 0, 1024, 768)
+	}
+	return image.Rect(0, 0, int(g.Width), int(g.Height))
+}
+
+// PointerScreen is the monitor with the pointer.
+func (x *X) PointerScreen() image.Rectangle {
+	list := x.Screens()
+	if p, err := xproto.QueryPointer(x.Conn, x.Root).Reply(); err == nil {
+		for _, m := range list {
+			if (image.Point{X: int(p.RootX), Y: int(p.RootY)}).In(m) {
+				return m
+			}
+		}
+	}
+	return list[0]
+}
+
+// Owner returns the owner of a selection, or 0.
+func (x *X) Owner(selection string) xproto.Window {
+	r, err := xproto.GetSelectionOwner(x.Conn, x.Atom(selection)).Reply()
+	if err != nil {
+		return 0
+	}
+	return r.Owner
+}
+
+// Claim takes a selection that marks the one running copy of a program.
+func (x *X) Claim(selection string, w xproto.Window) bool {
+	if x.Owner(selection) != 0 {
+		return false
+	}
+	xproto.SetSelectionOwner(x.Conn, w, x.Atom(selection), 0)
+	return x.Owner(selection) == w
+}
+
+// Composited reports whether transparency works.
+func (x *X) Composited() bool { return x.Owner("_NET_WM_CM_S0") != 0 }
+
+// WindowManager reports whether one is running: its check window has to point at itself.
+func (x *X) WindowManager() bool {
+	v := x.Prop32(x.Root, "_NET_SUPPORTING_WM_CHECK")
+	if len(v) == 0 || v[0] == 0 {
+		return false
+	}
+	w := x.Prop32(xproto.Window(v[0]), "_NET_SUPPORTING_WM_CHECK")
+	return len(w) > 0 && w[0] == v[0]
+}

@@ -1,0 +1,32 @@
+# The Aura desktop. Read again with: aura-session reload
+
+# The window manager and the compositor: a command, or auto for one that is
+# installed. The compositor can also be none.
+wm = auto
+compositor = auto
+
+# Our own programs
+dock = true
+notify = true
+run = true
+glow = true
+# For example: -split, or -edge top. See aura-glow -h
+glow_args =
+
+# A PNG or JPEG file. The colour is used without one.
+wallpaper =
+wallpaper_color = #20242c
+
+# Command that locks the screen: auto for one that is installed, or none
+locker = auto
+lock_on_sleep = true
+
+# Keyboard layouts, such as us,ua. Empty: leave them as they are
+keyboard =
+# For example grp:alt_shift_toggle or grp:caps_toggle
+keyboard_options =
+
+# Programs that ask to start at login, from ~/.config/autostart and /etc/xdg/autostart
+xdg_autostart = true
+# Your own commands, one per line
+# autostart = nm-applet
