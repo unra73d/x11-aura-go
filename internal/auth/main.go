@@ -6,11 +6,13 @@ package auth
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
@@ -20,9 +22,23 @@ import (
 func Main() {
 	asks := flag.Bool("ask", false, "show one question, which comes from the standard input; the agent uses this")
 	forPID := flag.Int("process", 0, "be the agent only for this process and not for the whole session, to test")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "sudo aura-auth finger        take a finger as well as the password\nsudo aura-auth finger undo   take that back\n\nThe desktop does the rest. Options for tests:")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-auth: ")
+	if a := flag.Args(); len(a) > 0 {
+		if a[0] != "finger" || len(a) > 2 || len(a) == 2 && a[1] != "undo" {
+			flag.Usage()
+			os.Exit(2)
+		}
+		if err := setFinger(len(a) == 2); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if !*asks {
 		part.Main(func(p *part.Part) error { return serve(p, *forPID) })
 		return
@@ -61,8 +77,16 @@ func ask() error {
 	d := newDialog(x, theme, &r)
 	events := x.Events()
 	d.show()
+	var beat <-chan time.Time
+	if d.aura != nil {
+		t := time.NewTicker(frame)
+		defer t.Stop()
+		beat = t.C
+	}
 	for {
 		select {
+		case <-beat:
+			d.shine()
 		case ev, ok := <-events:
 			if !ok {
 				return errCancelled

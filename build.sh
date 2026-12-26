@@ -6,7 +6,7 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.16.0
+VERSION=0.16.1
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
@@ -56,7 +56,7 @@ Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: openbox | x-window-manager, dbus-user-session | dbus
 Recommends: xcompmgr | picom, x11-xkb-utils, fonts-noto-core | fonts-dejavu-core, pipewire-bin, wireplumber, i3lock | xsecurelock,
  polkitd | policykit-1, udisks2, shared-mime-info
-Suggests: fprintd, network-manager, xdg-desktop-portal-gtk, adwaita-icon-theme
+Suggests: fprintd, libpam-fprintd, network-manager, xdg-desktop-portal-gtk, adwaita-icon-theme
 Homepage: https://github.com/unra73d/x11-aura-go
 Description: small X11 desktop written in Go
  A session, a dock with a tray, notifications, a launcher, a file manager,

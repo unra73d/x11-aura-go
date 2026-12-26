@@ -199,7 +199,13 @@ and the clipboard history still have it.
 
 The desktop waits for polkit, and starts this program only to ask, so the password never is in the memory
 of the desktop. It shows what polkit wants to know, and holds the keyboard, so no other window gets the password.
-With polkit 127 and newer it uses the socket of the helper, which is not tested yet.
+With polkit 127 and newer it uses the socket of the helper.
+
+    sudo apt install libpam-fprintd
+    sudo aura-auth finger
+
+After that the dialog takes a finger as well as the password. Only polkit is changed, by the file
+`/etc/pam.d/polkit-1`: sudo, the login and the lock still want the password. `sudo aura-auth finger undo` takes it back.
 
 # aura-key
 

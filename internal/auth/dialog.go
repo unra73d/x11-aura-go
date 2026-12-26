@@ -44,10 +44,20 @@ type dialog struct {
 	prompt string // what the helper asks, or "" while it thinks
 	note   string
 	bad    bool // the note is an error
+	enter  bool // the password is complete, and goes out when it is asked for
+
+	helper     func(name, cookie string) (*helper, error)
+	fingers    bool    // polkit takes them
+	finger     *helper // waits for one, or nil
+	fingerSaid bool    // it has the reader
+	wrong      int
+	round      int
+
+	aura *aura // or nil
 }
 
 func newDialog(x *ui.X, t conf.Theme, r *request) *dialog {
-	d := &dialog{x: x, r: r, done: make(chan error, 1), posts: make(chan func(*dialog))}
+	d := &dialog{x: x, r: r, done: make(chan error, 1), posts: make(chan func(*dialog)), helper: startHelper, fingers: fingerOn()}
 	d.xkb, _ = ui.NewXkb(x.Conn)
 	if d.xkb != nil {
 		d.group = d.xkb.Group()
@@ -66,6 +76,11 @@ func (d *dialog) show() {
 	s := d.x.PointerScreen()
 	at := s.Min.Add(s.Size().Sub(d.size).Div(2))
 	d.x.Move(d.win, image.Rectangle{Min: at, Max: at.Add(d.size)})
+	if d.addAura(); d.aura != nil {
+		d.x.Move(d.aura.win, image.Rectangle{Min: at, Max: at.Add(d.size)}.Inset(-reach))
+		d.x.Raise(d.aura.win)
+		d.shine()
+	}
 	d.x.Raise(d.win)
 	// With the grab no other window gets the password.
 	g, err := xproto.GrabKeyboard(d.x.Conn, false, d.win, 0, xproto.GrabModeAsync, xproto.GrabModeAsync).Reply()
@@ -79,25 +94,38 @@ func (d *dialog) show() {
 func (d *dialog) ask() {
 	d.stopHelper()
 	d.wipe()
+	d.start()
+}
+
+func (d *dialog) start() {
 	d.prompt = ""
-	h, err := startHelper(d.r.Users[d.who], d.r.Cookie)
+	h, err := d.open()
+	if err != nil {
+		d.note, d.bad = err.Error(), true
+	}
+	d.h = h
+	d.draw()
+}
+
+func (d *dialog) open() (*helper, error) {
+	h, err := d.helper(d.r.Users[d.who], d.r.Cookie)
 	if err != nil {
 		if h != nil {
 			h.stop()
 		}
-		d.note, d.bad = err.Error(), true
-		d.draw()
-		return
+		return nil, err
 	}
-	d.h = h
 	go h.listen(func(kind sayKind, text string) {
 		d.posts <- func(d *dialog) {
-			if d.h == h { // an older one may still speak
+			switch h { // an older one may still speak
+			case d.h:
 				d.heard(kind, text)
+			case d.finger:
+				d.heardFinger(kind, text)
 			}
 		}
 	})
-	d.draw()
+	return h, nil
 }
 
 func (d *dialog) heard(kind sayKind, text string) {
@@ -108,7 +136,15 @@ func (d *dialog) heard(kind sayKind, text string) {
 		if d.prompt == "" {
 			d.prompt = "Password"
 		}
+		if d.enter {
+			d.send()
+			return
+		}
 	case sayInfo, sayError:
+		if d.fingers && d.finger == nil && d.prompt == "" && kind == sayInfo {
+			d.watchFinger(d.h)
+			return
+		}
 		d.note, d.bad = text, kind == sayError
 	case sayYes:
 		d.finish(nil)
@@ -130,6 +166,7 @@ func (d *dialog) finish(err error) {
 		return
 	}
 	d.stopHelper()
+	d.stopFinger()
 	d.wipe()
 	d.over = true
 	d.done <- err
@@ -145,6 +182,7 @@ func (d *dialog) stopHelper() {
 func (d *dialog) wipe() {
 	clear(d.text[:cap(d.text)])
 	d.text = make([]byte, 0, maxLen+8) // never grows, so no copy of it stays behind
+	d.enter = false
 }
 
 func (d *dialog) send() {
@@ -153,6 +191,7 @@ func (d *dialog) send() {
 		return
 	}
 	if d.prompt == "" {
+		d.enter = len(d.text) > 0
 		return
 	}
 	d.prompt, d.note = "", ""
@@ -164,11 +203,12 @@ func (d *dialog) send() {
 func (d *dialog) nextUser() {
 	d.who = (d.who + 1) % len(d.r.Users)
 	d.note = ""
+	d.stopFinger()
 	d.ask()
 }
 
 func (d *dialog) draw() {
-	if d.over {
+	if d.over || d.win == 0 { // tests have no window
 		return
 	}
 	r, p := d.r, d.paint
@@ -187,6 +227,9 @@ func (d *dialog) draw() {
 	label := "Checking…"
 	if d.prompt != "" {
 		label = fmt.Sprintf("%s for %s", d.prompt, r.Users[d.who])
+		if d.fingerSaid {
+			label += ", or a finger"
+		}
 	}
 	p.Thin.Left(img, p.Thin.Clip(label, 13, boxW-2*pad-110), pad, y, 13, p.Text)
 	if len(r.Users) > 1 {
