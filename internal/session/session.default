@@ -47,6 +47,8 @@ dpi =
 keyboard =
 # For example grp:alt_shift_toggle or grp:caps_toggle
 keyboard_options =
+# Show the layout for a second when a key changes it
+layout_note = true
 
 # Volume, brightness and player keys
 media_keys = true

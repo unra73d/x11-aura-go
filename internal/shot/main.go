@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
@@ -41,6 +42,7 @@ func run(screen, window bool, out string) error {
 	if err != nil {
 		return err
 	}
+	events := x.Events()
 	shot, err := capture(x, x.Whole())
 	if err != nil {
 		return err
@@ -50,10 +52,10 @@ func run(screen, window bool, out string) error {
 	case screen:
 	case window:
 		if v := x.Prop32(x.Root, "_NET_ACTIVE_WINDOW"); len(v) > 0 && v[0] != 0 {
-			area = frame(x, xproto.Window(v[0])).Intersect(shot.Rect)
+			area = windowArea(x, xproto.Window(v[0])).Intersect(shot.Rect)
 		}
 	default:
-		area, err = choose(x, shot)
+		area, err = choose(x, events, shot)
 		if errors.Is(err, errStopped) {
 			return nil
 		}
@@ -78,7 +80,7 @@ func run(screen, window bool, out string) error {
 		}
 	}
 	tell(out)
-	return offer(x, b.Bytes())
+	return offer(x, events, b.Bytes())
 }
 
 // newPath names the file after the time, and never one that exists.
@@ -115,8 +117,8 @@ func capture(x *ui.X, r image.Rectangle) (*image.RGBA, error) {
 	return img, nil
 }
 
-// frame is the area of a window with its title bar.
-func frame(x *ui.X, w xproto.Window) image.Rectangle {
+// windowArea is the area of a window with its title bar.
+func windowArea(x *ui.X, w xproto.Window) image.Rectangle {
 	g, err := xproto.GetGeometry(x.Conn, xproto.Drawable(w)).Reply()
 	if err != nil {
 		return image.Rectangle{}
@@ -153,7 +155,7 @@ const patience = time.Minute
 
 // offer keeps the picture in the clipboard for a minute, or until something else is copied. Then it is gone
 // from there.
-func offer(x *ui.X, b []byte) error {
+func offer(x *ui.X, events <-chan xgb.Event, b []byte) error {
 	w, _ := x.Window("aura-shot", true, xproto.EventMaskPropertyChange)
 	c := ui.NewClipboard(x, w)
 	lost := false
@@ -161,7 +163,7 @@ func offer(x *ui.X, b []byte) error {
 	if !c.Own(map[string][]byte{"image/png": b, ui.Brief: []byte("1")}, 0) {
 		return errors.New("the clipboard is not free")
 	}
-	events, late := x.Events(), time.After(patience)
+	late := time.After(patience)
 	for !lost || c.Busy() {
 		select {
 		case ev, ok := <-events:

@@ -151,7 +151,7 @@ func pages(t *trial) []page {
 			{kind: pick, file: "notify", key: "corner", label: "Corner", value: "top-right", choices: []string{"top-left|Top left", "top-right|Top right", "bottom-left|Bottom left", "bottom-right|Bottom right"}},
 			{kind: number, file: "notify", key: "timeout", label: "Time on the screen", value: "7", low: 1, high: 600, stops: []int{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 60}, show: seconds},
 			{kind: number, file: "notify", key: "max", label: "How many at once", value: "5", low: 1, high: 20, step: 1, from: 1, to: 10},
-			{kind: pick, file: "notify", key: "aura", label: "Aura", help: "Light that fades while the time runs out", value: "icon", choices: []string{"icon|Colour of the icon", "accent|Accent", "none|None"}},
+			{kind: pick, file: "notify", key: "aura", label: "Aura", help: "Light that fades while the time runs out", value: "spectrum", choices: []string{"spectrum|All colours", "icon|Colour of the icon", "accent|Accent", "none|None"}},
 			{kind: button, label: "See how it looks", value: "Show one", open: testNotification},
 		}},
 		{name: "Search and windows", options: []option{

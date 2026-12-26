@@ -28,7 +28,7 @@ func TestDefaultConfig(t *testing.T) {
 	want := newConfig()
 	if got.WM != want.WM || got.Color != want.Color || got.Glow != want.Glow || got.LockOnSleep != want.LockOnSleep ||
 		got.Autostart != nil || got.LockAfter != want.LockAfter || got.ScreenOff != want.ScreenOff || got.Dark != want.Dark ||
-		!maps.Equal(got.Keys, want.Keys) || got.Auth != want.Auth || got.Clip != want.Clip || got.Switch != want.Switch || got.MediaKeys != want.MediaKeys ||
+		!maps.Equal(got.Keys, want.Keys) || got.Auth != want.Auth || got.Clip != want.Clip || got.Switch != want.Switch || got.MediaKeys != want.MediaKeys || got.LayoutNote != want.LayoutNote ||
 		got.BatteryWarning != want.BatteryWarning || got.DPI != 0 || got.XDGAutostart != want.XDGAutostart || got.Locker != want.Locker {
 		t.Errorf("the file and newConfig differ: %+v and %+v", got, want)
 	}
@@ -156,5 +156,17 @@ func TestBattery(t *testing.T) {
 	}
 	if p, down, ok := battery(d); p != 30 || !down || !ok {
 		t.Error(p, down, ok)
+	}
+}
+
+func TestLayoutTitle(t *testing.T) {
+	l := []string{"us", "ua", "xx"}
+	for i, want := range []string{"English", "Українська", "XX", ""} {
+		if got := layoutTitle(l, i); got != want {
+			t.Errorf("layout %d is %q, want %q", i, got, want)
+		}
+	}
+	if layoutTitle(l[:1], 0) != "" {
+		t.Error("one layout cannot change")
 	}
 }

@@ -77,6 +77,7 @@ The config of fridock, the old name of the dock, is taken over on the first star
 - With LightDM, locking shows its login screen, and logging in there brings you back. The locker still
   covers the session behind it, so it has to be installed too. `locker = i3lock` uses only the locker.
 - `loginctl lock-session` and switching to another user cover the session as well.
+- A key that switches the keyboard layout shows its name for a second. `layout_note = false` turns that off.
 - `key.super+t = xterm` makes a hotkey. The keys for volume, brightness and players work by themselves.
 - New monitors go to the right. An arrangement from the settings is remembered for each set of monitors.
 - `dark`, `gtk_theme`, `gtk_font` and `dpi` go to GTK programs and browsers. Qt programs have their own

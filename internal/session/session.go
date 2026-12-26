@@ -183,6 +183,7 @@ func (s *Session) waitForKeys() {
 func (s *Session) apply(c *Config) {
 	setKeyboard(c)
 	if s.keys != nil {
+		s.keys.tellLayout.Store(c.LayoutNote)
 		s.keys.set <- c.hotkeys()
 	}
 	if s.idle != nil {

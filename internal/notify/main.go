@@ -19,7 +19,7 @@ type Config struct {
 	Timeout time.Duration
 	Max     int    // how many at once
 	Quiet   bool   // only the critical ones
-	Aura    string // where its colour comes from: icon, accent, or none for no light
+	Aura    string // its colours: spectrum, icon, accent, or none for no light
 }
 
 func loadConfig() (*Config, error) {
@@ -27,7 +27,7 @@ func loadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{Theme: theme, Corner: "top-right", Timeout: 7 * time.Second, Max: 5, Aura: "icon"}
+	c := &Config{Theme: theme, Corner: "top-right", Timeout: 7 * time.Second, Max: 5, Aura: "spectrum"}
 	return c, conf.Load(conf.Path("notify"), c.set)
 }
 
@@ -52,8 +52,8 @@ func (c *Config) set(k, v string) (err error) {
 			err = fmt.Errorf("max must be 1..20")
 		}
 	case "aura":
-		if v != "icon" && v != "accent" && v != "none" {
-			err = fmt.Errorf("aura must be icon, accent or none, not %q", v)
+		if v != "spectrum" && v != "icon" && v != "accent" && v != "none" {
+			err = fmt.Errorf("aura must be spectrum, icon, accent or none, not %q", v)
 		}
 		c.Aura = v
 	case "quiet":

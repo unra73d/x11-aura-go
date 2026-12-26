@@ -3,6 +3,8 @@ package glow
 import (
 	"encoding/binary"
 	"math"
+
+	"github.com/unra73d/x11-aura-go/internal/light"
 )
 
 // zoom is how many screen pixels share one computed colour. The X server
@@ -31,15 +33,7 @@ func fade(depth int) []byte {
 }
 
 // colors go from the lowest band to the highest.
-var colors = [bands][3]float64{
-	{1.00, 0.16, 0.10}, // red
-	{1.00, 0.48, 0.06}, // orange
-	{0.80, 0.85, 0.12}, // yellow
-	{0.12, 0.90, 0.35}, // green
-	{0.05, 0.75, 0.90}, // cyan
-	{0.22, 0.35, 1.00}, // blue
-	{0.75, 0.22, 1.00}, // violet
-}
+var colors = light.Spectrum
 
 // paint computes the row for the time t, in seconds. The left half shows the
 // left channel and the right half the right one. Each band is a spot of its

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -51,6 +52,9 @@ type keyboard struct {
 	keys  map[hotkey]string
 	codes map[code]string // the same, as the X server sees them
 	set   chan map[hotkey]string
+
+	tellLayout atomic.Bool
+	layout     chan string // the newest one to show
 }
 
 func newKeyboard() (*keyboard, error) {
@@ -58,7 +62,8 @@ func newKeyboard() (*keyboard, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &keyboard{x: x, set: make(chan map[hotkey]string, 1)}, nil
+	ui.NewXkb(x.Conn) // without it only the changes of the layout are not seen
+	return &keyboard{x: x, set: make(chan map[hotkey]string, 1), layout: make(chan string, 1)}, nil
 }
 
 // hotkeys are the keys of the config together with the special ones.
@@ -82,6 +87,8 @@ func (c *Config) hotkeys() map[hotkey]string {
 
 func (k *keyboard) loop() {
 	events := k.x.Events()
+	go k.showLayouts()
+	defer close(k.layout)
 	var up xproto.KeyReleaseEvent
 	for {
 		select {
@@ -105,6 +112,8 @@ func (k *keyboard) loop() {
 				}
 			case xproto.KeyReleaseEvent:
 				up = e
+			case ui.XkbEvent:
+				k.layoutChanged(e)
 			case xproto.MappingNotifyEvent:
 				if e.Request != xproto.MappingPointer {
 					k.grab()
@@ -301,12 +310,20 @@ var levelID = make(chan uint32, 1)
 func init() { levelID <- 0 }
 
 func showLevel(title, text, icon string, pct int) {
-	hints := map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(1)), "transient": dbus.MakeVariant(true)}
+	hints := map[string]dbus.Variant{}
 	if pct >= 0 {
 		hints["value"] = dbus.MakeVariant(int32(pct))
 	}
+	showNote(title, text, icon, hints, 1500*time.Millisecond)
+}
+
+func showNote(title, text, icon string, hints map[string]dbus.Variant, stay time.Duration) {
+	if hints == nil {
+		hints = map[string]dbus.Variant{}
+	}
+	hints["urgency"], hints["transient"] = dbus.MakeVariant(byte(1)), dbus.MakeVariant(true)
 	id := <-levelID
-	id, _ = announce(id, title, text, icon, nil, hints, 1500*time.Millisecond)
+	id, _ = announce(id, title, text, icon, nil, hints, stay)
 	levelID <- id
 }
 

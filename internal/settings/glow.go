@@ -222,6 +222,7 @@ func keyboardOptions() []option {
 				}
 				w.popup = newMenu("Add a layout", l, func(w *window, c choice) { w.save(o, append(have, c.id)...) })
 			}}}},
+		{kind: toggle, file: "session", key: "layout_note", label: "Show the layout when it changes", help: "For a second, in a notification", value: "true"},
 		{kind: pick, label: "Keys that switch the layout", choices: keys,
 			read: func() string {
 				if i := slices.IndexFunc(options, isSwitch); i >= 0 {
