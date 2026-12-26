@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
@@ -51,10 +52,12 @@ type window struct {
 	matches []*apps.App
 	failure string
 	icons   map[string]*image.RGBA
+	trial   *trial
 }
 
 func newWindow(x *ui.X, start string) (*window, error) {
-	w := &window{x: x, pages: pages(), size: image.Pt(winW, winH), icons: map[string]*image.RGBA{}}
+	t := &trial{x: x}
+	w := &window{x: x, trial: t, pages: pages(t), size: image.Pt(winW, winH), icons: map[string]*image.RGBA{}}
 	if err := w.loadTheme(); err != nil {
 		return nil, err
 	}
@@ -97,6 +100,9 @@ func (w *window) loadTheme() error {
 // build makes the rows of the page from the files.
 func (w *window) build() {
 	w.rows = nil
+	if p := &w.pages[w.page]; p.fresh != nil {
+		p.options = p.fresh()
+	}
 	for i := range w.pages[w.page].options {
 		o := &w.pages[w.page].options[i]
 		if o.kind == list {
@@ -109,7 +115,7 @@ func (w *window) build() {
 		w.rows = append(w.rows, row{option: o, index: -1, h: rowH})
 	}
 	w.sel = min(w.sel, len(w.rows)-1)
-	if w.rows[w.sel].kind == heading {
+	if w.rows[w.sel].kind == heading && w.sel < len(w.rows)-1 {
 		w.sel++
 	}
 }
@@ -306,6 +312,7 @@ func (w *window) draw() {
 	if w.failure != "" {
 		w.Thin.Left(img, w.Thin.Clip(w.failure, 13, v.Dx()-2*margin), navW+margin, w.size.Y-18, 13, ui.Red)
 	}
+	w.drawTrial(img)
 	w.x.Put(w.win, w.gc, img)
 }
 
@@ -577,4 +584,15 @@ func (w *window) handle(ev xgb.Event) bool {
 		}
 	}
 	return true
+}
+
+// tick runs every second while a new arrangement of the monitors is on trial.
+func (w *window) tick() {
+	if time.Now().After(w.trial.end) {
+		if err := w.trial.back(); err != nil {
+			w.failure = err.Error()
+		}
+		w.build()
+	}
+	w.draw()
 }

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -34,6 +35,16 @@ func (f *File) All(key string) (vals []string) {
 		}
 	}
 	return vals
+}
+
+// Keys lists the different keys that begin with prefix, in the order of the file.
+func (f *File) Keys(prefix string) (list []string) {
+	for _, l := range f.lines {
+		if k, _, ok := split(l); ok && strings.HasPrefix(k, prefix) && !slices.Contains(list, k) {
+			list = append(list, k)
+		}
+	}
+	return list
 }
 
 // Get returns the last value, the one that counts.

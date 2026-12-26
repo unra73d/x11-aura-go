@@ -13,6 +13,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/randr"
+	"github.com/unra73d/x11-aura-go/internal/screens"
 )
 
 const (
@@ -192,6 +193,8 @@ func (s *Session) watchSleep() {
 func (s *Session) watchScreen(events <-chan xgb.Event) {
 	settle := time.NewTimer(time.Hour)
 	settle.Stop()
+	plugged := time.NewTimer(time.Hour)
+	plugged.Stop()
 	for {
 		select {
 		case ev, ok := <-events:
@@ -199,11 +202,34 @@ func (s *Session) watchScreen(events <-chan xgb.Event) {
 				s.finish()
 				return
 			}
-			if _, ok := ev.(randr.ScreenChangeNotifyEvent); ok {
+			switch ev.(type) {
+			case randr.ScreenChangeNotifyEvent:
 				settle.Reset(500 * time.Millisecond)
+			case randr.NotifyEvent: // a monitor was plugged in or out
+				plugged.Reset(time.Second)
 			}
+		case <-plugged.C:
+			s.arrangeScreens()
 		case <-settle.C:
 			s.wallpaper()
 		}
+	}
+}
+
+// arrangeScreens puts the monitors into their saved places when the set of monitors is a new one.
+func (s *Session) arrangeScreens() {
+	s.xmu.Lock()
+	defer s.xmu.Unlock()
+	list, stale, err := screens.Read(s.x)
+	if err != nil {
+		return
+	}
+	set := screens.SetName(list)
+	if set == s.screens && !stale {
+		return // someone has only changed the arrangement
+	}
+	s.screens = set
+	if _, err := screens.Restore(s.x); err != nil {
+		log.Print("monitors: ", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -26,9 +27,27 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	for ev := range x.Events() {
-		if !w.handle(ev) {
-			return
+	events := x.Events()
+	second := time.NewTicker(time.Second)
+	defer second.Stop()
+	for {
+		tick := second.C
+		if w.trial.before == "" {
+			tick = nil
+		}
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			if !w.handle(ev) {
+				if w.trial.before != "" {
+					w.trial.back()
+				}
+				return
+			}
+		case <-tick:
+			w.tick()
 		}
 	}
 }

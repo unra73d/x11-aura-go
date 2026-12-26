@@ -35,6 +35,7 @@ type Session struct {
 	xmu     sync.Mutex // atoms are cached without a lock
 	bus     *dbus.Conn
 	over    chan struct{}
+	screens string // the set of monitors that are arranged now
 	leaving atomic.Bool
 
 	// These may be nil: without them only a part of the comfort is missing.
@@ -52,7 +53,7 @@ func newSession(cfg *Config) (*Session, error) {
 	}
 	s := &Session{cfg: cfg, x: x, over: make(chan struct{})}
 	if x.HasRandr {
-		randr.SelectInput(x.Conn, x.Root, randr.NotifyMaskScreenChange)
+		randr.SelectInput(x.Conn, x.Root, randr.NotifyMaskScreenChange|randr.NotifyMaskOutputChange)
 	}
 	if s.bus, err = s.serve(); err != nil {
 		return nil, err
@@ -84,6 +85,7 @@ func (s *Session) start() {
 		s.keys.grab()
 		go s.keys.loop()
 	}
+	s.arrangeScreens()
 	events := s.x.Events()
 	go s.watchScreen(events)
 	shareEnvironment(s.bus)

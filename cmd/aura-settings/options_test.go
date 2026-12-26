@@ -10,7 +10,7 @@ import (
 
 func TestDefaultsAreValid(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, p := range pages() {
+	for _, p := range pages(&trial{}) {
 		for _, o := range p.options {
 			if o.kind == heading || o.kind == list {
 				continue
