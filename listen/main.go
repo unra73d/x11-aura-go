@@ -22,6 +22,7 @@ import (
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -69,12 +70,15 @@ func main() {
 	model := flag.String("model", "", "live, after, or a folder with a model")
 	lang := flag.String("lang", "", "language for the live model, such as uk-UA or en-US, or auto")
 	idle := flag.Duration("idle", 0, "free the memory after this time without speech")
-	rec := flag.String("record", "pw-record --raw --rate 16000 --channels 1 --format s16 --latency 50ms -",
-		"command that prints 16 kHz mono 16-bit audio")
+	rec := flag.String("record", "", "command that prints 16 kHz mono 16-bit audio, instead of pw-record")
 	tag := flag.String("tag", "", "put the text between <tag> and </tag>, to mark it as dictated")
 	level := flag.String("level", "", "microphone level to set before listening, such as 0.8; other programs change it")
 	file := flag.String("file", "", "transcribe a raw audio file with both models and exit")
 	flag.Parse()
+	recorder := strings.Fields(*rec)
+	if len(recorder) == 0 {
+		recorder = sound.Recorder(16000, 1, 50, false)
+	}
 
 	exe, err := os.Executable()
 	if err == nil {
@@ -99,7 +103,7 @@ func main() {
 	if given["idle"] {
 		c.Idle = *idle
 	}
-	a := &App{exe: exe, dir: filepath.Dir(exe), lang: c.Language, rec: strings.Fields(*rec), idle: c.Idle, tag: c.Tag, level: c.Level,
+	a := &App{exe: exe, dir: filepath.Dir(exe), lang: c.Language, rec: recorder, idle: c.Idle, tag: c.Tag, level: c.Level,
 		config: *path, hup: hup}
 	if *dir != "" {
 		a.dir = *dir
@@ -234,20 +238,22 @@ func (a *App) settle() {
 		return
 	}
 	for ok, n := 0, 0; ok < 5 && n < 60; n++ {
-		out, _ := exec.Command("wpctl", "get-volume", source).Output()
-		var now float64
-		want, _ := strconv.ParseFloat(a.level, 64)
-		if _, err := fmt.Sscanf(string(out), "Volume: %f", &now); err == nil && math.Abs(now-want) < .01 {
+		want := a.wantLevel()
+		if now, err := sound.Microphone.Volume(); err == nil && now.Percent == want {
 			ok++
 		} else {
 			ok = 0
-			exec.Command("wpctl", "set-volume", source, a.level).Run()
+			sound.Microphone.SetVolume(want)
 		}
 		time.Sleep(time.Second)
 	}
 }
 
-const source = "@DEFAULT_AUDIO_SOURCE@"
+// wantLevel is in percent.
+func (a *App) wantLevel() int {
+	v, _ := strconv.ParseFloat(a.level, 64)
+	return int(math.Round(v * 100))
+}
 
 func (a *App) heldAlone(dev byte, code xproto.Keycode) bool {
 	for end := time.Now().Add(holdTime); time.Now().Before(end); time.Sleep(pollTime) {
@@ -281,8 +287,8 @@ func (a *App) load(dir string) error {
 // cancels it: then the user wanted a shortcut.
 func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
 	if a.level != "" {
-		if out, err := exec.Command("wpctl", "set-volume", source, a.level).CombinedOutput(); err != nil {
-			log.Printf("cannot set the microphone level: %v: %s", err, out)
+		if err := sound.Microphone.SetVolume(a.wantLevel()); err != nil {
+			log.Print("cannot set the microphone level: ", err)
 		}
 	}
 	cmd := exec.Command(a.rec[0], a.rec[1:]...)

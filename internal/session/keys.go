@@ -1,14 +1,12 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"maps"
-	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +16,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
+	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -154,11 +153,11 @@ func runKey(cmd string) {
 	var err error
 	switch cmd {
 	case ":volume-up":
-		err = volume("0", "5%+")
+		err = showVolume(func() error { return errors.Join(sound.Speaker.Mute(false), sound.Speaker.Change(+5)) })
 	case ":volume-down":
-		err = volume("", "5%-")
+		err = showVolume(func() error { return sound.Speaker.Change(-5) })
 	case ":mute":
-		err = volume("toggle", "")
+		err = showVolume(sound.Speaker.ToggleMute)
 	case ":mic-mute":
 		err = micMute()
 	case ":brighter":
@@ -175,51 +174,34 @@ func runKey(cmd string) {
 
 // --- volume ---
 
-var volumeLine = regexp.MustCompile(`Volume: ([0-9.]+)( \[MUTED\])?`)
-
-// volume changes the volume or the mute switch, whichever is not empty, and shows the result.
-func volume(mute, change string) error {
-	const sink = "@DEFAULT_AUDIO_SINK@"
-	if mute != "" {
-		if err := exec.Command("wpctl", "set-mute", sink, mute).Run(); err != nil {
-			return err
-		}
-	}
-	if change != "" {
-		if err := exec.Command("wpctl", "set-volume", "-l", "1", sink, change).Run(); err != nil {
-			return err
-		}
-	}
-	out, err := exec.Command("wpctl", "get-volume", sink).Output()
-	if err != nil {
+// showVolume makes a change and shows the result.
+func showVolume(change func() error) error {
+	if err := change(); err != nil {
 		return err
 	}
-	m := volumeLine.FindStringSubmatch(string(out))
-	if m == nil {
-		return fmt.Errorf("wpctl says %q", out)
-	}
-	v, _ := strconv.ParseFloat(m[1], 64)
-	pct := int(math.Round(v * 100))
-	if m[2] != "" {
+	l, err := sound.Speaker.Volume()
+	switch {
+	case err != nil:
+		return err
+	case l.Muted:
 		showLevel("Volume", "Muted", "audio-volume-muted", 0)
-	} else {
-		showLevel("Volume", fmt.Sprintf("%d%%", pct), "audio-volume-high", pct)
+	default:
+		showLevel("Volume", fmt.Sprintf("%d%%", l.Percent), "audio-volume-high", l.Percent)
 	}
 	return nil
 }
 
 func micMute() error {
-	const source = "@DEFAULT_AUDIO_SOURCE@"
-	if err := exec.Command("wpctl", "set-mute", source, "toggle").Run(); err != nil {
+	if err := sound.Microphone.ToggleMute(); err != nil {
 		return err
 	}
-	out, err := exec.Command("wpctl", "get-volume", source).Output()
-	if err != nil {
+	l, err := sound.Microphone.Volume()
+	switch {
+	case err != nil:
 		return err
-	}
-	if strings.Contains(string(out), "MUTED") {
+	case l.Muted:
 		showLevel("Microphone", "Off", "microphone-sensitivity-muted", -1)
-	} else {
+	default:
 		showLevel("Microphone", "On", "microphone-sensitivity-high", -1)
 	}
 	return nil

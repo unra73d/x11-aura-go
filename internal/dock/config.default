@@ -18,6 +18,8 @@ tray = true
 # Apps are named by their .desktop file. Widgets: clock, battery, keyboard, wifi, volume
 item = firefox
 item = aura-files
+item = aura-notes
+item = aura-settings
 item = clock
 item = battery
 item = keyboard

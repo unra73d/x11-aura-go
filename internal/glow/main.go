@@ -19,6 +19,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -68,9 +69,9 @@ func Run(p *part.Part, args []string) error {
 	case *mic || *split:
 		voice := &Ear{room: true, echo: &Echo{play: play}}
 		ears = append(ears, voice) // after play, which it looks at
-		err = errors.Join(hear(p, play, ended, pwRecord(true)...), hear(p, voice, ended, pwRecord(false)...))
+		err = errors.Join(hear(p, play, ended, sound.Recorder(24000, 2, 40, true)...), hear(p, voice, ended, sound.Recorder(24000, 2, 40, false)...))
 	default:
-		err = hear(p, play, ended, pwRecord(true)...)
+		err = hear(p, play, ended, sound.Recorder(24000, 2, 40, true)...)
 	}
 	if err != nil {
 		return err
@@ -90,16 +91,6 @@ func Run(p *part.Part, args []string) error {
 }
 
 type option = flag.Flag
-
-// pwRecord is the command that prints what is playing, or the microphone.
-func pwRecord(playing bool) []string {
-	args := []string{"pw-record", "--raw", "--rate", "24000", "--channels", "2", "--format", "s16", "--latency", "40ms"}
-	if playing {
-		// Passive: the sound card may still sleep when nothing plays.
-		args = append(args, "-P", "{ stream.capture.sink=true node.passive=true }")
-	}
-	return append(args, "-")
-}
 
 // hear starts a command and feeds its sound to the ear.
 func hear(p *part.Part, ear *Ear, ended chan<- error, args ...string) error {

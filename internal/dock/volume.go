@@ -1,22 +1,17 @@
 package dock
 
 import (
-	"context"
 	"fmt"
 	"image"
-	"math"
-	"os"
-	"os/exec"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 const (
 	volumeStep = 5 // percent per wheel step
-	volumeSink = "@DEFAULT_AUDIO_SINK@"
 )
 
 type volumeLevel struct {
@@ -27,49 +22,19 @@ type volumeLevel struct {
 // volumeState is what the main loop knows; only the main loop touches it.
 type volumeState struct {
 	volumeLevel
-	busy   bool // wpctl is running
+	busy   bool // a command is running
 	steps  int  // wheel steps that are not applied yet
 	toggle bool // a mute click that is not applied yet
-}
-
-func wpctl(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	c := exec.CommandContext(ctx, "wpctl", args...)
-	c.Env = append(os.Environ(), "LC_ALL=C")
-	out, err := c.Output()
-	return string(out), err
 }
 
 func (v volumeLevel) describe() string {
 	switch {
 	case !v.ok:
-		return "Volume: no answer from wpctl"
+		return "Volume: no answer from the sound server"
 	case v.muted:
 		return fmt.Sprintf("Volume %d%%, muted", v.percent)
 	}
 	return fmt.Sprintf("Volume %d%%", v.percent)
-}
-
-// parseVolume reads the output of "wpctl get-volume", such as "Volume: 0.40 [MUTED]".
-func parseVolume(s string) (v volumeLevel) {
-	f := strings.Fields(s)
-	if len(f) < 2 || f[0] != "Volume:" {
-		return v
-	}
-	n, err := strconv.ParseFloat(f[1], 64)
-	if err != nil {
-		return v
-	}
-	return volumeLevel{int(math.Round(n * 100)), len(f) > 2 && f[2] == "[MUTED]", true}
-}
-
-// volumeArg is the relative change that wpctl expects, such as "5%+".
-func volumeArg(steps int) string {
-	if steps < 0 {
-		return fmt.Sprintf("%d%%-", -steps*volumeStep)
-	}
-	return fmt.Sprintf("%d%%+", steps*volumeStep)
 }
 
 // syncVolume applies the pending changes and reads the level back.
@@ -82,13 +47,13 @@ func (d *Dock) syncVolume() {
 	d.volume.busy, d.volume.steps, d.volume.toggle = true, 0, false
 	d.background(func() func() {
 		if toggle {
-			wpctl("set-mute", volumeSink, "toggle")
+			sound.Speaker.ToggleMute()
 		}
 		if steps != 0 {
-			wpctl("set-volume", "-l", "1.0", volumeSink, volumeArg(steps))
+			sound.Speaker.Change(steps * volumeStep)
 		}
-		out, _ := wpctl("get-volume", volumeSink)
-		now := parseVolume(out)
+		l, err := sound.Speaker.Volume()
+		now := volumeLevel{l.Percent, l.Muted, err == nil}
 		return func() {
 			d.volume.busy = false
 			if now != d.volume.volumeLevel {

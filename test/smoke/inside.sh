@@ -1,0 +1,55 @@
+#!/bin/sh
+# Runs as root inside of a container that distros.sh has made: installs Aura, starts it on an invisible screen
+# and lets smoke use it. /in has the package, its files and smoke. Pictures and logs go to /out.
+. /etc/os-release
+echo "SYSTEM $PRETTY_NAME"
+quiet() { "$@" >/tmp/said 2>&1 || { echo "FAIL $1 $2 $3"; tail -5 /tmp/said; return 1; }; }
+if command -v apt-get >/dev/null; then
+	export DEBIAN_FRONTEND=noninteractive
+	quiet apt-get update
+	size() { dpkg-query -W -f='${Installed-Size}\n' | awk '{ n++; s += $1 } END { print n, int(s / 1024) }'; }
+	had=$(size)
+	quiet apt-get install -y /in/aura.deb || exit 1
+	echo "$had $(size)" | awk '{ print "PULLED", $3 - $1, "packages,", $4 - $2, "MB" }'
+	for p in xserver-xorg-core lightdm pipewire-pulse; do dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null | grep -q ii || echo "WITHOUT $p"; done
+	quiet apt-get install -y xvfb
+elif command -v dnf >/dev/null; then
+	quiet dnf install -y xorg-x11-server-Xvfb dbus-daemon util-linux procps-ng openbox xcompmgr dejavu-sans-fonts \
+		pipewire pipewire-utils wireplumber pipewire-pulseaudio pulseaudio-utils
+elif command -v pacman >/dev/null; then
+	quiet pacman -Syu --noconfirm --needed xorg-server-xvfb dbus util-linux procps-ng openbox xcompmgr ttf-dejavu \
+		pipewire wireplumber pipewire-pulse pipewire-audio libpulse
+elif command -v zypper >/dev/null; then
+	quiet zypper -n install xorg-x11-server-Xvfb dbus-1-daemon util-linux procps openbox xcompmgr dejavu-fonts \
+		pipewire pipewire-tools wireplumber pipewire-pulseaudio pulseaudio-utils
+fi
+# There is no package for the others yet, so only its files are tried there.
+command -v aura-session >/dev/null || cp -a /in/root/usr/. /usr/
+command -v aura-session >/dev/null || { echo "FAIL aura is not installed"; exit 1; }
+
+id tester >/dev/null 2>&1 || useradd -m tester
+id=$(id -u tester)
+mkdir -p "/run/user/$id" /tmp/.X11-unix
+chmod 1777 /tmp/.X11-unix
+chown tester "/run/user/$id" /out
+chmod 700 "/run/user/$id"
+cat >/tmp/session.sh <<'S'
+cd
+export DISPLAY=:5 LANG=C.UTF-8
+Xvfb :5 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+sleep 2
+dbus-run-session -- sh -c '
+if command -v pipewire-pulse && command -v pactl; then
+	pipewire & sleep 1; wireplumber & pipewire-pulse & sleep 2
+	pactl load-module module-null-sink sink_name=test && pactl set-default-sink test
+fi >/dev/null 2>&1
+aura-session & sleep 6; timeout 240 /in/smoke -yes -out /out' 2>/tmp/session.log
+echo "PROCESSES $(ps -C aura,aura-session,openbox,xcompmgr -o comm= | sort | uniq -c | tr -s ' \n' ' ')"
+grep -iE 'panic|goroutine|SIGSEGV|not found|error' /tmp/session.log | sort | uniq -c | sort -rn | head -8 | sed 's/^ */LOG /'
+S
+env -i PATH="$PATH" HOME=/home/tester USER=tester XDG_RUNTIME_DIR="/run/user/$id" \
+	setpriv --reuid "$id" --regid "$(id -g tester)" --clear-groups sh /tmp/session.sh
+cp /tmp/session.log /out/session.log 2>/dev/null
+for p in /usr/lib/aura/listen/aura-listen /usr/lib/aura/frieren/liltts/liltts; do
+	[ ! -f $p ] || ldd $p 2>&1 | grep -iE 'not found' | sed "s|^[[:space:]]*|MISSING for ${p##*/}: |" | head -3
+done

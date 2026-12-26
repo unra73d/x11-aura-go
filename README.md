@@ -368,8 +368,8 @@ WPA-Enterprise and WEP networks can be joined only if they are already set up.
 ### Volume
 
 `item = volume` shows the volume of the default output, crossed out when muted.
-The number is in the tooltip, or in the dock itself with `tray = false`. The wheel does not go above 100%. It needs PipeWire with WirePlumber
-and uses `wpctl`.
+The number is in the tooltip, or in the dock itself with `tray = false`. The wheel does not go above 100%. It uses `wpctl` of
+WirePlumber, or `pactl` where only PulseAudio runs.
 
 ### Icons
 
@@ -441,7 +441,8 @@ into `~/.local/share/aura`. An interrupted download goes on where it stopped. Th
 | `level` | the level of the microphone, set again before every recording. Above 1 it is a boost. Empty leaves it alone |
 | `idle` | minutes without speech before the memory is freed |
 
-It needs PipeWire with `pw-record` and `wpctl`, and `xkbcomp`, and runs on x86-64.
+It records with `pw-record` of PipeWire, or `parec` where that is too old or missing. It needs `xkbcomp`, and runs
+on x86-64.
 
 # aura-frieren
 
