@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/speech"
@@ -30,11 +29,6 @@ var speechLanguages = []string{"auto|Any", "uk-UA|Ukrainian", "en-US|English", "
 	"cs-CZ|Czech", "sk-SK|Slovak", "ro-RO|Romanian", "hu-HU|Hungarian", "lt-LT|Lithuanian", "lv-LV|Latvian", "et-EE|Estonian",
 	"fi-FI|Finnish", "sv-SE|Swedish", "tr-TR|Turkish", "ja-JP|Japanese", "ko-KR|Korean", "zh-CN|Chinese"}
 
-// started is a line of older versions among the programs that start at login.
-func started(line string) bool {
-	return strings.HasSuffix(line, "/listen/start.sh") || strings.HasSuffix(line, "/dictate/start.sh")
-}
-
 // partSwitch turns a part on, which also downloads it.
 func partSwitch(part, label, help string) option {
 	key, lines := option{file: "session", key: part}, option{file: "session", key: "autostart"}
@@ -46,14 +40,14 @@ func partSwitch(part, label, help string) option {
 	}
 	return option{kind: toggle, label: label, help: help, value: "false",
 		read: func() string {
-			return strconv.FormatBool(key.get() == "true" || part == speech.Listen && slices.ContainsFunc(lines.all(), started))
+			return strconv.FormatBool(key.get() == "true" || part == speech.Listen && slices.ContainsFunc(lines.all(), speech.OldStart))
 		},
 		write: func(v string) error {
 			return save("session", func(f *conf.File) {
 				f.Set(part, v)
 				if part == speech.Listen {
-					if all := f.All("autostart"); slices.ContainsFunc(all, started) {
-						f.Set("autostart", slices.DeleteFunc(all, started)...)
+					if all := f.All("autostart"); slices.ContainsFunc(all, speech.OldStart) {
+						f.Set("autostart", slices.DeleteFunc(all, speech.OldStart)...)
 					}
 				}
 			}, false)

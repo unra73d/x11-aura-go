@@ -4,6 +4,7 @@ package speech
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 )
@@ -48,6 +49,11 @@ func Program(part, name string) string {
 		}
 	}
 	return name
+}
+
+// OldStart is a line of older versions among the programs that start at login: the dictation, running all the time.
+func OldStart(line string) bool {
+	return strings.HasSuffix(line, "/listen/start.sh") || strings.HasSuffix(line, "/dictate/start.sh")
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }

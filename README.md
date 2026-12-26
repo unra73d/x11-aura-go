@@ -80,7 +80,7 @@ to three colours for the last one, such as `#e0143c,#7a2cff`. The picture viewer
 `wallpaper = aura` in the file `session` draws northern lights over mountains, `aura-live` the same ones moving slowly, and `aura-silk` a cloth of light. The picture is made from the hardware
 and your user name, so nobody else has it, and you always get the same one, also after a new installation.
 It follows `aura_look`: with the rainbow it has the colours of real northern lights. Both only go into a hash, and nothing is sent. The finished pictures are kept in `~/.cache/aura/sky`. On battery the sky stands still.
-After an edit by hand, run `aura-session reload`. For `listen` it is `pkill -HUP -x aura-listen`.
+After an edit by hand, run `aura-session reload`.
 
 The config of fridock, the old name of the dock, is taken over on the first start.
 
@@ -526,7 +526,9 @@ into `~/.local/share/aura`. An interrupted download goes on where it stopped. Th
 | `language` | `auto`, `uk-UA`, `en-US` and others |
 | `tag` | `dictated` puts the text between `<dictated>` and `</dictated>`, for a chat with an AI. Empty: plain text |
 | `level` | the level of the microphone, set again before every recording. Above 1 it is a boost. Empty leaves it alone |
-| `idle` | minutes without speech before the memory is freed |
+| `idle` | minutes without speech before the program ends and frees the memory |
+
+Aura itself waits for the key. The program and its model are only in the memory while you use them.
 
 It records with `pw-record` of PipeWire, or `parec` where that is too old or missing. It needs `xkbcomp`, and runs
 on x86-64.

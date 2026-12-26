@@ -1,4 +1,4 @@
-# Dictation. Reload with: pkill -HUP -x aura-listen
+# Dictation. Reload with: aura-session reload
 
 # The key to hold: Control_R, Control_L, Alt_R, Alt_L, Super_R, Super_L, Shift_R, Shift_L or ISO_Level3_Shift
 key = Control_R

@@ -2,86 +2,13 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 )
-
-//go:embed config.default
-var defaultConfig []byte
-
-type Config struct {
-	Key      string
-	Model    string // live, after, or a folder
-	Language string
-	Tag      string
-	Level    string // of the microphone, or empty to leave it alone
-	Idle     time.Duration
-}
-
-func newConfig() *Config {
-	return &Config{Key: "Control_R", Model: "live", Language: "auto", Idle: 3 * time.Minute}
-}
-
-// readConfig reads the file, which it makes at the first start.
-func readConfig(path string) (*Config, error) {
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return nil, err
-		}
-		if err := conf.WriteFile(path, defaultConfig); err != nil {
-			return nil, err
-		}
-	}
-	c := newConfig()
-	return c, conf.Load(path, c.set)
-}
-
-func (c *Config) set(k, v string) error {
-	switch k {
-	case "key":
-		if _, ok := keyNames[v]; !ok {
-			return fmt.Errorf("unknown key %q", v)
-		}
-		c.Key = v
-	case "model":
-		if v == "" {
-			return errors.New("model must be live, after or a folder")
-		}
-		c.Model = v
-	case "language":
-		c.Language = v
-	case "tag":
-		if strings.ContainsAny(v, "<>/ ") {
-			return fmt.Errorf("the tag is a word without brackets, not %q", v)
-		}
-		c.Tag = v
-	case "level":
-		if v != "" {
-			if n, err := strconv.ParseFloat(v, 64); err != nil || n < 0 || n > 10 {
-				return fmt.Errorf("level must be 0..10, not %q", v)
-			}
-		}
-		c.Level = v
-	case "idle":
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 1440 {
-			return fmt.Errorf("idle must be 1..1440 minutes, not %q", v)
-		}
-		c.Idle = time.Duration(n) * time.Minute
-	default:
-		return fmt.Errorf("unknown key %q", k)
-	}
-	return nil
-}
 
 // modelDir finds the folder of a model. own is where setup.sh puts the usual two.
 func modelDir(own, name string) string {

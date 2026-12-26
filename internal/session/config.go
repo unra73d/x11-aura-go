@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"image/color"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/speech"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -43,7 +45,12 @@ func newConfig() *Config {
 
 func loadConfig() (*Config, error) {
 	c := newConfig()
-	return c, conf.Load(conf.Path("session"), c.set)
+	err := conf.Load(conf.Path("session"), c.set)
+	if slices.ContainsFunc(c.Autostart, speech.OldStart) && speech.Ready(speech.Listen) {
+		c.Listen = true
+		c.Autostart = slices.DeleteFunc(c.Autostart, speech.OldStart)
+	}
+	return c, err
 }
 
 func (c *Config) set(k, v string) (err error) {

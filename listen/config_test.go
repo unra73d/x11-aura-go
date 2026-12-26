@@ -10,24 +10,6 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/conf"
 )
 
-func TestConfig(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "aura", "listen")
-	c, err := readConfig(p) // makes the file
-	if err != nil || c.Key != "Control_R" || c.Model != "live" || c.Tag != "" || c.Level != "" {
-		t.Fatalf("%+v %v", c, err)
-	}
-	os.WriteFile(p, []byte("tag =\nlevel =\nmodel = ~/m\nidle = 10\n"), 0o600)
-	if c, err := readConfig(p); err != nil || c.Tag != "" || c.Level != "" || c.Idle.Minutes() != 10 {
-		t.Errorf("%+v %v", c, err)
-	}
-	for _, bad := range []string{"key = F1", "tag = <b>", "level = loud", "idle = 0", "model =", "x = 1"} {
-		os.WriteFile(p, []byte(bad), 0o600)
-		if _, err := readConfig(p); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
-	}
-}
-
 func TestModelDir(t *testing.T) {
 	t.Setenv("HOME", "/h")
 	for name, want := range map[string]string{"live": "/own/model-live", "after": "/own/model-after", "~/m": "/h/m",

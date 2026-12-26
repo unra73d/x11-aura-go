@@ -292,7 +292,7 @@ func withDefault(data, mime, file string) string {
 func (a *App) Open(paths []string, dir string) error {
 	for _, args := range expandExec(a.Line, a, paths) {
 		if a.Terminal {
-			args = append([]string{"x-terminal-emulator", "-e"}, args...)
+			args = append([]string{Terminal, "-e"}, args...)
 		}
 		if err := Start(dir, args...); err != nil {
 			return err

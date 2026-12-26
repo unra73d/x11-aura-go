@@ -22,6 +22,7 @@ import (
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/listen"
 	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -33,12 +34,6 @@ const (
 	maxTime  = 5 * time.Minute
 )
 
-var keyNames = map[string]xproto.Keysym{
-	"Super_L": 0xffeb, "Super_R": 0xffec, "Control_L": 0xffe3, "Control_R": 0xffe4,
-	"Alt_L": 0xffe9, "Alt_R": 0xffea, "Shift_L": 0xffe1, "Shift_R": 0xffe2,
-	"ISO_Level3_Shift": 0xfe03,
-}
-
 type App struct {
 	keys  *Keys
 	badge *Badge
@@ -49,6 +44,8 @@ type App struct {
 	idle  time.Duration
 	tag   string
 	level string
+	held  int // the key that Aura has started this program for, or 0
+	since time.Time
 
 	config string
 	hup    chan os.Signal
@@ -74,6 +71,8 @@ func main() {
 	tag := flag.String("tag", "", "put the text between <tag> and </tag>, to mark it as dictated")
 	level := flag.String("level", "", "microphone level to set before listening, such as 0.8; other programs change it")
 	file := flag.String("file", "", "transcribe a raw audio file with both models and exit")
+	held := flag.Int("held", 0, "code of a key that is down already; ends when the memory is freed")
+	since := flag.Int64("since", 0, "when it was pressed, in milliseconds")
 	flag.Parse()
 	recorder := strings.Fields(*rec)
 	if len(recorder) == 0 {
@@ -87,10 +86,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	c, err := readConfig(*path)
+	c, err := listen.ReadConfig(*path)
 	if err != nil {
 		log.Print("the usual settings are used: ", err)
-		c = newConfig()
+		c = listen.NewConfig()
 	}
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -104,7 +103,10 @@ func main() {
 		c.Idle = *idle
 	}
 	a := &App{exe: exe, dir: filepath.Dir(exe), lang: c.Language, rec: recorder, idle: c.Idle, tag: c.Tag, level: c.Level,
-		config: *path, hup: hup}
+		config: *path, hup: hup, held: *held}
+	if *since != 0 {
+		a.since = time.UnixMilli(*since)
+	}
 	if *dir != "" {
 		a.dir = *dir
 	}
@@ -133,8 +135,8 @@ func (a *App) run(binds []bind) error {
 		return errors.New("it is already running")
 	}
 	defer one.Close()
-	if os.Getenv(again) == "" {
-		go a.settle()
+	if os.Getenv(again) == "" && a.held == 0 {
+		go listen.Settle(a.level, nil)
 	}
 	badge, err := newBadge()
 	if err != nil {
@@ -154,7 +156,7 @@ func (a *App) run(binds []bind) error {
 		if b.key == "" {
 			continue
 		}
-		sym, ok := keyNames[b.key]
+		sym, ok := listen.KeyNames[b.key]
 		if !ok {
 			return fmt.Errorf("unknown key %q", b.key)
 		}
@@ -185,18 +187,27 @@ func (a *App) run(binds []bind) error {
 	}()
 	a.spare = time.NewTimer(time.Hour)
 	a.spare.Stop()
+	if a.held != 0 {
+		events <- ui.XkbEvent{Key: xproto.Keycode(a.held), Down: true}
+	}
 	for {
 		select {
 		case <-gone:
 			return fmt.Errorf("the X server is gone")
 		case <-a.spare.C:
+			if a.held != 0 {
+				return nil // Aura starts it again
+			}
 			if a.model != nil {
 				return a.restart() // gives back all the memory
 			}
 		case <-a.hup:
-			if _, err := readConfig(a.config); err != nil {
+			if _, err := listen.ReadConfig(a.config); err != nil {
 				log.Print("config not reloaded: ", err)
 				continue
+			}
+			if a.held != 0 {
+				return nil
 			}
 			return a.restart()
 		case ev := <-events:
@@ -204,8 +215,15 @@ func (a *App) run(binds []bind) error {
 			if !ok {
 				continue
 			}
+			since := time.Now()
+			if !a.since.IsZero() {
+				since, a.since = a.since, time.Time{}
+			}
 			dev, ok := a.keys.heldOn(ev.Key)
-			if !ok || !a.heldAlone(dev, ev.Key) {
+			if !ok || !a.heldAlone(dev, ev.Key, since) {
+				if a.held != 0 && a.model == nil && len(events) == 0 {
+					return nil // it was only a shortcut
+				}
 				continue
 			}
 			a.spare.Stop()
@@ -231,32 +249,8 @@ func (a *App) restart() error {
 
 const again = "AURA_DICTATE_AGAIN"
 
-// settle sets the level of the microphone at login. The sound server may still be starting then, and
-// can bring back an old level late, so the new one has to stay for a while.
-func (a *App) settle() {
-	if a.level == "" {
-		return
-	}
-	for ok, n := 0, 0; ok < 5 && n < 60; n++ {
-		want := a.wantLevel()
-		if now, err := sound.Microphone.Volume(); err == nil && now.Percent == want {
-			ok++
-		} else {
-			ok = 0
-			sound.Microphone.SetVolume(want)
-		}
-		time.Sleep(time.Second)
-	}
-}
-
-// wantLevel is in percent.
-func (a *App) wantLevel() int {
-	v, _ := strconv.ParseFloat(a.level, 64)
-	return int(math.Round(v * 100))
-}
-
-func (a *App) heldAlone(dev byte, code xproto.Keycode) bool {
-	for end := time.Now().Add(holdTime); time.Now().Before(end); time.Sleep(pollTime) {
+func (a *App) heldAlone(dev byte, code xproto.Keycode, since time.Time) bool {
+	for end := since.Add(holdTime); time.Now().Before(end); time.Sleep(pollTime) {
 		if _, alone := a.keys.hold(dev, code); !alone {
 			return false
 		}
@@ -287,7 +281,7 @@ func (a *App) load(dir string) error {
 // cancels it: then the user wanted a shortcut.
 func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
 	if a.level != "" {
-		if err := sound.Microphone.SetVolume(a.wantLevel()); err != nil {
+		if err := sound.Microphone.SetVolume(listen.Percent(a.level)); err != nil {
 			log.Print("cannot set the microphone level: ", err)
 		}
 	}

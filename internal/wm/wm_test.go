@@ -291,6 +291,28 @@ func TestScreen(t *testing.T) {
 		x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
 		s.until("it is back", s.isActive(a))
 	})
+	step("two taps", func(s *screen) {
+		was := s.rect(a)
+		s.move(image.Pt(was.Min.X+was.Dx()/2, was.Min.Y-titleH/2))
+		tap := func(kind byte) { xtest.FakeInput(x.Conn, kind, 1, 0, x.Root, 0, 0, 0) }
+		for range 2 {
+			tap(xproto.ButtonPress)
+			x.Sync()
+			time.Sleep(150 * time.Millisecond)
+			tap(xproto.ButtonRelease) // a touchpad waits with it, and sends it together with the next tap
+			tap(xproto.ButtonPress)
+			x.Sync()
+			time.Sleep(150 * time.Millisecond)
+			tap(xproto.ButtonRelease)
+			x.Sync()
+			if s.until("maximized", func() bool { return s.has(a, "MAXIMIZED_VERT") }); s.rect(a) == was {
+				s.Error("it has the old size")
+			}
+			s.keys(super, ui.KeyDown)
+			s.until("as before", func() bool { return s.rect(a) == was })
+			time.Sleep(twice * time.Millisecond)
+		}
+	})
 	step("the desktop", func(s *screen) {
 		s.keys(super, 'd')
 		s.until("no window has the focus", func() bool { return s.active() == 0 })

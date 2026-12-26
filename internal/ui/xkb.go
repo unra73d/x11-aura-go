@@ -21,6 +21,7 @@ const (
 	XkbStateNotify     = 2
 	xkbStateNotifyMask = 1 << XkbStateNotify
 	xkbGroupState      = 1 << 4
+	xkbModifierBase    = 1 << 1
 
 	xkbGrabsUseXkbState       = 1 << 1
 	xkbLookupStateWhenGrabbed = 1 << 3
@@ -51,7 +52,15 @@ func (x *Xkb) send(minor byte, reply bool, body ...byte) ([]byte, error) {
 	return ck.Reply()
 }
 
-func NewXkb(c *xgb.Conn) (*Xkb, error) {
+func NewXkb(c *xgb.Conn) (*Xkb, error) { return watch(c, xkbGroupState) }
+
+// WatchModifiers sends an event for every key like Control that goes down or up, whoever has the keyboard.
+func WatchModifiers(c *xgb.Conn) error {
+	_, err := watch(c, xkbModifierBase)
+	return err
+}
+
+func watch(c *xgb.Conn, what byte) (*Xkb, error) {
 	r, err := xproto.QueryExtension(c, 9, "XKEYBOARD").Reply()
 	if err != nil {
 		return nil, err
@@ -67,7 +76,7 @@ func NewXkb(c *xgb.Conn) (*Xkb, error) {
 		xkbCoreKbd&0xff, xkbCoreKbd>>8,
 		xkbStateNotifyMask, 0, // affectWhich
 		0, 0, 0, 0, 0, 0, 0, 0, // clear, selectAll, affectMap, map
-		xkbGroupState, 0, xkbGroupState, 0)
+		what, 0, what, 0)
 	return x, err
 }
 

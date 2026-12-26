@@ -15,12 +15,14 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/glow"
 	"github.com/unra73d/x11-aura-go/internal/keeper"
 	"github.com/unra73d/x11-aura-go/internal/key"
+	"github.com/unra73d/x11-aura-go/internal/listen"
 	"github.com/unra73d/x11-aura-go/internal/live"
 	"github.com/unra73d/x11-aura-go/internal/notify"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/ring"
 	"github.com/unra73d/x11-aura-go/internal/run"
 	"github.com/unra73d/x11-aura-go/internal/sky"
+	"github.com/unra73d/x11-aura-go/internal/speech"
 	"github.com/unra73d/x11-aura-go/internal/switcher"
 )
 
@@ -40,6 +42,9 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	add(&rest, c.Panel, "panel", func(p *part.Part) error { return dock.Run(p, "", true) })
 	add(&rest, c.Dock, "dock", func(p *part.Part) error { return dock.Run(p, "", false) })
 	add(&rest, c.Key, "key", func(p *part.Part) error { return key.Run(p, locked, onScreen) })
+	if c.Listen {
+		rest = append(rest, part.Spec{Name: "listen", Run: listen.Run, Ready: func() bool { return speech.Ready(speech.Listen) }})
+	}
 	if usesOpenbox(c) && ourFrames(c.Frames) {
 		rest = append(rest, part.Spec{Name: "frame", Run: frame.Run})
 	}

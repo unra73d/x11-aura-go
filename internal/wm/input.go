@@ -77,7 +77,11 @@ func (w *wm) key(e xproto.KeyPressEvent) {
 		return
 	}
 	if !strings.HasPrefix(do, ":") {
-		if err := apps.Start("", "/bin/sh", "-c", do); err != nil {
+		args := []string{"/bin/sh", "-c", do}
+		if do == apps.Terminal {
+			args = args[2:]
+		}
+		if err := apps.Start("", args...); err != nil {
 			log.Print(err)
 		}
 		return
@@ -255,8 +259,10 @@ func (w *wm) press(e xproto.ButtonPressEvent) {
 	if e.Event == w.x.Root {
 		if e.Child == 0 || w.frames[e.Child] == nil {
 			w.pressDesktop(e)
+			return
 		}
-		return
+		// A touchpad lets go and presses again at once, while the grab of the first tap still sends all to the root.
+		e.Event = e.Child
 	}
 	if c := w.wins[e.Event]; c != nil { // from grabClick
 		w.raise(c)

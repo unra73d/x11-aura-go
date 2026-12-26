@@ -260,11 +260,6 @@ func (s *Session) wanted(c *Config) (list []*job) {
 	if args := find(c.Compositor, compositors); args != nil && (s.ours("compositor") || !s.composited()) {
 		list = append(list, &job{name: "compositor", args: args, maxWait: slow})
 	}
-	if c.Listen {
-		dir := speech.Dir(speech.Listen)
-		list = append(list, &job{name: "listen", maxWait: slow, ready: func() bool { return speech.Ready(speech.Listen) },
-			args: []string{"env", "LD_LIBRARY_PATH=" + filepath.Join(dir, "lib"), speech.Program(speech.Listen, "aura-listen"), "-dir", dir}})
-	}
 	return list
 }
 

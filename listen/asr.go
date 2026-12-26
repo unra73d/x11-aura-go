@@ -45,8 +45,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"unsafe"
 )
 
@@ -93,8 +95,8 @@ func loadModel(dir, lang string) (Model, error) {
 			kind = C.CString("transducer")
 		}
 		defer C.free(unsafe.Pointer(kind))
-		if r := C.newAfter(args[0], args[1], args[2], args[3], kind, 2); r != nil {
-			return &afterModel{r}, nil
+		if r := C.newAfter(args[0], args[1], args[2], args[3], kind, C.int(min(4, runtime.NumCPU()))); r != nil {
+			return &afterModel{r: r}, nil
 		}
 	}
 	return nil, errors.New("cannot load the model in " + dir)
@@ -147,10 +149,12 @@ func (m *liveModel) Transcribe(audio <-chan []float32, partial func(string)) str
 }
 
 type afterModel struct {
-	r *C.SherpaOnnxOfflineRecognizer
+	r      *C.SherpaOnnxOfflineRecognizer
+	trials sync.WaitGroup // they can outlast the transcription
 }
 
 func (m *afterModel) Close() {
+	m.trials.Wait()
 	C.SherpaOnnxDestroyOfflineRecognizer(m.r)
 	C.malloc_trim(0)
 }
@@ -169,42 +173,47 @@ func (m *afterModel) Transcribe(audio <-chan []float32, partial func(string)) st
 	var phrase []float32
 	var done, shown, last string // finished phrases; words on screen; last attempt
 	tried := 0
+	// The attempts run beside the loop, so that the end does not wait for one. Nil: none is running.
+	var trial chan string
 	finish := func(n int) {
+		trial = nil // it is about the old phrase
 		done = join(done, m.decode(phrase[:n]))
 		phrase = append([]float32(nil), phrase[n:]...)
 		shown, last, tried = "", "", 0
 	}
-	for x, open := <-audio; open; x, open = <-audio {
-		phrase = append(phrase, x...)
-		for more := true; more; { // catch up with the sound
-			select {
-			case x, ok := <-audio:
-				phrase = append(phrase, x...)
-				more = ok
-			default:
-				more = false
-			}
-		}
-		switch {
-		case len(phrase) >= phraseMin && endsQuiet(phrase):
-			finish(len(phrase))
-			partial(done)
-		case len(phrase) >= phraseMax:
-			finish(quietest(phrase))
-			partial(done)
-		case len(phrase)-tried >= stepLen:
-			tried = len(phrase)
-			text := m.decode(phrase)
+	for {
+		select {
+		case text := <-trial:
+			trial = nil
 			// Words are sure once two attempts in a row agree on them.
 			if sure := agree(last, text); len(sure) > len(shown) {
 				shown = sure
 				partial(join(done, shown))
 			}
 			last = text
+			continue
+		case x, open := <-audio:
+			if !open {
+				finish(len(phrase))
+				return done
+			}
+			phrase = append(phrase, x...)
+		}
+		switch {
+		case len(audio) > 0: // catch up with the sound
+		case len(phrase) >= phraseMin && endsQuiet(phrase):
+			finish(len(phrase))
+			partial(done)
+		case len(phrase) >= phraseMax:
+			finish(quietest(phrase))
+			partial(done)
+		case trial == nil && len(phrase)-tried >= stepLen:
+			tried = len(phrase)
+			result, sound := make(chan string, 1), slices.Clone(phrase)
+			trial = result
+			m.trials.Go(func() { result <- m.decode(sound) })
 		}
 	}
-	finish(len(phrase))
-	return done
 }
 
 func (m *afterModel) decode(x []float32) string {
@@ -273,4 +282,7 @@ func quietest(x []float32) int {
 }
 
 // clean leaves single spaces only, so that no Enter or Tab is ever typed.
-func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
+// clean also drops the sign for a sound that the model has no letters for.
+func clean(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "<unk>", " ")), " ")
+}

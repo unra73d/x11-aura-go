@@ -289,7 +289,7 @@ func ForWindow(instance, class string) (best *App) {
 func (a *App) Launch() error {
 	args := a.Exec
 	if a.Terminal {
-		args = append([]string{"x-terminal-emulator", "-e"}, args...)
+		args = append([]string{Terminal, "-e"}, args...)
 	}
 	return Start(a.Dir, args...)
 }
