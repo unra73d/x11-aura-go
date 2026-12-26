@@ -12,6 +12,9 @@ Comment:
  The programs contain Go and its libraries. Their licences are in
  /usr/share/doc/aura-desktop/licenses.
  .
+ aura-key is based on linux-id and tpm-fido, Copyright 2021 Peter Sanford and
+ 2024 Matej Smycka, under the MIT licence. See licenses/linux-id.txt.
+ .
  /usr/lib/aura/frieren/liltts contains a port of liltts, Copyright 2026 The
  liltts authors, under the Apache License 2.0. See its NOTICE and
  LICENSE.code.

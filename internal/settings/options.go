@@ -199,6 +199,7 @@ func pages(t *trial) []page {
 			{kind: pick, file: "session", key: "compositor", label: "Compositor", help: "Draws transparency", value: "auto",
 				choices: append(installed("picom", "xcompmgr"), "none|None")},
 			{kind: toggle, file: "session", key: "auth", label: "Ask for the administrator password", help: "When a program needs it", value: "true"},
+			{kind: toggle, file: "session", key: "key", label: "Passkeys with the fingerprint reader", help: "For websites. Run once before: sudo aura-key setup", value: "false"},
 		}},
 	}
 }

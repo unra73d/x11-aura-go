@@ -6,12 +6,12 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.15.0
+VERSION=0.16.0
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
-for p in auth dock notify run switch clip glow shot menu settings files view get; do
+for p in auth dock notify run switch clip glow shot menu settings files view get key; do
 	ln -sfn aura "bin/aura-$p"
 done
 [ "${1:-}" = deb ] || exit 0
@@ -36,6 +36,7 @@ else
 fi
 install -Dm644 packaging/copyright "$root/usr/share/doc/aura-desktop/copyright"
 install -Dm644 -t "$root/usr/share/doc/aura-desktop/licenses" licenses/*.txt
+install -m644 internal/key/LICENSE "$root/usr/share/doc/aura-desktop/licenses/linux-id.txt"
 [ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/include/LICENSE.onnxruntime "$root/usr/share/doc/aura-desktop/licenses/onnxruntime.txt"
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
@@ -55,7 +56,7 @@ Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: openbox | x-window-manager, dbus-user-session | dbus
 Recommends: xcompmgr | picom, x11-xkb-utils, fonts-noto-core | fonts-dejavu-core, pipewire-bin, wireplumber, i3lock | xsecurelock,
  polkitd | policykit-1, udisks2, shared-mime-info
-Suggests: network-manager, xdg-desktop-portal-gtk, adwaita-icon-theme
+Suggests: fprintd, network-manager, xdg-desktop-portal-gtk, adwaita-icon-theme
 Homepage: https://github.com/unra73d/x11-aura-go
 Description: small X11 desktop written in Go
  A session, a dock with a tray, notifications, a launcher, a file manager,

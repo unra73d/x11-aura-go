@@ -17,6 +17,7 @@ type Config struct {
 	Frames                    string // auto, aura or a theme of Openbox
 	Dock, Notify, Run, Glow   bool
 	Panel, Listen, Frieren    bool
+	Key                       bool
 	GlowArgs                  []string
 	Wallpaper                 string
 	Color                     color.NRGBA
@@ -63,6 +64,8 @@ func (c *Config) set(k, v string) (err error) {
 	switch k {
 	case "auth":
 		c.Auth, err = strconv.ParseBool(v)
+	case "key":
+		c.Key, err = strconv.ParseBool(v)
 	case "clip":
 		c.Clip, err = strconv.ParseBool(v)
 	case "switch":

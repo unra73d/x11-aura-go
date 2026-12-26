@@ -14,6 +14,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/frame"
 	"github.com/unra73d/x11-aura-go/internal/glow"
 	"github.com/unra73d/x11-aura-go/internal/keeper"
+	"github.com/unra73d/x11-aura-go/internal/key"
 	"github.com/unra73d/x11-aura-go/internal/live"
 	"github.com/unra73d/x11-aura-go/internal/notify"
 	"github.com/unra73d/x11-aura-go/internal/part"
@@ -36,6 +37,7 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	add(&rest, c.Auth, "auth", auth.Run)
 	add(&rest, c.Panel, "panel", func(p *part.Part) error { return dock.Run(p, "", true) })
 	add(&rest, c.Dock, "dock", func(p *part.Part) error { return dock.Run(p, "", false) })
+	add(&rest, c.Key, "key", func(p *part.Part) error { return key.Run(p, locked, onScreen) })
 	if usesOpenbox(c) && ourFrames(c.Frames) {
 		rest = append(rest, part.Spec{Name: "frame", Run: frame.Run})
 	}

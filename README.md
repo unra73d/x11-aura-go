@@ -16,6 +16,7 @@ other system libraries, and talks to the X server directly. Most names below are
 | [aura-clip](#aura-clip) | remembers what was copied |
 | [aura-shot](#aura-shot) | takes pictures of the screen |
 | [aura-auth](#aura-auth) | asks for the password when a program needs an administrator |
+| [aura-key](#aura-key) | passkeys for websites, with the fingerprint reader |
 | [aura-settings](#aura-settings) | a window for the settings |
 | [aura-menu](#aura-menu) | the menus of the desktop and of the windows |
 | [aura-glow](#aura-glow) | a glow at the edge of the screen that follows the sound |
@@ -199,6 +200,26 @@ and the clipboard history still have it.
 The desktop waits for polkit, and starts this program only to ask, so the password never is in the memory
 of the desktop. It shows what polkit wants to know, and holds the keyboard, so no other window gets the password.
 With polkit 127 and newer it uses the socket of the helper, which is not tested yet.
+
+# aura-key
+
+    sudo aura-key setup      # once
+    aura-key list
+    aura-key remove 2
+
+Makes the computer a security key for websites: browsers see a USB device, and need no extension. The TPM
+makes and keeps the keys, and a finger on the reader allows their use. A notification tells which site asks.
+
+It is off at first. It needs a TPM 2.0 and `fprintd` with a finger (`fprintd-enroll`). `setup` lets the user at the
+screen use the TPM and `/dev/uhid`, and `sudo aura-key setup undo` takes that back. Then turn it on in the settings, on the page Login.
+
+- The passkeys cannot be moved. They are lost with this computer, with a reset of the TPM, and without the
+  file `~/.local/share/aura/passkeys.json`. Keep a second way to sign in to every site.
+- They are safe from phishing, and useless on another computer. But the finger is checked by a program and not by the TPM, so
+  malware that runs as you could use them. With access to `/dev/uhid` it could also type like a keyboard.
+- Sites that want a certified key may refuse it. The old protocol U2F is not supported.
+
+It is based on [linux-id](https://github.com/matejsmycka/linux-id) and [tpm-fido](https://github.com/psanford/tpm-fido).
 
 # aura-settings
 
@@ -404,7 +425,7 @@ By default it speaks with the voice `siren`, at speed 1.3, in the emotion `sad`.
 
 Copyright (C) 2026 unra73d. Aura is free software under the [GNU General Public License, version 3](LICENSE), and
 comes without any warranty. `frieren/liltts` contains work of others under the Apache License 2.0, and the
-headers in its `include` folder are under the MIT licence. The licences of Go and of its libraries, which are
+headers in its `include` folder are under the MIT licence. `internal/key` is based on work of others under the MIT licence. The licences of Go and of its libraries, which are
 inside the programs, are in [licenses](licenses).
 
 # Models and their licences

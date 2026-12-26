@@ -19,6 +19,8 @@ clip = true
 switch = true
 # Asks for the password when a program needs an administrator
 auth = true
+# Passkeys for websites, with the fingerprint reader and the TPM. Run once before: sudo aura-key setup
+key = false
 glow = true
 # Types what you say, and reads text aloud. Turning them on downloads their models: 0.5 GB for each
 listen = false
