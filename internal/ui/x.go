@@ -146,7 +146,16 @@ func (x *X) WindowIcon(w xproto.Window, size int) *image.RGBA {
 // Put uploads img to an ARGB window, in strips that fit the X request limit.
 func (x *X) Put(w xproto.Window, gc xproto.Gcontext, img *image.RGBA) { x.PutDepth(w, gc, img, 32) }
 
+// PutAt uploads img to a part of the window.
+func (x *X) PutAt(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, at image.Point) {
+	x.upload(w, gc, img, at, 32)
+}
+
 func (x *X) PutDepth(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, depth byte) {
+	x.upload(w, gc, img, image.Point{}, depth)
+}
+
+func (x *X) upload(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, at image.Point, depth byte) {
 	b := img.Rect
 	if b.Empty() {
 		return
@@ -160,7 +169,7 @@ func (x *X) PutDepth(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, depth
 			buf[i], buf[i+1], buf[i+2], buf[i+3] = src[i+2], src[i+1], src[i], src[i+3]
 		}
 		xproto.PutImage(x.Conn, xproto.ImageFormatZPixmap, xproto.Drawable(w), gc,
-			uint16(b.Dx()), uint16(n), 0, int16(y), 0, depth, buf)
+			uint16(b.Dx()), uint16(n), int16(at.X), int16(at.Y+y), 0, depth, buf)
 	}
 }
 

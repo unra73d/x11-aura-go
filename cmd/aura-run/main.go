@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"log"
 	"os"
 	"os/signal"
@@ -12,15 +13,13 @@ import (
 	"runtime/debug"
 	"syscall"
 
-	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/picker"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
-const (
-	selection = "_AURA_RUN" // held by the running copy
-	showMsg   = "_AURA_RUN_SHOW"
-)
+const selection = "_AURA_RUN" // held by the running copy
 
 type Config struct {
 	conf.Theme
@@ -57,6 +56,52 @@ func (c *Config) set(k, v string) (err error) {
 	return err
 }
 
+// box is the list of programs.
+type box struct {
+	*picker.Box
+	all  []*choice
+	used map[string]int
+}
+
+func newBox(x *ui.X) *box {
+	b := &box{Box: picker.New(x, "aura-run")}
+	b.Hint = "Find a program or type a command"
+	b.Opened = func() { b.all, b.used = append(appChoices(), sessionChoices()...), loadUsed() }
+	b.Closed = func() { b.all, b.used = nil, nil }
+	b.Search = func(text, other string) (list []*picker.Choice) {
+		found := search(b.all, text, other, b.used)
+		if c := commandChoice(text); c != nil {
+			found = append(found, c)
+		}
+		for _, c := range found {
+			list = append(list, &picker.Choice{Name: c.name, Hint: c.hint, Confirm: c.confirm,
+				Icon: func(size int) *image.RGBA {
+					return ui.LoadIcon(apps.FindIcon(c.icon, b.Theme.IconTheme, size), size)
+				},
+				Run: func() error { return b.run(c) }})
+		}
+		return list
+	}
+	return b
+}
+
+func (b *box) apply(cfg *Config) {
+	b.Theme, b.Key, b.Rows = cfg.Theme, cfg.Key, cfg.Rows
+	b.Apply()
+}
+
+func (b *box) run(c *choice) error {
+	if err := c.run(); err != nil {
+		return err
+	}
+	if c.id != "" {
+		if err := saveUsed(b.used, c.id); err != nil {
+			log.Print(err)
+		}
+	}
+	return nil
+}
+
 func main() {
 	show := flag.Bool("show", false, "open the window of the copy that runs in the background")
 	flag.Parse()
@@ -70,25 +115,20 @@ func main() {
 		log.Fatal(err)
 	}
 	if *show {
-		w := x.Owner(selection)
-		if w == 0 {
+		if !x.Poke(selection) {
 			log.Fatal("it is not running in the background")
 		}
-		ev := xproto.ClientMessageEvent{Format: 32, Window: w, Type: x.Atom(showMsg),
-			Data: xproto.ClientMessageDataUnionData32New(make([]uint32, 5))}
-		xproto.SendEvent(x.Conn, false, w, 0, string(ev.Bytes()))
-		x.Sync()
 		return
 	}
 	cfg, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
-	b := newBox(x, cfg)
-	if !x.Claim(selection, b.win) {
+	b := newBox(x)
+	if !x.Claim(selection, b.Window()) {
 		log.Fatal("it is already running")
 	}
-	b.grab()
+	b.apply(cfg)
 
 	events := x.Events()
 	hup := make(chan os.Signal, 1)
@@ -99,16 +139,18 @@ func main() {
 			if !ok {
 				log.Fatal("lost the X connection")
 			}
-			b.handle(ev)
+			if x.Poked(ev, selection) {
+				b.Show(0)
+			} else {
+				b.Handle(ev)
+			}
 		case <-hup:
 			cfg, err := loadConfig()
 			if err != nil {
 				log.Print("config not reloaded: ", err)
 				continue
 			}
-			b.close()
-			b.setConfig(cfg)
-			b.grab()
+			b.apply(cfg)
 		}
 	}
 }

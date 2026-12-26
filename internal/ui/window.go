@@ -177,3 +177,22 @@ func (x *X) WindowManager() bool {
 	w := x.Prop32(xproto.Window(v[0]), "_NET_SUPPORTING_WM_CHECK")
 	return len(w) > 0 && w[0] == v[0]
 }
+
+// Poke sends a message to the running copy of a program that has claimed a selection.
+func (x *X) Poke(selection string) bool {
+	w := x.Owner(selection)
+	if w == 0 {
+		return false
+	}
+	ev := xproto.ClientMessageEvent{Format: 32, Window: w, Type: x.Atom(selection),
+		Data: xproto.ClientMessageDataUnionData32New(make([]uint32, 5))}
+	xproto.SendEvent(x.Conn, false, w, 0, string(ev.Bytes()))
+	x.Sync()
+	return true
+}
+
+// Poked reports whether an event is such a message.
+func (x *X) Poked(ev xgb.Event, selection string) bool {
+	e, ok := ev.(xproto.ClientMessageEvent)
+	return ok && e.Type == x.Atom(selection)
+}

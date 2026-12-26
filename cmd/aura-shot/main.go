@@ -1,0 +1,167 @@
+// Aura-shot takes a picture of the screen, a part of it or a window. It saves a PNG file and copies it.
+package main
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"image"
+	"image/png"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/ui"
+)
+
+func main() {
+	screen := flag.Bool("screen", false, "take the whole screen")
+	window := flag.Bool("window", false, "take the active window")
+	delay := flag.Int("delay", 0, "seconds to wait first")
+	out := flag.String("o", "", "the file to write, or - for none; by default a new one in Pictures/Screenshots")
+	flag.Parse()
+	log.SetFlags(0)
+	log.SetPrefix("aura-shot: ")
+	time.Sleep(time.Duration(*delay) * time.Second)
+	if err := run(*screen, *window, *out); err != nil {
+		log.Fatal(err)
+	}
+}
+
+var errStopped = errors.New("stopped")
+
+func run(screen, window bool, out string) error {
+	x, err := ui.Open()
+	if err != nil {
+		return err
+	}
+	shot, err := capture(x, x.Whole())
+	if err != nil {
+		return err
+	}
+	area := shot.Rect
+	switch {
+	case screen:
+	case window:
+		if v := x.Prop32(x.Root, "_NET_ACTIVE_WINDOW"); len(v) > 0 && v[0] != 0 {
+			area = frame(x, xproto.Window(v[0])).Intersect(shot.Rect)
+		}
+	default:
+		area, err = choose(x, shot)
+		if errors.Is(err, errStopped) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if area.Empty() {
+		return errors.New("there is nothing to take")
+	}
+	var b bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := enc.Encode(&b, shot.SubImage(area)); err != nil {
+		return err
+	}
+	if out == "" {
+		out = newPath(time.Now())
+	}
+	if out != "-" {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(out), 0o755), os.WriteFile(out, b.Bytes(), 0o644)); err != nil {
+			return err
+		}
+	}
+	tell(out)
+	return offer(x, b.Bytes())
+}
+
+// newPath names the file after the time, and never one that exists.
+func newPath(now time.Time) string {
+	base := filepath.Join(conf.UserFolder("PICTURES", "Pictures"), "Screenshots", now.Format("2006-01-02 15-04-05"))
+	p := base + ".png"
+	for i := 2; ; i++ {
+		if _, err := os.Lstat(p); err != nil {
+			return p
+		}
+		p = fmt.Sprintf("%s (%d).png", base, i)
+	}
+}
+
+// capture reads a part of the screen, in strips that are not too large for the X server.
+func capture(x *ui.X, r image.Rectangle) (*image.RGBA, error) {
+	img := image.NewRGBA(r)
+	rows := max(1, 4<<20/(r.Dx()*4))
+	for y := r.Min.Y; y < r.Max.Y; y += rows {
+		n := min(rows, r.Max.Y-y)
+		p, err := xproto.GetImage(x.Conn, xproto.ImageFormatZPixmap, xproto.Drawable(x.Root), int16(r.Min.X), int16(y),
+			uint16(r.Dx()), uint16(n), 0xffffffff).Reply()
+		if err != nil {
+			return nil, err
+		}
+		if p.Depth != 24 && p.Depth != 32 || len(p.Data) < n*r.Dx()*4 {
+			return nil, fmt.Errorf("the screen has %d bits per pixel, and only 24 are supported", p.Depth)
+		}
+		to := img.Pix[img.PixOffset(r.Min.X, y):]
+		for i := 0; i < n*r.Dx()*4; i += 4 {
+			to[i], to[i+1], to[i+2], to[i+3] = p.Data[i+2], p.Data[i+1], p.Data[i], 255
+		}
+	}
+	return img, nil
+}
+
+// frame is the area of a window with its title bar.
+func frame(x *ui.X, w xproto.Window) image.Rectangle {
+	g, err := xproto.GetGeometry(x.Conn, xproto.Drawable(w)).Reply()
+	if err != nil {
+		return image.Rectangle{}
+	}
+	at, err := xproto.TranslateCoordinates(x.Conn, w, x.Root, 0, 0).Reply()
+	if err != nil {
+		return image.Rectangle{}
+	}
+	r := image.Rect(int(at.DstX), int(at.DstY), int(at.DstX)+int(g.Width), int(at.DstY)+int(g.Height))
+	if e := x.Prop32(w, "_NET_FRAME_EXTENTS"); len(e) == 4 {
+		r.Min.X, r.Max.X, r.Min.Y, r.Max.Y = r.Min.X-int(e[0]), r.Max.X+int(e[1]), r.Min.Y-int(e[2]), r.Max.Y+int(e[3])
+	}
+	return r
+}
+
+// tell shows a notification with the picture.
+func tell(path string) {
+	bus, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return
+	}
+	defer bus.Close()
+	hints, body := map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(0))}, "Copied"
+	if path != "-" {
+		hints["image-path"] = dbus.MakeVariant(path)
+		body = "Copied, and saved as " + strings.Replace(path, conf.Home(), "~", 1)
+	}
+	bus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call("org.freedesktop.Notifications.Notify", 0,
+		"Screenshot", uint32(0), "", "Screenshot", body, []string{}, hints, int32(-1))
+}
+
+// offer keeps the picture in the clipboard until something else is copied.
+func offer(x *ui.X, b []byte) error {
+	w, _ := x.Window("aura-shot", true, xproto.EventMaskPropertyChange)
+	c := ui.NewClipboard(x, w)
+	lost := false
+	c.Lost = func() { lost = true }
+	if !c.Own(map[string][]byte{"image/png": b}, 0) {
+		return errors.New("the clipboard is not free")
+	}
+	for ev := range x.Events() {
+		c.Handle(ev)
+		if lost && !c.Busy() {
+			break
+		}
+	}
+	return nil
+}
