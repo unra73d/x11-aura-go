@@ -17,8 +17,9 @@ import (
 
 type Config struct {
 	conf.Theme
-	Hidden bool
-	Order  order
+	Hidden   bool
+	OneClick bool // opens; otherwise it takes two
+	Order    order
 }
 
 func loadConfig() (*Config, error) {
@@ -43,6 +44,12 @@ func (c *Config) set(k, v string) (err error) {
 		}
 	case "reverse":
 		c.Order.down, err = strconv.ParseBool(v)
+	case "folders_first":
+		var first bool
+		first, err = strconv.ParseBool(v)
+		c.Order.mixed = !first
+	case "one_click":
+		c.OneClick, err = strconv.ParseBool(v)
 	default:
 		if known, e := c.Theme.Set(k, v); known {
 			return e

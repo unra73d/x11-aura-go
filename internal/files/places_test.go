@@ -107,3 +107,17 @@ func TestSidePlaces(t *testing.T) {
 		t.Error(n)
 	}
 }
+
+func TestPlaceIcons(t *testing.T) {
+	for want, p := range map[string]place{
+		"folder":                {path: "/srv", mark: true},
+		"folder-music":          {path: "/m", icon: "folder-music"},
+		"user-trash":            {path: trashPath, icon: "user-trash"},
+		"drive-harddisk":        {disk: &device{}},
+		"drive-removable-media": {disk: &device{eject: true}},
+	} {
+		if got := p.icons()[0]; got != want {
+			t.Errorf("%s: %s", want, got)
+		}
+	}
+}

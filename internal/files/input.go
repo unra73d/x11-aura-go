@@ -148,7 +148,7 @@ func (w *window) pressed(e xproto.ButtonPressEvent) {
 	case 1:
 		double := row >= 0 && row == w.lastRow && e.Time-w.lastClick < 400
 		w.lastRow, w.lastClick = row, e.Time
-		if double && !ctrl && !shift {
+		if double && !ctrl && !shift && !w.oneClick {
 			w.lastRow = -1
 			w.press = nil
 			w.open(row)
@@ -288,6 +288,12 @@ func (w *window) release(e xproto.ButtonReleaseEvent) {
 	w.press, w.band = nil, image.Rectangle{}
 	if k != nil && k.keep && !k.band && k.row < len(w.shown) {
 		w.selectOnly(k.row)
+	}
+	// Somebody who clicks twice by habit must not open a second thing.
+	plain := e.State&(xproto.ModMaskControl|xproto.ModMaskShift) == 0
+	if w.oneClick && plain && k != nil && k.onName && !k.band && e.Time-w.opened > 400 {
+		w.opened = e.Time
+		w.open(k.row)
 	}
 }
 

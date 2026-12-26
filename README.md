@@ -145,6 +145,9 @@ Type to find something in the folder, also in the wrong keyboard layout. The usu
 | F2, Ctrl+Shift+N, F4 | Rename, new folder, terminal |
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
 
+The button with the three lines, at the top right, has the options: hidden files, folders first, opening with
+one click, and the order. They are kept in `files` for the next window.
+
 A file that no program is known for asks which one to use, from a list of the installed ones.
 
 - Files can be dragged between windows and programs. On the same disk they are moved, and to another one

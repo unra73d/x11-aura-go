@@ -6,7 +6,7 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.14.8
+VERSION=0.14.10
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura

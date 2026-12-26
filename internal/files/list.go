@@ -42,13 +42,14 @@ func newEntry(path string, info fs.FileInfo) *entry {
 func (e *entry) hidden() bool { return strings.HasPrefix(e.name, ".") }
 
 type order struct {
-	by   string // name, size or time
-	down bool
+	by    string // name, size or time
+	down  bool
+	mixed bool // the folders are not first
 }
 
 func (o order) sort(list []*entry) {
 	slices.SortStableFunc(list, func(a, b *entry) int {
-		if a.dir != b.dir {
+		if a.dir != b.dir && !o.mixed {
 			if a.dir {
 				return -1
 			}

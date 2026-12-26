@@ -51,8 +51,10 @@ type window struct {
 	err        error
 	order      order
 	hidden     bool
-	find       ui.Field // what is typed to filter
-	other      ui.Field // the same keys in the other keyboard layout
+	oneClick   bool
+	opened     xproto.Timestamp // when one click has opened something
+	find       ui.Field         // what is typed to filter
+	other      ui.Field         // the same keys in the other keyboard layout
 	sel        map[string]bool
 	cursor     int
 	anchor     int
@@ -105,7 +107,7 @@ type press struct {
 
 func newWindow(x *ui.X, cfg *Config) *window {
 	w := &window{x: x, size: image.Pt(winW, winH), posts: make(chan func(), 64), beat: time.NewTimer(time.Hour),
-		sel: map[string]bool{}, order: cfg.Order, hidden: cfg.Hidden, stopWatch: func() {}, icons: map[string]*image.RGBA{}, lastRow: -1}
+		sel: map[string]bool{}, order: cfg.Order, hidden: cfg.Hidden, oneClick: cfg.OneClick, stopWatch: func() {}, icons: map[string]*image.RGBA{}, lastRow: -1}
 	w.beat.Stop()
 	w.setTheme(cfg.Theme)
 	w.win, w.gc = x.Window("aura-files", false, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
@@ -338,8 +340,14 @@ func (w *window) apply(done bool) {
 }
 
 func (w *window) sortBy(by string) {
-	w.order.down = w.order.by == by && !w.order.down
-	w.order.by = by
+	o := w.order
+	o.down = o.by == by && !o.down
+	o.by = by
+	w.setOrder(o)
+}
+
+func (w *window) setOrder(o order) {
+	w.order = o
 	list := slices.Clone(w.all)
 	w.order.sort(list)
 	w.all = list
@@ -356,6 +364,8 @@ func (w *window) remember() {
 	f.Set("hidden", fmt.Sprint(w.hidden))
 	f.Set("sort", w.order.by)
 	f.Set("reverse", fmt.Sprint(w.order.down))
+	f.Set("folders_first", fmt.Sprint(!w.order.mixed))
+	f.Set("one_click", fmt.Sprint(w.oneClick))
 	if err := f.Save(); err != nil {
 		w.note(err.Error())
 	}

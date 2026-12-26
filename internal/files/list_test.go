@@ -79,3 +79,29 @@ func BenchmarkFolder100000(b *testing.B) {
 		read(b, d)
 	}
 }
+
+func TestMixedOrder(t *testing.T) {
+	names := func(o order) string {
+		l := []*entry{{name: "c", low: "c", dir: true}, {name: "b", low: "b"}, {name: "a", low: "a", dir: true}}
+		o.sort(l)
+		return l[0].name + l[1].name + l[2].name
+	}
+	if got := names(order{by: "name"}); got != "acb" {
+		t.Error(got)
+	}
+	if got := names(order{by: "name", mixed: true}); got != "abc" {
+		t.Error(got)
+	}
+}
+
+func TestOptions(t *testing.T) {
+	c := &Config{}
+	for k, v := range map[string]string{"folders_first": "false", "one_click": "true", "hidden": "true"} {
+		if err := c.set(k, v); err != nil {
+			t.Error(err)
+		}
+	}
+	if !c.Order.mixed || !c.OneClick || !c.Hidden {
+		t.Errorf("%+v", c)
+	}
+}

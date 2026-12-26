@@ -15,7 +15,24 @@ import (
 type item struct {
 	label, key string
 	danger     bool
+	mark       mark
 	do         func() // nil and no label is a line
+}
+
+// mark is the box in front of an option.
+type mark int
+
+const (
+	noMark mark = iota
+	markOff
+	markOn
+)
+
+func marked(on bool) mark {
+	if on {
+		return markOn
+	}
+	return markOff
 }
 
 type menu struct {
@@ -24,12 +41,25 @@ type menu struct {
 	sel   int // with the keys, or -1
 }
 
-const menuRow = 30
+const (
+	menuRow = 30
+	markW   = 24
+)
+
+// indent is the room for the marks.
+func (m *menu) indent() int {
+	for _, i := range m.items {
+		if i.mark != noMark {
+			return markW
+		}
+	}
+	return 0
+}
 
 func (m *menu) size(p *ui.Paint) image.Point {
 	s := image.Pt(200, 12)
 	for _, i := range m.items {
-		s.X = max(s.X, p.Thin.Width(i.label, 14)+p.Thin.Width(i.key, 12)+60)
+		s.X = max(s.X, p.Thin.Width(i.label, 14)+p.Thin.Width(i.key, 12)+60+m.indent())
 		if i.label == "" {
 			s.Y += 9
 		} else {
@@ -71,7 +101,16 @@ func (w *window) drawMenu(img *image.RGBA) {
 		if it.danger {
 			col = ui.Red
 		}
-		w.Thin.Left(img, it.label, row.Min.X+12, y+menuRow/2, 14, col)
+		x, mid := row.Min.X+12, y+menuRow/2
+		if it.mark != noMark {
+			box := image.Rect(x, mid-6, x+12, mid+6)
+			ui.RoundRect(img, box, 3, ui.Fade(w.Text, 0x60))
+			ui.RoundRect(img, box.Inset(1), 2, w.Background)
+			if it.mark == markOn {
+				ui.RoundRect(img, box.Inset(3), 1.5, w.Accent)
+			}
+		}
+		w.Thin.Left(img, it.label, x+m.indent(), mid, 14, col)
 		w.Thin.Left(img, it.key, row.Max.X-10-w.Thin.Width(it.key, 12), y+menuRow/2, 12, ui.Fade(w.Text, 0x80))
 		y += menuRow
 	}
@@ -91,6 +130,9 @@ func (w *window) menuKey(k ui.Key) {
 		if m.sel >= 0 {
 			w.menu = nil
 			m.items[m.sel].do()
+			if w.menu != nil && len(w.menu.items) == len(m.items) {
+				w.menu.sel = m.sel // it has stayed open
+			}
 		}
 	}
 	if step != 0 {
@@ -104,6 +146,43 @@ func (w *window) menuKey(k ui.Key) {
 			}
 		}
 	}
+}
+
+// optionsMenu opens under the button at the end of the bar. It stays open while options are changed.
+func (w *window) optionsMenu() {
+	change := func(do func()) func() {
+		return func() {
+			do()
+			w.remember()
+			w.optionsMenu()
+		}
+	}
+	by := func(label, by string) item {
+		return item{label: label, mark: marked(w.order.by == by), do: change(func() {
+			o := w.order
+			o.by = by
+			w.setOrder(o)
+		})}
+	}
+	w.openMenu(image.Pt(w.size.X, barH-4), []item{
+		{label: "Show hidden files", key: "Ctrl+H", mark: marked(w.hidden), do: change(w.toggleHidden)},
+		{label: "Folders first", mark: marked(!w.order.mixed), do: change(func() {
+			o := w.order
+			o.mixed = !o.mixed
+			w.setOrder(o)
+		})},
+		{label: "Open with one click", mark: marked(w.oneClick), do: change(func() { w.oneClick = !w.oneClick })},
+		{},
+		by("Sort by name", "name"), by("Sort by size", "size"), by("Sort by date", "time"),
+		{label: "Reverse the order", mark: marked(w.order.down), do: change(func() {
+			o := w.order
+			o.down = !o.down
+			w.setOrder(o)
+		})},
+		{},
+		{label: "New window", key: "Ctrl+N", do: func() { openWindow(w.dir) }},
+		{label: "Colours and icons…", do: func() { apps.Start("", "aura-settings", "-page", "Look") }},
+	})
 }
 
 // fileMenu is what can be done with the chosen files, or with the folder if there are none.

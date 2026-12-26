@@ -17,6 +17,7 @@ import (
 // place is a line of the side panel.
 type place struct {
 	name, path string
+	icon       string  // in the icon theme, for one of the known folders
 	mark       bool    // a bookmark, which can be removed
 	disk       *device // may be not mounted yet
 }
@@ -24,15 +25,33 @@ type place struct {
 const trashPath = "trash:///"
 
 func userPlaces() (list []place) {
-	list = append(list, place{name: "Home", path: conf.Home()})
-	for _, f := range []struct{ key, name string }{{"DESKTOP", "Desktop"}, {"DOCUMENTS", "Documents"}, {"DOWNLOAD", "Downloads"},
-		{"PICTURES", "Pictures"}, {"MUSIC", "Music"}, {"VIDEOS", "Videos"}} {
+	list = append(list, place{name: "Home", path: conf.Home(), icon: "user-home"})
+	for _, f := range []struct{ key, name, icon string }{{"DESKTOP", "Desktop", "user-desktop"}, {"DOCUMENTS", "Documents", "folder-documents"},
+		{"DOWNLOAD", "Downloads", "folder-download"}, {"PICTURES", "Pictures", "folder-pictures"}, {"MUSIC", "Music", "folder-music"},
+		{"VIDEOS", "Videos", "folder-videos"}} {
 		p := conf.UserFolder(f.key, f.name)
 		if i, err := os.Stat(p); err == nil && i.IsDir() && p != conf.Home() {
-			list = append(list, place{name: filepath.Base(p), path: p})
+			list = append(list, place{name: filepath.Base(p), path: p, icon: f.icon})
 		}
 	}
-	return append(list, place{name: "Trash", path: trashPath}, place{name: "Computer", path: "/"})
+	return append(list, place{name: "Trash", path: trashPath, icon: "user-trash"}, place{name: "Computer", path: "/", icon: "computer"})
+}
+
+// icons are the names to look for in the icon theme, the best one first.
+func (p place) icons() []string {
+	switch {
+	case p.disk != nil && p.disk.eject:
+		return []string{"drive-removable-media", "drive-harddisk"}
+	case p.disk != nil:
+		return []string{"drive-harddisk"}
+	case p.path == "/":
+		return []string{p.icon, "drive-harddisk"}
+	case p.path == trashPath:
+		return []string{p.icon}
+	case p.icon != "":
+		return []string{p.icon, "folder"}
+	}
+	return []string{"folder"}
 }
 
 // The bookmarks are the ones of GTK, so file dialogs show them too.

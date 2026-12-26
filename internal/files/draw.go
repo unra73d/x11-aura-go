@@ -43,7 +43,13 @@ func (w *window) drawBar(img *image.RGBA) {
 		}
 		at += 34
 	}
-	box := image.Rect(at+6, 10, w.size.X-12, 40)
+	more := image.Rect(w.size.X-42, 10, w.size.X-12, 40)
+	w.Button(img, more, "", w.optionsMenu)
+	for i := range 3 {
+		y := 20 + i*5
+		ui.RoundRect(img, image.Rect(more.Min.X+9, y-1, more.Max.X-9, y+1), 0, w.Text)
+	}
+	box := image.Rect(at+6, 10, more.Min.X-8, 40)
 	if w.pathField != nil {
 		ui.RoundRect(img, box, 6, w.Highlight)
 		w.pathField.Draw(img, w.Thin, image.Rect(box.Min.X+10, box.Min.Y, box.Max.X-10, box.Max.Y), 14, w.Text, w.Accent)
@@ -141,7 +147,7 @@ func (w *window) drawSide(img *image.RGBA) {
 			c.A = 0x90
 		}
 		mid, room := (r.Min.Y+r.Max.Y)/2, r.Dx()-46
-		w.placeIcon(img, p, r.Min.X+10, mid)
+		w.placeIcon(img, p, r.Min.X+8, mid)
 		if p.disk != nil && p.path != "" {
 			room -= 24
 			e := image.Rect(r.Max.X-28, r.Min.Y+3, r.Max.X-4, r.Max.Y-3)
@@ -154,8 +160,30 @@ func (w *window) drawSide(img *image.RGBA) {
 	}
 }
 
-// placeIcon draws simple signs, so that they look the same with every icon theme.
+// themeIcon is the first of these icons that the theme has, or nil.
+func (w *window) themeIcon(names []string) *image.RGBA {
+	for _, n := range names {
+		if icon := ui.LoadIcon(apps.FindIcon(n, w.IconTheme, iconPx), iconPx); icon != nil {
+			return icon
+		}
+	}
+	return nil
+}
+
+// placeIcon takes the icon from the theme, like the list does. Without one it draws a simple sign.
 func (w *window) placeIcon(img *image.RGBA, p place, x, mid int) {
+	names := p.icons()
+	key := "place " + names[0]
+	icon, known := w.icons[key]
+	if !known {
+		icon = w.themeIcon(names)
+		w.icons[key] = icon
+	}
+	if icon != nil {
+		ui.DrawIcon(img, icon, image.Rect(x, mid-iconPx/2, x+iconPx, mid+iconPx/2))
+		return
+	}
+	x += 2
 	c := ui.Fade(w.Accent, 0xe0)
 	switch {
 	case p.disk != nil:
@@ -203,12 +231,7 @@ func (w *window) entryIcon(img *image.RGBA, e *entry, x, mid int) {
 		} else if group, _, ok := strings.Cut(mime, "/"); ok {
 			names = append(names, group+"-x-generic")
 		}
-		for _, n := range names {
-			if icon = ui.LoadIcon(apps.FindIcon(n, w.IconTheme, iconPx), iconPx); icon != nil {
-				break
-			}
-		}
-		if icon == nil {
+		if icon = w.themeIcon(names); icon == nil {
 			icon = image.NewRGBA(image.Rect(0, 0, iconPx, iconPx))
 			if e.dir {
 				w.folderIcon(icon, icon.Rect)
