@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,22 +73,31 @@ func Run(p *part.Part, locked func() bool) error {
 	check := time.NewTicker(look)
 	defer check.Stop()
 	seconds, moving := 0., true
+	update := func() {
+		seen := s.win != 0 && s.seen() && !onBattery(power) && !locked()
+		if seen && !moving {
+			tick.Reset(time.Second / perSecond)
+		} else if !seen && moving {
+			tick.Stop()
+		}
+		moving = seen
+		if s.win != 0 { // below a window that has gone to the bottom meanwhile
+			xproto.ConfigureWindow(x.Conn, s.win, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeBelow})
+		}
+	}
+	// These change when windows go away or come back.
+	places := []xproto.Atom{x.Atom("_NET_SHOWING_DESKTOP"), x.Atom("_NET_ACTIVE_WINDOW"), x.Atom("_NET_CURRENT_DESKTOP")}
+	var soon <-chan time.Time
 	for {
 		select {
 		case <-p.Done():
 			return p.Err()
 		case <-p.Reload: // the wallpaper is drawn again, and the property tells when
 		case <-check.C:
-			seen := s.win != 0 && s.seen() && !onBattery(power) && !locked()
-			if seen && !moving {
-				tick.Reset(time.Second / perSecond)
-			} else if !seen && moving {
-				tick.Stop()
-			}
-			moving = seen
-			if s.win != 0 { // below a window that has gone to the bottom meanwhile
-				xproto.ConfigureWindow(x.Conn, s.win, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeBelow})
-			}
+			update()
+		case <-soon:
+			soon = nil
+			update()
 		case <-tick.C:
 			if s.win != 0 {
 				seconds += speed / perSecond
@@ -97,9 +107,14 @@ func Run(p *part.Part, locked func() bool) error {
 			if !ok {
 				return errors.New("lost the X connection")
 			}
-			if e, ok := ev.(xproto.PropertyNotifyEvent); ok && e.Atom == property {
+			e, ok := ev.(xproto.PropertyNotifyEvent)
+			switch {
+			case !ok:
+			case e.Atom == property:
 				s.load()
 				s.draw(seconds)
+			case soon == nil && slices.Contains(places, e.Atom):
+				soon = time.After(200 * time.Millisecond) // the window manager is still at it
 			}
 		}
 	}
@@ -252,16 +267,16 @@ func (s *scene) seen() bool {
 			return false
 		}
 	}
-	desktop := x.Prop32(x.Root, "_NET_CURRENT_DESKTOP")
 	screens := x.Screens()
 	for _, id := range x.Prop32(x.Root, "_NET_CLIENT_LIST") {
 		w := xproto.Window(id)
 		full := x.HasAtom(w, "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN") ||
 			x.HasAtom(w, "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_VERT") && x.HasAtom(w, "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ")
-		if !full || x.HasAtom(w, "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN") {
+		if !full {
 			continue
 		}
-		if d := x.Prop32(w, "_NET_WM_DESKTOP"); len(d) > 0 && len(desktop) > 0 && d[0] != desktop[0] && d[0] != math.MaxUint32 {
+		// Not so when it is minimized, on another desktop, or while the desktop is shown.
+		if a, err := xproto.GetWindowAttributes(x.Conn, w).Reply(); err != nil || a.MapState != xproto.MapStateViewable {
 			continue
 		}
 		g, err := xproto.GetGeometry(x.Conn, xproto.Drawable(w)).Reply()
