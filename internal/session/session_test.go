@@ -3,13 +3,17 @@ package session
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"image"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/unra73d/x11-aura-go/internal/keeper"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -46,44 +50,37 @@ func TestCover(t *testing.T) {
 	}
 }
 
-func count(path string) int { b, _ := os.ReadFile(path); return len(b) }
+type fakeRunner struct{ log []string }
 
-func TestJobRestartsAndStops(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "log")
-	j := &job{name: "test", args: []string{"/bin/sh", "-c", "printf x >> " + p + "; exit 1"}, maxWait: time.Second}
-	j.start()
-	time.Sleep(1200 * time.Millisecond) // starts at 0 and 0.5 s, then at 1.5 s
-	j.stop()
-	if n := count(p); n != 2 {
-		t.Errorf("started %d times, want 2", n)
-	}
-	time.Sleep(time.Second)
-	if n := count(p); n != 2 {
-		t.Error("it was started after stop")
-	}
+func (f *fakeRunner) Run(mode, name, dir string, longest time.Duration, args ...string) error {
+	f.log = append(f.log, "run "+name+" "+mode)
+	return nil
 }
 
-func TestJobStopReachesChildren(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "log")
-	j := &job{name: "test", args: []string{"/bin/sh", "-c", "(while :; do printf x >> " + p + "; sleep 0.05; done) & wait"}, maxWait: time.Second}
-	j.start()
-	time.Sleep(300 * time.Millisecond)
-	j.stop()
-	n := count(p)
-	time.Sleep(300 * time.Millisecond)
-	if n == 0 || count(p) != n {
-		t.Error("a child is still running")
-	}
-}
+func (f *fakeRunner) Stop(name string) error { f.log = append(f.log, "stop "+name); return nil }
 
-func TestJobExited(t *testing.T) {
-	var got error = errors.New("not called")
-	j := &job{name: "test", args: []string{"/bin/true"}, maxWait: time.Second, exited: func(err error) bool { got = err; return true }}
-	j.start()
-	<-j.done
-	if got != nil {
-		t.Error(got)
-	}
+func TestChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ready atomic.Bool
+		wm, a, b := &job{name: keeper.LastJob, args: []string{"wm"}}, &job{name: "a", args: []string{"1"}}, &job{name: "b", args: []string{"1"}}
+		r := &fakeRunner{}
+		list := change(r, []*job{wm, a, b}, []*job{{name: "a", args: []string{"1"}}, {name: "b", args: []string{"2"}},
+			{name: "slow", args: []string{"x"}, ready: ready.Load}, {name: "never", args: []string{"x"}, ready: func() bool { return false }}}, isWM)
+		if want := []string{"stop b", "run b keep"}; !slices.Equal(r.log, want) || len(list) != 5 {
+			t.Fatal(r.log, len(list))
+		}
+		time.Sleep(3 * time.Second)
+		ready.Store(true)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if len(r.log) != 3 || r.log[2] != "run slow keep" {
+			t.Error(r.log)
+		}
+		if list = change(r, list, nil, isWM); len(list) != 1 || list[0] != wm {
+			t.Error("the window manager must stay")
+		}
+		time.Sleep(2 * time.Second) // the one that never got ready gives up
+	})
 }
 
 func TestAutostartApps(t *testing.T) {

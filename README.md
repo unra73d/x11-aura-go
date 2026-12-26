@@ -1,7 +1,7 @@
 # Aura
 
-A small desktop for X11, written in Go. It is one static program, `aura`: it needs no GTK, Qt, Cairo or
-other system libraries, and talks to the X server directly. The names below are links to it, and
+A small desktop for X11, written in Go. It is one static program, `aura`, and a tiny one that starts it. It needs no GTK, Qt, Cairo or
+other system libraries, and talks to the X server directly. Most names below are links to `aura`, and
 `aura dock` is the same as `aura-dock`.
 
 | Program | What it does |
@@ -19,10 +19,11 @@ other system libraries, and talks to the X server directly. The names below are 
 | [aura-menu](#aura-menu) | the menus of the desktop and of the windows |
 | [aura-glow](#aura-glow) | a glow at the edge of the screen that follows the sound |
 
-Two processes are always there. One is the session. The other one, `aura desktop`, holds the dock, the
-panel, the notifications, the launcher, the window switcher, the clipboard history and the glow. When one
-of these crashes, it alone starts again. If the whole process falls, the session starts it again, and the
-windows stay. The password dialog has a process of its own, and the others run only while they are used.
+Two processes are always there. `aura-session` only starts programs and starts them again when they fall.
+The login screen takes it for the session, so it is as small and simple as it can be. All else is in
+`aura desktop`: hotkeys, locking, the dock, the panel, the notifications, the launcher, the window
+switcher, the clipboard history and the glow. When one of the visible parts crashes, it alone starts again.
+If the whole process falls, it is back in about half a second, and the windows and other programs stay. The password dialog and the others run only while they are used.
 
 The window manager, the compositor and the screen locker are not part of it: Aura uses the ones that are
 installed. Wi-Fi, sound and disks belong to the services of the system.
@@ -153,10 +154,12 @@ forgets it. The list is only in memory. What password managers mark as secret is
     aura-shot -screen -delay 3
 
 Print and Shift+Print start it. The picture goes to `Pictures/Screenshots` and to the clipboard.
+Without a choice it gives up after a minute.
 
 # aura-auth
 
-It shows what polkit wants to know. It holds the keyboard meanwhile, so no other window gets the password.
+The desktop waits for polkit, and starts this program only to ask, so the password never is in the memory
+of the desktop. It shows what polkit wants to know, and holds the keyboard, so no other window gets the password.
 With polkit 127 and newer it uses the socket of the helper, which is not tested yet.
 
 # aura-settings

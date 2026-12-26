@@ -229,6 +229,10 @@ func (s *Session) watchLogin() {
 	}
 	signals := make(chan *dbus.Signal, 16)
 	bus.Signal(signals)
+	// The screen may have been given away while this program was not there.
+	if v, err := bus.Object(loginName, path).GetProperty(sessionFace + ".Active"); err == nil && v.Value() == false {
+		s.cover()
+	}
 	back := &comeback{pause: time.Second, locked: locked, greet: func() {
 		s.mu.Lock()
 		c := s.cfg

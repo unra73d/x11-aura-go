@@ -6,7 +6,9 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"time"
 
+	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
@@ -94,8 +96,19 @@ func choose(x *ui.X, shot *image.RGBA) (image.Rectangle, error) {
 		}
 		return under(p)
 	}
+	// The screen must not stay like this when nobody chooses.
+	late := time.AfterFunc(patience, func() {
+		wake := xproto.ClientMessageEvent{Format: 32, Window: win, Type: xproto.AtomWmCommand,
+			Data: xproto.ClientMessageDataUnionData32New(make([]uint32, 5))}
+		xproto.SendEvent(x.Conn, false, win, 0, string(wake.Bytes()))
+	})
+	defer late.Stop()
+	var next xgb.Event // read already
 	for {
-		ev, xerr := x.WaitForEvent()
+		ev, xerr := next, xgb.Error(nil)
+		if next = nil; ev == nil {
+			ev, xerr = x.WaitForEvent()
+		}
 		if ev == nil && xerr == nil {
 			return image.Rectangle{}, fmt.Errorf("lost the X connection")
 		}
@@ -103,23 +116,19 @@ func choose(x *ui.X, shot *image.RGBA) (image.Rectangle, error) {
 		case xproto.MotionNotifyEvent:
 			// Skip to the newest place of the pointer.
 			for {
-				next, _ := x.PollForEvent()
-				if next == nil {
+				if next, _ = x.PollForEvent(); next == nil {
 					break
 				}
 				m, ok := next.(xproto.MotionNotifyEvent)
 				if !ok {
-					ev = next
 					break
 				}
-				e = m
+				e, next = m, nil
 			}
 			show(area(image.Pt(int(e.RootX), int(e.RootY))))
-			if b, ok := ev.(xproto.ButtonReleaseEvent); ok && b.Detail == 1 && down {
-				return area(image.Pt(int(b.RootX), int(b.RootY))), nil
-			}
-			if b, ok := ev.(xproto.ButtonPressEvent); ok && b.Detail == 1 {
-				from, down = image.Pt(int(b.RootX), int(b.RootY)), true
+		case xproto.ClientMessageEvent:
+			if e.Type == xproto.AtomWmCommand {
+				return image.Rectangle{}, errStopped
 			}
 		case xproto.ButtonPressEvent:
 			if e.Detail == 3 {

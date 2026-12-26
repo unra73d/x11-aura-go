@@ -148,7 +148,11 @@ func tell(path string) {
 		"Screenshot", uint32(0), "", "Screenshot", body, []string{}, hints, int32(-1))
 }
 
-// offer keeps the picture in the clipboard until something else is copied.
+// patience is how long the program waits for a choice, and how long it then keeps the picture in the clipboard.
+const patience = time.Minute
+
+// offer keeps the picture in the clipboard for a while, or until something else is copied. The clipboard
+// history of the desktop has its own copy by then.
 func offer(x *ui.X, b []byte) error {
 	w, _ := x.Window("aura-shot", true, xproto.EventMaskPropertyChange)
 	c := ui.NewClipboard(x, w)
@@ -157,10 +161,16 @@ func offer(x *ui.X, b []byte) error {
 	if !c.Own(map[string][]byte{"image/png": b}, 0) {
 		return errors.New("the clipboard is not free")
 	}
-	for ev := range x.Events() {
-		c.Handle(ev)
-		if lost && !c.Busy() {
-			break
+	events, late := x.Events(), time.After(patience)
+	for !lost || c.Busy() {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return nil
+			}
+			c.Handle(ev)
+		case <-late:
+			lost = true // but a program may still be reading
 		}
 	}
 	return nil

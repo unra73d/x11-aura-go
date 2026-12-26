@@ -1,27 +1,23 @@
 package session
 
 import (
+	"errors"
 	"log"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
-	"time"
 
+	"github.com/unra73d/x11-aura-go/internal/auth"
 	"github.com/unra73d/x11-aura-go/internal/clip"
+	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/glow"
+	"github.com/unra73d/x11-aura-go/internal/keeper"
 	"github.com/unra73d/x11-aura-go/internal/notify"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/run"
 	"github.com/unra73d/x11-aura-go/internal/switcher"
-	"github.com/unra73d/x11-aura-go/internal/ui"
 )
-
-// hasParts reports whether something runs in the shared process.
-func (c *Config) hasParts() bool {
-	return c.Notify || c.Clip || c.Panel || c.Dock || c.Run || c.Switch || c.Glow
-}
 
 // parts are those with a hotkey, which start before the window manager, and the others.
 func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
@@ -34,6 +30,7 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	add(&early, c.Switch, "switch", switcher.Run)
 	add(&early, c.Clip, "clip", clip.Run)
 	add(&rest, c.Notify, "notify", notify.Run)
+	add(&rest, c.Auth, "auth", auth.Run)
 	add(&rest, c.Panel, "panel", func(p *part.Part) error { return dock.Run(p, "", true) })
 	add(&rest, c.Dock, "dock", func(p *part.Part) error { return dock.Run(p, "", false) })
 	if c.Glow {
@@ -44,7 +41,8 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	return early, rest
 }
 
-// Desktop runs all that is always there in one process. The session starts it, and starts it again if it falls.
+// Desktop is the main process: it decides about the session and runs all that is always there. Aura-session
+// starts it, and starts it again if it falls.
 func Desktop() {
 	hup, term := make(chan os.Signal, 1), make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
@@ -53,54 +51,47 @@ func Desktop() {
 	log.SetPrefix("aura: ")
 	part.Frugal(2)
 
-	x, err := ui.Open()
+	k, err := keeper.Dial()
 	if err != nil {
 		log.Fatal(err)
 	}
-	var mu sync.Mutex
-	ask := func(f func() bool) func() bool {
-		return func() bool {
-			mu.Lock()
-			defer mu.Unlock()
-			return f()
+	if p := conf.Path("session"); !exists(p) {
+		if err := errors.Join(os.MkdirAll(conf.Dir(), 0o700), conf.WriteFile(p, defaultConfig)); err != nil {
+			log.Print("no config written: ", err)
 		}
 	}
-	composited, managed := ask(x.Composited), ask(x.WindowManager)
-	gone := make(chan struct{})
-	go func() {
-		for range x.Events() {
-		}
-		close(gone)
-	}()
-
 	cfg, err := loadConfig()
 	if err != nil {
-		log.Print(err, "; using the default settings")
+		log.Print(err, "; using the default settings") // a typo must not lock anyone out
 		cfg = newConfig()
 	}
-	w := &part.Watcher{Hung: func(name string) { log.Fatal(name, " does not stop") }}
-	early, rest := cfg.parts(composited)
-	w.Want(early...)
-	for end := time.Now().Add(6 * time.Second); !managed() && time.Now().Before(end); {
-		time.Sleep(50 * time.Millisecond)
+	s, err := newSession(cfg, k)
+	if err != nil {
+		log.Print(err)
+		os.Exit(keeper.Lost)
 	}
-	w.Want(append(early, rest...)...)
+	w := &part.Watcher{Hung: func(name string) { log.Fatal(name, " does not stop") }}
+	early, _ := cfg.parts(s.composited)
+	w.Want(early...) // before the window manager, which may want the same keys: the first one gets them
+	started := make(chan struct{})
+	go func() { s.start(); close(started) }()
+	select {
+	case <-started:
+	case <-term:
+		return
+	}
 	for {
+		s.mu.Lock()
+		early, rest := s.cfg.parts(s.composited)
+		s.mu.Unlock()
+		w.Want(append(early, rest...)...)
 		select {
-		case <-gone:
-			log.Fatal("lost the X connection")
 		case <-term:
 			w.Want()
+			s.close()
 			return
-		case <-hup:
-			c, err := loadConfig()
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				c = cfg
-			}
-			cfg = c
-			early, rest := cfg.parts(composited)
-			w.Want(append(early, rest...)...)
+		case <-s.changed:
+		case <-hup: // the config of one part, or somebody who does not know "aura-session reload"
 		}
 	}
 }

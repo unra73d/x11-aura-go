@@ -6,11 +6,12 @@
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.8.1
+VERSION=0.9.1
 
 mkdir -p bin
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura
-for p in session auth dock notify run switch clip glow shot menu settings files get; do
+rm -f bin/aura-session # it was a link to aura
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
+for p in auth dock notify run switch clip glow shot menu settings files get; do
 	ln -sfn aura "bin/aura-$p"
 done
 [ "${1:-}" = deb ] || exit 0

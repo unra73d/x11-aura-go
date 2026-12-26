@@ -19,7 +19,7 @@ const (
 	maxLen   = 500
 )
 
-// dialog shows one request at a time. Everything here runs in the main loop.
+// dialog shows a request. Everything here runs in the main loop.
 type dialog struct {
 	x     *ui.X
 	xkb   *ui.Xkb
@@ -30,8 +30,10 @@ type dialog struct {
 	group int
 	caps  bool
 
-	queue []*request // the first one is on the screen
-	who   int        // the chosen user
+	r     *request
+	done  chan error // gets the result, once
+	over  bool
+	who   int // the chosen user
 	tries int
 	h     *helper
 	size  image.Point
@@ -44,8 +46,8 @@ type dialog struct {
 	bad    bool // the note is an error
 }
 
-func newDialog(x *ui.X, t conf.Theme) *dialog {
-	d := &dialog{x: x, posts: make(chan func(*dialog))}
+func newDialog(x *ui.X, t conf.Theme, r *request) *dialog {
+	d := &dialog{x: x, r: r, done: make(chan error, 1), posts: make(chan func(*dialog))}
 	d.xkb, _ = ui.NewXkb(x.Conn)
 	if d.xkb != nil {
 		d.group = d.xkb.Group()
@@ -53,47 +55,13 @@ func newDialog(x *ui.X, t conf.Theme) *dialog {
 	d.win, d.gc = x.Window("aura-auth", true, xproto.EventMaskExposure|xproto.EventMaskButtonPress|
 		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow)
 	x.SetType(d.win, "DIALOG")
-	d.setTheme(t)
+	t.Background.A = 0xff
+	d.paint = ui.NewPaint(t)
 	return d
 }
 
-func (d *dialog) setTheme(t conf.Theme) {
-	t.Background.A = 0xff
-	d.paint = ui.NewPaint(t)
-}
-
-func (d *dialog) add(r *request) {
-	d.queue = append(d.queue, r)
-	if len(d.queue) == 1 {
-		d.next()
-	}
-}
-
-func (d *dialog) cancel(cookie string) {
-	for i, r := range d.queue {
-		if r.cookie == cookie {
-			if i == 0 {
-				d.finish(errCancelled)
-			} else {
-				r.done <- errCancelled
-				d.queue = append(d.queue[:i], d.queue[i+1:]...)
-			}
-			return
-		}
-	}
-}
-
-// next shows the first request of the queue.
-func (d *dialog) next() {
-	if len(d.queue) == 0 {
-		xproto.UngrabKeyboard(d.x.Conn, 0)
-		xproto.UnmapWindow(d.x.Conn, d.win)
-		d.x.Sync()
-		return
-	}
-	r := d.queue[0]
-	d.who, d.tries, d.note = 0, 0, ""
-	d.lines = d.paint.Thin.Wrap(r.message, 15, boxW-2*pad, 5)
+func (d *dialog) show() {
+	d.lines = d.paint.Thin.Wrap(d.r.Message, 15, boxW-2*pad, 5)
 	d.size = image.Pt(boxW, 216+20*len(d.lines))
 	s := d.x.PointerScreen()
 	at := s.Min.Add(s.Size().Sub(d.size).Div(2))
@@ -110,10 +78,9 @@ func (d *dialog) next() {
 // ask starts a new check of the chosen user.
 func (d *dialog) ask() {
 	d.stopHelper()
-	r := d.queue[0]
 	d.wipe()
 	d.prompt = ""
-	h, err := startHelper(r.users[d.who], r.cookie)
+	h, err := startHelper(d.r.Users[d.who], d.r.Cookie)
 	if err != nil {
 		if h != nil {
 			h.stop()
@@ -159,11 +126,13 @@ func (d *dialog) heard(kind sayKind, text string) {
 }
 
 func (d *dialog) finish(err error) {
+	if d.over {
+		return
+	}
 	d.stopHelper()
 	d.wipe()
-	d.queue[0].done <- err
-	d.queue = d.queue[1:]
-	d.next()
+	d.over = true
+	d.done <- err
 }
 
 func (d *dialog) stopHelper() {
@@ -193,16 +162,16 @@ func (d *dialog) send() {
 }
 
 func (d *dialog) nextUser() {
-	d.who = (d.who + 1) % len(d.queue[0].users)
+	d.who = (d.who + 1) % len(d.r.Users)
 	d.note = ""
 	d.ask()
 }
 
 func (d *dialog) draw() {
-	if len(d.queue) == 0 {
+	if d.over {
 		return
 	}
-	r, p := d.queue[0], d.paint
+	r, p := d.r, d.paint
 	img := p.Begin(d.size)
 	ui.RoundRect(img, img.Rect, 14, ui.Fade(p.Accent, 0xff))
 	ui.RoundRect(img, img.Rect.Inset(2), 12, p.Background)
@@ -212,15 +181,15 @@ func (d *dialog) draw() {
 		p.Thin.Left(img, l, pad, y, 15, p.Text)
 		y += 20
 	}
-	p.Thin.Left(img, p.Thin.Clip(r.action, 11, boxW-2*pad), pad, y, 11, ui.Fade(p.Text, 0x80))
+	p.Thin.Left(img, p.Thin.Clip(r.Action, 11, boxW-2*pad), pad, y, 11, ui.Fade(p.Text, 0x80))
 	y += 24
 
 	label := "Checking…"
 	if d.prompt != "" {
-		label = fmt.Sprintf("%s for %s", d.prompt, r.users[d.who])
+		label = fmt.Sprintf("%s for %s", d.prompt, r.Users[d.who])
 	}
 	p.Thin.Left(img, p.Thin.Clip(label, 13, boxW-2*pad-110), pad, y, 13, p.Text)
-	if len(r.users) > 1 {
+	if len(r.Users) > 1 {
 		p.Button(img, image.Rect(boxW-pad-100, y-11, boxW-pad, y+11), "Other user", d.nextUser)
 	}
 	y += 18
@@ -256,7 +225,7 @@ func (d *dialog) handle(ev xgb.Event) {
 		}
 		return
 	}
-	if len(d.queue) == 0 {
+	if d.over {
 		return
 	}
 	switch e := ev.(type) {

@@ -174,9 +174,8 @@ func (s *Session) watchScreen(events <-chan xgb.Event) {
 	for {
 		select {
 		case ev, ok := <-events:
-			if !ok {
-				s.finish()
-				return
+			if !ok { // a new start finds out whether the X server is gone too
+				log.Fatal("lost the X connection")
 			}
 			switch ev.(type) {
 			case randr.ScreenChangeNotifyEvent:

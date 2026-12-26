@@ -16,6 +16,7 @@ import (
 	"github.com/jezek/xgb/randr"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/keeper"
 	"github.com/unra73d/x11-aura-go/internal/speech"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -27,16 +28,16 @@ var (
 )
 
 type Session struct {
-	mu    sync.Mutex // for cfg and jobs
-	cfg   *Config
-	jobs  []*job
-	extra []child // from autostart; they are not started again
+	mu   sync.Mutex // for cfg and jobs
+	cfg  *Config
+	jobs []*job
+	keep *keeper.Client
 
 	x       *ui.X
 	xmu     sync.Mutex // atoms are cached without a lock
 	bus     *dbus.Conn
-	over    chan struct{}
-	screens string // the set of monitors that are arranged now
+	changed chan struct{} // the config was read again
+	screens string        // the set of monitors that are arranged now
 	leaving atomic.Bool
 
 	// These may be nil: without them only a part of the comfort is missing.
@@ -44,15 +45,17 @@ type Session struct {
 	idle    *idle
 	look    *look
 	battery chan struct{} // closed to stop the warnings
-	once    sync.Once
 }
 
-func newSession(cfg *Config) (*Session, error) {
+func newSession(cfg *Config, k *keeper.Client) (*Session, error) {
 	x, err := ui.Open()
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{cfg: cfg, x: x, over: make(chan struct{})}
+	s := &Session{cfg: cfg, x: x, keep: k, changed: make(chan struct{}, 1)}
+	for name, args := range k.Have {
+		s.jobs = append(s.jobs, &job{name: name, args: args})
+	}
 	if x.HasRandr {
 		randr.SelectInput(x.Conn, x.Root, randr.NotifyMaskScreenChange|randr.NotifyMaskOutputChange)
 	}
@@ -62,7 +65,28 @@ func newSession(cfg *Config) (*Session, error) {
 	return s, nil
 }
 
-func (s *Session) finish() { s.once.Do(func() { close(s.over) }) }
+// finish ends the session. The keeper then stops everything, this program too.
+func (s *Session) finish() {
+	if err := s.keep.Finish(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// follow listens to the keeper.
+func (s *Session) follow() {
+	for {
+		f, err := s.keep.Next()
+		if err != nil {
+			log.Fatal(err) // nobody else could end this program
+		}
+		if len(f) == 2 && f[0] == "ended" && f[1] == keeper.LastJob {
+			time.Sleep(300 * time.Millisecond)
+			if !s.hasWM() { // it was told to exit, and no other one has replaced it
+				s.finish()
+			}
+		}
+	}
+}
 
 func (s *Session) hasWM() bool {
 	s.xmu.Lock()
@@ -77,6 +101,7 @@ func (s *Session) composited() bool {
 }
 
 func (s *Session) start() {
+	go s.follow()
 	// Before the window manager, which may want the same keys: the first one gets them.
 	var err error
 	if s.keys, err = newKeyboard(); err != nil {
@@ -87,8 +112,7 @@ func (s *Session) start() {
 		go s.keys.loop()
 	}
 	s.arrangeScreens()
-	events := s.x.Events()
-	go s.watchScreen(events)
+	go s.watchScreen(s.x.Events())
 	shareEnvironment(s.bus)
 	go s.watchSleep()
 	go s.watchLogin()
@@ -100,38 +124,48 @@ func (s *Session) start() {
 	}
 	s.apply(s.cfg)
 
-	if s.hasWM() {
-		log.Print("a window manager is already running")
-	} else if j := s.wmJob(s.cfg); j != nil {
-		s.startEarly()
-		s.add(j)
-		for range 50 {
-			if s.hasWM() {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	} else {
-		log.Print("no window manager found: install one, such as openbox")
+	if !s.ours(keeper.LastJob) {
+		s.startWM()
 	}
 	s.wallpaper()
-	time.Sleep(300 * time.Millisecond) // some window managers are compositors too
-	for _, j := range s.wanted(s.cfg) {
-		if !s.ours(j.name) {
-			s.add(j)
-		}
+	want := s.wanted(s.cfg)
+	s.mu.Lock()
+	s.jobs = change(s.keep, s.jobs, want, isWM)
+	s.mu.Unlock()
+	if !s.keep.Notes["autostart"] { // it stays when this program falls
+		s.keep.Note("autostart")
+		s.autostart()
 	}
-	s.autostart()
 }
 
-// startEarly starts the parts with hotkeys before the window manager, which may want the same keys, such
-// as Alt+Tab: the first one gets them. Each part takes its selection when the key is its own.
-func (s *Session) startEarly() {
-	for _, j := range s.wanted(s.cfg) {
-		if j.name == "desktop" {
-			s.add(j)
-		}
+func isWM(j *job) bool { return j.name == keeper.LastJob }
+
+func (s *Session) startWM() {
+	if s.hasWM() {
+		log.Print("a window manager is already running")
+		return
 	}
+	j := s.wmJob(s.cfg)
+	if j == nil {
+		log.Print("no window manager found: install one, such as openbox")
+		return
+	}
+	s.waitForKeys()
+	s.mu.Lock()
+	s.jobs = append(s.jobs, j)
+	j.start(s.keep)
+	s.mu.Unlock()
+	for range 50 {
+		if s.hasWM() {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond) // some window managers are compositors too
+}
+
+// waitForKeys waits until the parts with hotkeys have them. Each takes its selection when the key is its own.
+func (s *Session) waitForKeys() {
 	var wait []string
 	for sel, on := range map[string]bool{"_AURA_RUN": s.cfg.Run, "_AURA_SWITCH": s.cfg.Switch, "_AURA_CLIP": s.cfg.Clip} {
 		if on {
@@ -143,13 +177,6 @@ func (s *Session) startEarly() {
 		wait = slices.DeleteFunc(wait, func(sel string) bool { return s.x.Owner(sel) != 0 })
 		s.xmu.Unlock()
 	}
-}
-
-func (s *Session) add(j *job) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.jobs = append(s.jobs, j)
-	j.start()
 }
 
 // apply uses the settings that are not about jobs.
@@ -220,16 +247,7 @@ func (s *Session) wmJob(c *Config) *job {
 			args = []string{"openbox", "--config-file", p}
 		}
 	}
-	return &job{name: "window manager", args: args, maxWait: 5 * time.Second, exited: func(err error) bool {
-		if err != nil {
-			return false
-		}
-		time.Sleep(300 * time.Millisecond)
-		if !s.hasWM() { // it was told to exit, and no other one has replaced it
-			s.finish()
-		}
-		return true
-	}}
+	return &job{name: keeper.LastJob, mode: keeper.Ask, args: args, maxWait: 5 * time.Second}
 }
 
 // wanted lists the jobs for a config, without the window manager.
@@ -237,12 +255,6 @@ func (s *Session) wanted(c *Config) (list []*job) {
 	const slow = time.Minute
 	if args := find(c.Compositor, compositors); args != nil && (s.ours("compositor") || !s.composited()) {
 		list = append(list, &job{name: "compositor", args: args, maxWait: slow})
-	}
-	if c.hasParts() {
-		list = append(list, &job{name: "desktop", args: []string{program("aura"), "desktop"}, maxWait: slow})
-	}
-	if c.Auth {
-		list = append(list, &job{name: "auth", args: []string{program("aura-auth")}, maxWait: slow})
 	}
 	if c.Listen {
 		dir := speech.Dir(speech.Listen)
@@ -281,24 +293,12 @@ func (s *Session) reload() error {
 	want := s.wanted(c)
 	s.mu.Lock()
 	s.cfg = c
-	var keep []*job
-	for _, j := range s.jobs {
-		i := slices.IndexFunc(want, j.same)
-		if i >= 0 {
-			want = slices.Delete(want, i, i+1)
-		}
-		if i >= 0 || j.name == "window manager" {
-			keep = append(keep, j)
-		} else {
-			j.stop()
-		}
-	}
-	conf.Reload("aura-desktop") // the shared process looks itself at what is on
-	for _, j := range want {
-		j.start()
-	}
-	s.jobs = append(keep, want...)
+	s.jobs = change(s.keep, s.jobs, want, isWM)
 	s.mu.Unlock()
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
 	s.apply(c)
 	if usesOpenbox(c) && s.ours("window manager") {
 		if _, err := openboxConfig(); err == nil {
@@ -309,43 +309,17 @@ func (s *Session) reload() error {
 	return nil
 }
 
-// stop ends everything, the window manager last.
-func (s *Session) stop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, c := range s.extra {
-		select {
-		case <-c.ended:
-		default:
-			end(c.cmd, c.ended)
-		}
-	}
-	for _, j := range slices.Backward(s.jobs) {
-		j.stop()
-	}
+func (s *Session) close() {
 	s.bus.Close()
 	s.x.Close()
 }
 
-type child struct {
-	cmd   *exec.Cmd
-	ended chan error
-}
-
 // autostart runs the commands of the config and the programs that ask for it.
 func (s *Session) autostart() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	run := func(args []string, dir string) {
-		cmd := command(args)
-		cmd.Dir = cmp.Or(dir, conf.Home())
-		if err := cmd.Start(); err != nil {
+		if err := s.keep.Run(keeper.Once, args[0], cmp.Or(dir, conf.Home()), 0, args...); err != nil {
 			log.Printf("autostart %s: %v", args[0], err)
-			return
 		}
-		c := child{cmd, make(chan error, 1)}
-		go func() { c.ended <- cmd.Wait() }()
-		s.extra = append(s.extra, c)
 	}
 	for _, line := range s.cfg.Autostart {
 		run([]string{"/bin/sh", "-c", line}, "")
@@ -401,7 +375,7 @@ func setKeyboard(c *Config) {
 
 // wallpaper runs in a short process of its own, so its memory does not stay.
 func (s *Session) wallpaper() {
-	if err := command([]string{program("aura-session"), "wallpaper"}).Run(); err != nil {
+	if err := command([]string{program("aura"), "session", "wallpaper"}).Run(); err != nil {
 		log.Print("wallpaper: ", err)
 	}
 }

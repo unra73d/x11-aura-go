@@ -377,7 +377,7 @@ func save(file string, change func(*conf.File), quiet bool) error {
 	switch file {
 	case "session", "theme":
 		if file == "theme" {
-			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-auth", "aura-files")
+			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-files")
 		}
 		out, err := exec.Command("aura-session", "reload").CombinedOutput()
 		if err != nil && !strings.Contains(string(out), "not running") {

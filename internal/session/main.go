@@ -1,4 +1,5 @@
-// Aura-session starts the desktop, keeps its programs running, and ends it.
+// Package session decides what runs on the desktop, reacts to keys, sleep and new monitors, and locks and
+// ends the session. The programs belong to the process of package keeper, so they stay when this one falls.
 package session
 
 import (
@@ -9,13 +10,8 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"syscall"
-
-	"github.com/unra73d/x11-aura-go/internal/conf"
-	"github.com/unra73d/x11-aura-go/internal/part"
 )
 
 const usage = `aura-session starts the Aura desktop. Usually the login screen runs it.
@@ -50,7 +46,8 @@ func Main() {
 	}
 	switch cmd := flag.Arg(0); cmd {
 	case "":
-		err = live(cfg)
+		p := program("aura-session") // the small program that starts "aura desktop"
+		err = syscall.Exec(p, []string{p}, os.Environ())
 	case "reload":
 		err = askSession("Reload")
 	case "logout", "reboot", "poweroff":
@@ -76,43 +73,6 @@ func Main() {
 	}
 }
 
-func live(cfg *Config) error {
-	part.Frugal(2)
-	if os.Getenv("DISPLAY") == "" {
-		return errors.New("DISPLAY is not set: start Aura from the login screen, or with startx")
-	}
-	if err := findBus(); err != nil {
-		return err
-	}
-	if p := conf.Path("session"); !exists(p) {
-		if err := errors.Join(os.MkdirAll(conf.Dir(), 0o700), conf.WriteFile(p, defaultConfig)); err != nil {
-			log.Print("no config written: ", err)
-		}
-	}
-	os.Setenv("XDG_CURRENT_DESKTOP", "Aura")
-	os.Setenv("XDG_SESSION_DESKTOP", "aura")
-	os.Setenv("DESKTOP_SESSION", "aura")
-	os.Setenv("XDG_SESSION_TYPE", "x11")
-	// The menu commands of the dock call aura-session, so it has to be in PATH.
-	if dir := filepath.Dir(self()); !inPath(dir) {
-		os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	}
-
-	s, err := newSession(cfg)
-	if err != nil {
-		return err
-	}
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	s.start()
-	select {
-	case <-sig:
-	case <-s.over:
-	}
-	s.stop()
-	return nil
-}
-
 // knownBus finds the bus of the user, and reports whether there is one.
 func knownBus() bool {
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
@@ -125,18 +85,6 @@ func knownBus() bool {
 	return os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+p) == nil
 }
 
-// findBus makes sure that there is a session bus, if needed by starting again under a new one.
-func findBus() error {
-	if knownBus() {
-		return nil
-	}
-	p, err := exec.LookPath("dbus-run-session")
-	if err != nil {
-		return errors.New("there is no D-Bus session bus, and no dbus-run-session to start one")
-	}
-	return syscall.Exec(p, append([]string{p, "--", program("aura-session")}, os.Args[1:]...), os.Environ())
-}
-
 func exists(p string) bool { _, err := os.Stat(p); return !errors.Is(err, fs.ErrNotExist) }
 
 func self() string {
@@ -145,15 +93,6 @@ func self() string {
 		return "aura-session"
 	}
 	return p
-}
-
-func inPath(dir string) bool {
-	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		if d == dir {
-			return true
-		}
-	}
-	return false
 }
 
 // program finds one of our own programs next to this one, or else in PATH.

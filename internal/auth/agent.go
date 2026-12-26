@@ -1,16 +1,21 @@
 package auth
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/unra73d/x11-aura-go/internal/part"
 )
 
 const (
@@ -23,8 +28,13 @@ const (
 
 // agent is what polkit calls.
 type agent struct {
-	conn  *dbus.Conn
-	posts chan<- func(*dialog)
+	p    *part.Part
+	conn *dbus.Conn
+	show func(ctx context.Context, r *request) error // asks the user
+	turn chan struct{}                               // one dialog at a time
+
+	mu      sync.Mutex
+	waiting map[string]context.CancelFunc // by cookie
 }
 
 // identity is a user or a group, as polkit writes it.
@@ -33,47 +43,98 @@ type identity struct {
 	Details map[string]dbus.Variant
 }
 
-// request is one question. It ends with one value in done.
+// request is one question.
 type request struct {
-	message, action string
-	cookie          string
-	users           []string // who may answer, the best choice first
-	done            chan error
+	Message, Action string
+	Cookie          string
+	Users           []string // who may answer, the best choice first
 }
 
 var errCancelled = errors.New("cancelled")
 
-func register(posts chan<- func(*dialog), pid int) (*agent, error) {
+// Run is the agent as a part of the desktop.
+func Run(p *part.Part) error { return serve(p, 0) }
+
+func serve(p *part.Part, pid int) error {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	a := &agent{conn, posts}
+	p.Defer(func() { conn.Close() }) // polkit then forgets the agent
+	a := newAgent(p, conn, dialogProcess)
+	p.Defer(a.cancelAll)
+	if err := a.register(pid); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-p.Done():
+			return p.Err()
+		case <-p.Reload: // the dialog reads the theme itself
+		case <-conn.Context().Done():
+			return errors.New("lost the D-Bus connection")
+		}
+	}
+}
+
+func newAgent(p *part.Part, conn *dbus.Conn, show func(context.Context, *request) error) *agent {
+	return &agent{p: p, conn: conn, show: show, turn: make(chan struct{}, 1), waiting: map[string]context.CancelFunc{}}
+}
+
+// dialogProcess runs "aura-auth -ask". The request goes through a pipe, as others can read arguments.
+func dialogProcess(ctx context.Context, r *request) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, self)
+	cmd.Args = []string{"aura-auth", "-ask"}
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	in.Write(b) // it stays open: the dialog ends when we do
+	if cmd.Wait() != nil {
+		return errCancelled
+	}
+	return nil
+}
+
+func (a *agent) register(pid int) error {
+	conn := a.conn
 	if err := conn.Export(a, agentPath, agentFace); err != nil {
-		return nil, err
+		return err
 	}
 	subject := identity{"unix-session", map[string]dbus.Variant{}}
 	if pid != 0 {
 		start, err := startTime(pid)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		subject = identity{"unix-process", map[string]dbus.Variant{"pid": dbus.MakeVariant(uint32(pid)),
 			"start-time": dbus.MakeVariant(start), "uid": dbus.MakeVariant(int32(os.Getuid()))}}
 	} else {
 		id, err := sessionID(conn)
 		if err != nil {
-			return nil, fmt.Errorf("which session is this: %w", err)
+			return fmt.Errorf("which session is this: %w", err)
 		}
 		subject.Details["session-id"] = dbus.MakeVariant(id)
 	}
 	lang := os.Getenv("LANG")
-	err = conn.Object(polkit, "/org/freedesktop/PolicyKit1/Authority").
+	err := conn.Object(polkit, "/org/freedesktop/PolicyKit1/Authority").
 		Call(authority+".RegisterAuthenticationAgent", 0, subject, lang, string(agentPath)).Err
 	if err != nil {
-		return nil, fmt.Errorf("polkit: %w", err)
+		return fmt.Errorf("polkit: %w", err)
 	}
-	return a, nil
+	return nil
 }
 
 func sessionID(conn *dbus.Conn) (id string, err error) {
@@ -115,22 +176,60 @@ func (a *agent) BeginAuthentication(sender dbus.Sender, action, message, icon st
 	if !a.fromPolkit(sender) {
 		return dbus.MakeFailedError(errors.New("only polkit may ask"))
 	}
-	r := &request{message: message, action: action, cookie: cookie, users: users(ids), done: make(chan error, 1)}
-	if len(r.users) == 0 {
+	r := &request{Message: message, Action: action, Cookie: cookie, Users: users(ids)}
+	if len(r.Users) == 0 {
 		return dbus.MakeFailedError(errors.New("no user can answer"))
 	}
-	a.posts <- func(d *dialog) { d.add(r) }
-	if err := <-r.done; err != nil {
+	if err := a.ask(r); err != nil {
 		return dbus.NewError(cancelName, []any{err.Error()})
 	}
 	return nil
+}
+
+// ask waits for its turn, and then for the user.
+func (a *agent) ask(r *request) error {
+	defer a.p.Catch() // D-Bus calls this in a goroutine of its own
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.mu.Lock()
+	a.waiting[r.Cookie] = cancel
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.waiting, r.Cookie)
+		a.mu.Unlock()
+	}()
+	select {
+	case a.turn <- struct{}{}:
+		defer func() { <-a.turn }()
+	case <-ctx.Done():
+		return errCancelled
+	case <-a.p.Done():
+		return errCancelled
+	}
+	if ctx.Err() != nil || a.p.Err() != nil {
+		return errCancelled
+	}
+	return a.show(ctx, r)
+}
+
+func (a *agent) cancelAll() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, cancel := range a.waiting {
+		cancel()
+	}
 }
 
 func (a *agent) CancelAuthentication(sender dbus.Sender, cookie string) *dbus.Error {
 	if !a.fromPolkit(sender) {
 		return dbus.MakeFailedError(errors.New("only polkit may ask"))
 	}
-	a.posts <- func(d *dialog) { d.cancel(cookie) }
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if cancel := a.waiting[cookie]; cancel != nil {
+		cancel()
+	}
 	return nil
 }
 
