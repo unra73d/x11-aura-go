@@ -104,7 +104,8 @@ func (b *board) add(n *note) {
 	}
 	c := &card{note: n}
 	c.win, c.gc = b.x.Window("aura-notify", true, xproto.EventMaskExposure|xproto.EventMaskEnterWindow|
-		xproto.EventMaskLeaveWindow|xproto.EventMaskPointerMotion|xproto.EventMaskButtonRelease)
+		xproto.EventMaskLeaveWindow|xproto.EventMaskPointerMotion|
+		xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease) // without the press, the release would go to the window manager
 	b.x.SetType(c.win, "NOTIFICATION")
 	b.cards = append(b.cards, c)
 	b.show(c)

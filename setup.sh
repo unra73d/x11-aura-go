@@ -1,7 +1,7 @@
 #!/bin/bash
 # Downloads what the programs need and builds them, for Linux on x86-64.
 #
-#   ./setup.sh                 all three: aura, dictate and tts
+#   ./setup.sh                 the desktop (aura), dictate and tts
 #   ./setup.sh aura dictate    only these
 #
 # Files that are already here are not downloaded again. dictate downloads 1 GB and
@@ -65,7 +65,7 @@ E
 
 build() { (cd "$1" && go build -trimpath -ldflags='-s -w' -o "$2" .); }
 
-setup_aura() { CGO_ENABLED=0 build . aura; }
+setup_aura() { ./build.sh; }
 
 setup_dictate() {
 	if [ ! -e dictate/lib/libonnxruntime.so ] || [ ! -e dictate/include/c-api.h ]; then

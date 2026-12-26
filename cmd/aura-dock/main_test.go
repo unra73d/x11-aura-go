@@ -42,14 +42,17 @@ func TestFirstRun(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", d)
 	os.MkdirAll(filepath.Join(d, "fridock/icons"), 0o700)
-	os.WriteFile(filepath.Join(d, "fridock/config"), []byte("position = top\n"), 0o600)
+	os.WriteFile(filepath.Join(d, "fridock/config"), []byte("position = top\naccent = #010203\n"), 0o600)
 	os.WriteFile(filepath.Join(d, "fridock/icons/a.png"), []byte("x"), 0o600)
 	p := conf.Path("dock")
 	if err := firstRun(p); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := loadConfig(p); err != nil || c.Position != "top" {
+	if c, err := loadConfig(p); err != nil || c.Position != "top" || c.Accent.G != 2 {
 		t.Errorf("the old config was not taken over: %v", err)
+	}
+	if th, err := conf.LoadTheme(); err != nil || th.Accent.B != 3 {
+		t.Error("the colours did not move to the theme")
 	}
 	if _, err := os.Stat(filepath.Join(d, "aura/icons/a.png")); err != nil {
 		t.Error(err)

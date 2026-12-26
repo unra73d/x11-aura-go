@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Aura
+Comment=A small desktop written in Go
+Exec=/usr/bin/aura-session
+TryExec=/usr/bin/aura-session
+DesktopNames=Aura

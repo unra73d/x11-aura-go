@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -42,7 +43,29 @@ func firstRun(path string) error {
 			}
 		}
 	}
-	return conf.WriteFile(path, data)
+	return conf.WriteFile(path, splitTheme(data))
+}
+
+// splitTheme moves the colours of an old config to the shared theme, if there is none yet.
+func splitTheme(data []byte) []byte {
+	if _, err := os.Stat(conf.Path("theme")); err == nil {
+		return data
+	}
+	var theme, rest []string
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		k, v, ok := strings.Cut(line, "=")
+		known, err := (&conf.Theme{}).Set(strings.TrimSpace(k), strings.TrimSpace(v))
+		if ok && known && err == nil {
+			theme = append(theme, line)
+		} else {
+			rest = append(rest, line)
+		}
+	}
+	if len(theme) == 0 || conf.WriteFile(conf.Path("theme"), []byte(strings.Join(theme, "\n")+"\n")) != nil {
+		return data
+	}
+	conf.Reload("aura-run", "aura-notify") // they may have started before us
+	return []byte(strings.Join(rest, "\n") + "\n")
 }
 
 func main() {
