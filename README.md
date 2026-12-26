@@ -154,7 +154,8 @@ forgets it. The list is only in memory. What password managers mark as secret is
     aura-shot -screen -delay 3
 
 Print and Shift+Print start it. The picture goes to `Pictures/Screenshots` and to the clipboard.
-Without a choice it gives up after a minute.
+Without a choice it gives up after a minute. The picture leaves the clipboard after a minute too; the file
+and the clipboard history still have it.
 
 # aura-auth
 

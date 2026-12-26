@@ -80,6 +80,7 @@ type history struct {
 	max    int
 	things []*thing // the newest first
 	holds  *thing   // to offer when its owner ends
+	brief  bool     // the content goes when its program does
 	hidden bool     // the owner does not want it remembered
 	settle *time.Timer
 	serial int // of the clipboard; an answer to an older question is ignored
@@ -160,7 +161,7 @@ func (t *thing) picture(size int) *image.RGBA {
 // offer makes a thing the content of the clipboard.
 func (h *history) offer(t *thing) {
 	h.remember(t)
-	h.holds = t
+	h.holds, h.brief = t, false
 	data := map[string][]byte{}
 	for k, v := range t.data {
 		data[k] = v
@@ -203,6 +204,9 @@ func (h *history) handle(ev xgb.Event) {
 	switch {
 	case e.Owner == h.box.Window():
 	case e.Owner == xproto.WindowNone:
+		if h.brief {
+			h.holds = nil
+		}
 		if h.holds != nil && !h.hidden { // the program has ended: keep what it had
 			h.offer(h.holds)
 		}
@@ -218,6 +222,7 @@ func (h *history) changed() {
 		if serial != h.serial || len(types) == 0 {
 			return
 		}
+		h.brief = slices.Contains(types, ui.Brief)
 		h.hidden = slices.ContainsFunc(types, func(t string) bool { return slices.Contains(secret, t) })
 		if h.hidden {
 			h.holds = nil

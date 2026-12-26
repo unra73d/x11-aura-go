@@ -8,6 +8,9 @@ import (
 	"github.com/jezek/xgb/xproto"
 )
 
+// Brief is a type that is offered next to a content that must not outlive its program in the clipboard.
+const Brief = "_AURA_BRIEF"
+
 // Clipboard gives data to other programs and takes data from them, also in the
 // pieces that X wants for large data. The window must select PropertyChange events.
 type Clipboard struct {
