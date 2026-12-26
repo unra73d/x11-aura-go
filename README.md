@@ -61,7 +61,7 @@ screenshots and around the microphone. `aura_shape` is
 `cloud` or `rays`. `aura_look` is `rainbow`, `accent` or `own`, and `aura_colors` has up
 to three colours for the last one, such as `#e0143c,#7a2cff`. The picture viewer uses the colours of the picture.
 
-`wallpaper = aura` in the file `session` draws northern lights over mountains, `aura-silk` a cloth of light. The picture is made from the hardware
+`wallpaper = aura` in the file `session` draws northern lights over mountains, `aura-live` the same ones moving slowly, and `aura-silk` a cloth of light. The picture is made from the hardware
 and your user name, so nobody else has it, and you always get the same one, also after a new installation.
 It follows `aura_look`: with the rainbow it has the colours of real northern lights. Both only go into a hash; nothing is stored or sent.
 After an edit by hand, run `aura-session reload`. For `listen` it is `pkill -HUP -x aura-listen`.

@@ -24,7 +24,10 @@ type look struct {
 }
 
 // Looks are the kinds of sky, by the names they have in the settings.
-var Looks = []look{{"aura", "Aura: northern lights", arctic}, {"aura-silk", "Aura: silk", silk}}
+var Looks = []look{{"aura", "Aura: northern lights", arctic}, {Live, "Aura: moving northern lights", arctic}, {"aura-silk", "Aura: silk", silk}}
+
+// Live is the sky that moves.
+const Live = "aura-live"
 
 // Is tells if a wallpaper is a sky and not a file.
 func Is(name string) bool { return Label(name) != "" }

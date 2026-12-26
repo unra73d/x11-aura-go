@@ -86,6 +86,15 @@ func mix(a, b rgb, t float64) rgb {
 
 // Draw makes the picture in the look with this name. Other sizes show the same sky, wider ones more of it.
 func Draw(name string, seed Seed, colors light.Palette, size image.Point) *image.RGBA {
+	return paint(name, seed, colors, size, 1)
+}
+
+// Pair is the same sky with weak and with strong light. A moving sky goes from one to the other in some places.
+func Pair(name string, seed Seed, colors light.Palette, size image.Point) (dim, bright *image.RGBA) {
+	return paint(name, seed, colors, size, .42), paint(name, seed, colors, size, 1.55)
+}
+
+func paint(name string, seed Seed, colors light.Palette, size image.Point, strong float64) *image.RGBA {
 	d := dice{rand.NewChaCha8(seed)}
 	s := pickLook(name).make(d, newNoise(d), pick(d, colors))
 	img := image.NewRGBA(image.Rectangle{Max: size})
@@ -95,7 +104,7 @@ func Draw(name string, seed Seed, colors light.Palette, size image.Point) *image
 	h := float64(size.Y)
 	rows(hh, func(y int) {
 		for x := range hw {
-			half[y*hw+x] = s.light((float64(2*x)-float64(size.X)/2)/h, float64(2*y)/h)
+			half[y*hw+x] = scale(s.light((float64(2*x)-float64(size.X)/2)/h, float64(2*y)/h), strong)
 		}
 	})
 	stars := makeStars(d, size)

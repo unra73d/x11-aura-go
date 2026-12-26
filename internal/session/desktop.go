@@ -14,9 +14,11 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/frame"
 	"github.com/unra73d/x11-aura-go/internal/glow"
 	"github.com/unra73d/x11-aura-go/internal/keeper"
+	"github.com/unra73d/x11-aura-go/internal/live"
 	"github.com/unra73d/x11-aura-go/internal/notify"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/run"
+	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/switcher"
 )
 
@@ -36,6 +38,9 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	add(&rest, c.Dock, "dock", func(p *part.Part) error { return dock.Run(p, "", false) })
 	if usesOpenbox(c) && ourFrames(c.Frames) {
 		rest = append(rest, part.Spec{Name: "frame", Run: frame.Run})
+	}
+	if c.Wallpaper == sky.Live {
+		rest = append(rest, part.Spec{Name: "sky", Run: func(p *part.Part) error { return live.Run(p, locked) }})
 	}
 	if c.Glow {
 		// Without a compositor the glow would be a black bar.
