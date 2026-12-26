@@ -1,12 +1,12 @@
 #!/bin/bash
 # Downloads what the programs need and builds them, for Linux on x86-64.
 #
-#   ./setup.sh                 the desktop (aura), dictate and tts
-#   ./setup.sh aura dictate    only these
+#   ./setup.sh                 the desktop (aura), listen and frieren
+#   ./setup.sh aura listen    only these
 #
-# Files that are already here are not downloaded again. dictate downloads 1 GB and
-# tts 0.8 GB. It needs Go, and also gcc, curl, bzip2, Python and PipeWire for
-# dictate and tts.
+# Files that are already here are not downloaded again. listen downloads 1 GB and
+# frieren 0.8 GB. It needs Go, and also gcc, curl, bzip2, Python and PipeWire for
+# listen and frieren.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -68,27 +68,27 @@ build() { (cd "$1" && go build -trimpath -ldflags='-s -w' -o "$2" .); }
 setup_aura() { ./build.sh; }
 
 setup_dictate() {
-	if [ ! -e dictate/lib/libonnxruntime.so ] || [ ! -e dictate/include/c-api.h ]; then
+	if [ ! -e listen/lib/libonnxruntime.so ] || [ ! -e listen/include/c-api.h ]; then
 		engine
-		mkdir -p dictate/lib dictate/include
-		cp "$dir/include/sherpa-onnx/c-api/c-api.h" dictate/include/
-		cp "$dir"/lib/{libsherpa-onnx-c-api,libonnxruntime}.so dictate/lib/
+		mkdir -p listen/lib listen/include
+		cp "$dir/include/sherpa-onnx/c-api/c-api.h" listen/include/
+		cp "$dir"/lib/{libsherpa-onnx-c-api,libonnxruntime}.so listen/lib/
 	fi
-	model dictate/model-live sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11 \
+	model listen/model-live sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11 \
 		c6bf5e0df765f9d5b43bc9e0536d4b4b3e7d40bdf5ecf13e45f134c51c05ae3a
-	model dictate/model-after sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 \
+	model listen/model-after sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 \
 		45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d
-	build dictate dictate
+	build listen aura-listen
 }
 
-setup_tts() {
-	local l=tts/liltts style text
-	if [ ! -e tts/sherpa-onnx/lib/libonnxruntime.so ] || [ ! -e $l/include/sherpa-onnx.h ]; then
+setup_frieren() {
+	local l=frieren/liltts style text
+	if [ ! -e frieren/sherpa-onnx/lib/libonnxruntime.so ] || [ ! -e $l/include/sherpa-onnx.h ]; then
 		engine
-		mkdir -p tts/sherpa-onnx/{bin,lib}
+		mkdir -p frieren/sherpa-onnx/{bin,lib}
 		cp "$dir/include/sherpa-onnx/c-api/c-api.h" $l/include/sherpa-onnx.h
-		cp "$dir/bin/sherpa-onnx-offline-tts" tts/sherpa-onnx/bin/
-		cp "$dir"/lib/{libsherpa-onnx-c-api,libonnxruntime}.so tts/sherpa-onnx/lib/
+		cp "$dir/bin/sherpa-onnx-offline-tts" frieren/sherpa-onnx/bin/
+		cp "$dir"/lib/{libsherpa-onnx-c-api,libonnxruntime}.so frieren/sherpa-onnx/lib/
 	fi
 	if [ ! -e $l/lib/libonnxruntime.so ]; then
 		unpack https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz \
@@ -97,11 +97,11 @@ setup_tts() {
 		cp -L "$dir/lib/libonnxruntime.so.1" "$dir/LICENSE" $l/lib/
 		ln -s libonnxruntime.so.1 $l/lib/libonnxruntime.so
 	fi
-	if [ ! -d tts/supertonic ]; then
+	if [ ! -d frieren/supertonic ]; then
 		unpack "$SHERPA/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2" \
 			82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427
 		add_voice "$dir/voice.bin"
-		mv "$dir" tts/supertonic
+		mv "$dir" frieren/supertonic
 	fi
 	if [ ! -e $l/model.onnx ]; then
 		fetch "$LILTTS/model.onnx" 8f78004735d0f3f1d068b3f2dfcdc881b2191f4e38458f06c66c176fee5ea05d
@@ -123,7 +123,7 @@ setup_tts() {
 			cb2eab02aa70db813129d6d601cd5134ab0fcf55b557d0ee12460f2332200321
 		cp "$dir/decoder.onnx" $l/english/
 	fi
-	build tts/tempo tempo
+	build frieren/tempo tempo
 	build $l liltts
 	# English repeats the voice of these samples, which the Ukrainian model speaks.
 	text="Тисяча років минула, а ти досі не купив собі ноутбук. Друзі пішли, зірки згасли, а я все ще читаю тобі вголос. Перевір, будь ласка, чи все працює, бо я вже втомилась чекати."
@@ -131,15 +131,15 @@ setup_tts() {
 	for style in neutral excited angry happy annoyed sad surprised thoughtful curious whispers \
 		shouting sarcastic laughing; do
 		[ -e "$l/english/voice/$style.wav" ] ||
-			tts/tts.sh -v siren -s 1 -e "$style" -o "$l/english/voice/$style.wav" "$text"
+			frieren/aura-frieren -v siren -s 1 -e "$style" -o "$l/english/voice/$style.wav" "$text"
 	done
 }
 
-[ $# -gt 0 ] || set -- aura dictate tts
+[ $# -gt 0 ] || set -- aura listen frieren
 for name; do
 	case "$name" in
-	aura | dictate | tts) ;;
-	*) echo "Error: there is no program $name. Choose aura, dictate or tts." >&2; exit 2 ;;
+	aura | listen | frieren) ;;
+	*) echo "Error: there is no program $name. Choose aura, listen or frieren." >&2; exit 2 ;;
 	esac
 done
 for name; do

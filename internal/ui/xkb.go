@@ -15,14 +15,22 @@ const (
 	xkbSelectEvents   = 1
 	xkbGetState       = 4
 	xkbLatchLockState = 5
+	xkbPerClientFlags = 21
 
 	xkbCoreKbd         = 0x100
 	XkbStateNotify     = 2
 	xkbStateNotifyMask = 1 << XkbStateNotify
 	xkbGroupState      = 1 << 4
+
+	xkbGrabsUseXkbState       = 1 << 1
+	xkbLookupStateWhenGrabbed = 1 << 3
 )
 
-type XkbEvent struct{ Kind, Group byte }
+type XkbEvent struct {
+	Kind, Group byte
+	Key         xproto.Keycode // that has changed the state
+	Down        bool
+}
 
 func (XkbEvent) Bytes() []byte  { return nil }
 func (XkbEvent) String() string { return "XkbEvent" }
@@ -52,7 +60,6 @@ func NewXkb(c *xgb.Conn) (*Xkb, error) {
 		return nil, errors.New("no XKEYBOARD extension")
 	}
 	x := &Xkb{c, r.MajorOpcode}
-	xgb.NewEventFuncs[int(r.FirstEvent)] = func(b []byte) xgb.Event { return XkbEvent{b[1], b[13]} }
 	if _, err := x.send(xkbUseExtension, true, 1, 0, 0, 0); err != nil {
 		return nil, err
 	}
@@ -62,6 +69,27 @@ func NewXkb(c *xgb.Conn) (*Xkb, error) {
 		0, 0, 0, 0, 0, 0, 0, 0, // clear, selectAll, affectMap, map
 		xkbGroupState, 0, xkbGroupState, 0)
 	return x, err
+}
+
+// realGroups asks for the keyboard layout in the state of every key press.
+// Without this the server reports the second layout as AltGr while a program
+// holds the keyboard.
+func realGroups(c *xgb.Conn) error {
+	r, err := xproto.QueryExtension(c, 9, "XKEYBOARD").Reply()
+	if err != nil || !r.Present {
+		return err
+	}
+	x := &Xkb{c, r.MajorOpcode}
+	if _, err := x.send(xkbUseExtension, true, 1, 0, 0, 0); err != nil {
+		return err
+	}
+	const flags = xkbGrabsUseXkbState | xkbLookupStateWhenGrabbed
+	_, err = x.send(xkbPerClientFlags, true,
+		xkbCoreKbd&0xff, xkbCoreKbd>>8, 0, 0,
+		flags, 0, 0, 0, // change
+		flags, 0, 0, 0, // value
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) // no controls
+	return err
 }
 
 func (x *Xkb) Group() int {

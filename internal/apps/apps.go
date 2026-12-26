@@ -145,6 +145,16 @@ func (a *App) Fits() bool {
 	return a.Installed()
 }
 
+// TakesFiles reports whether the program says that it opens files.
+func (a *App) TakesFiles() bool {
+	for _, c := range []string{"%f", "%F", "%u", "%U"} {
+		if strings.Contains(a.Line, c) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) Installed() bool {
 	if a.TryExec == "" {
 		return true

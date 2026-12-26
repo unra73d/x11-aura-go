@@ -34,10 +34,29 @@ type glyph struct {
 	advance fixed.Int26_6
 }
 
-// OpenFonts opens the given file, or else a system font in bold or regular weight.
+// boldOf returns the bold font beside a regular one, or the same file if there is none.
+func boldOf(path string) string {
+	ext := filepath.Ext(path)
+	name := strings.TrimSuffix(path, ext)
+	for _, s := range []string{"-Regular", "-Roman", "-Book", "Regular", ""} {
+		if base, ok := strings.CutSuffix(name, s); ok {
+			for _, bold := range []string{"-Bold", "Bold", "-Demi"} {
+				if _, err := os.Stat(base + bold + ext); err == nil {
+					return base + bold + ext
+				}
+			}
+		}
+	}
+	return path
+}
+
+// OpenFonts opens the given file or the bold one beside it, or else a system font in bold or regular weight.
 func OpenFonts(path string, bold bool) *Fonts {
 	fs := &Fonts{faces: map[int]font.Face{}}
 	paths := []string{path}
+	if bold && path != "" {
+		paths = []string{boldOf(path), path}
+	}
 	names := []string{"noto/NotoSans-Regular", "dejavu/DejaVuSans", "liberation*/LiberationSans-Regular", "*/*Sans*Regular", "*/*"}
 	if bold {
 		names = []string{"noto/NotoSans-Bold", "noto/NotoSans-SemiCondensedBold",
@@ -63,13 +82,28 @@ func OpenFonts(path string, bold bool) *Fonts {
 	return fs
 }
 
+// kerned corrects the kerning of a face, which package opentype gives in units of the font.
+type kerned struct {
+	font.Face
+	px, em int
+}
+
+func (k kerned) Kern(a, b rune) fixed.Int26_6 {
+	units := float64(k.Face.Kern(a, b))
+	return fixed.I(int(math.Round(units * float64(k.px) / float64(k.em))))
+}
+
 func (fs *Fonts) face(px int) font.Face {
 	if fs.font == nil {
 		return nil
 	}
 	f := fs.faces[px]
 	if f == nil {
-		f, _ = opentype.NewFace(fs.font, &opentype.FaceOptions{Size: float64(px), DPI: 72, Hinting: font.HintingFull})
+		of, err := opentype.NewFace(fs.font, &opentype.FaceOptions{Size: float64(px), DPI: 72, Hinting: font.HintingFull})
+		if err != nil {
+			return nil
+		}
+		f = kerned{of, px, int(fs.font.UnitsPerEm())}
 		fs.faces[px] = f
 	}
 	return f

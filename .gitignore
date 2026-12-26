@@ -2,20 +2,19 @@
 /dist/
 
 # Built programs
-/dictate/dictate
-/dictate/dictate.old
-/tts/liltts/liltts
-/tts/tempo/tempo
+/listen/aura-listen
+/frieren/liltts/liltts
+/frieren/tempo/tempo
 
 # Downloaded by setup.sh
-/dictate/include/
-/dictate/lib/
-/dictate/model-after/
-/dictate/model-live/
-/tts/liltts/english/
-/tts/liltts/include/sherpa-onnx.h
-/tts/liltts/lib/
-/tts/liltts/model.onnx
-/tts/liltts/stress.bin
-/tts/sherpa-onnx/
-/tts/supertonic/
+/listen/include/
+/listen/lib/
+/listen/model-after/
+/listen/model-live/
+/frieren/liltts/english/
+/frieren/liltts/include/sherpa-onnx.h
+/frieren/liltts/lib/
+/frieren/liltts/model.onnx
+/frieren/liltts/stress.bin
+/frieren/sherpa-onnx/
+/frieren/supertonic/

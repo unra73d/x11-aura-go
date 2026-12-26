@@ -1,0 +1,20 @@
+# The panel. It is on if the file "session" has: panel = true
+# Reload with: aura-session reload
+
+position = top
+height = 28
+# A button with the menu of the desktop, and the title of the active window
+menu = true
+title = true
+clock_center = true
+autohide = false
+tooltips = true
+
+# clock, battery, keyboard, wifi, volume. What is here is left out of the dock
+item = wifi
+item = volume
+item = keyboard
+item = battery
+item = clock
+
+# menu.<item> = Label | shell command, as in the dock

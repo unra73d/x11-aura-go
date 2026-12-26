@@ -21,6 +21,7 @@ const (
 	KeyPageDown  = 0xff56
 	KeyEnd       = 0xff57
 	KeyDelete    = 0xffff
+	KeyPrint     = 0xff61
 
 	keyLeftTab = 0xfe20
 	keyKPEnter = 0xff8d
@@ -45,6 +46,9 @@ func Rune(sym uint32) rune {
 	case sym >= 0x1a1 && sym <= 0x1ff: // Czech, Polish and others
 		return charmap.ISO8859_2.DecodeByte(byte(sym))
 	case sym >= 0x6a1 && sym <= 0x6ff: // Cyrillic
+		if sym < 0x6c0 {
+			return []rune("ђѓёєѕіїјљњћќґўџ№ЂЃЁЄЅІЇЈЉЊЋЌҐЎЏ")[sym-0x6a1]
+		}
 		return charmap.KOI8U.DecodeByte(byte(sym))
 	case sym == 0x20ac:
 		return '€'
@@ -96,8 +100,13 @@ func pick(syms []uint32, second bool, state uint16) uint32 {
 	if second && at(2) != 0 {
 		base = 2
 	}
-	if state&xproto.ModMask5 != 0 && at(base+4) != 0 {
-		base += 4
+	if state&xproto.ModMask5 != 0 {
+		switch {
+		case at(base+4) != 0:
+			base += 4
+		case second && at(4) != 0: // the first layout has nothing with AltGr
+			base = 4
+		}
 	}
 	shift := state&xproto.ModMaskShift != 0
 	plain, upper := at(base), at(base+1)

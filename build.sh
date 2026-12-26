@@ -1,15 +1,17 @@
 #!/bin/bash
-# Builds the desktop. It needs only Go.
+# Builds the desktop. It needs only Go. Dictation and the voice also need gcc and the headers and
+# libraries that ./setup.sh listen frieren downloads; without them they are left out of the package.
 #
 #   ./build.sh          the programs, into bin/
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.2.0
+VERSION=0.8.1
 
 mkdir -p bin
-for p in cmd/*/; do
-	CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ "./$p"
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura
+for p in session auth dock notify run switch clip glow shot menu settings files get; do
+	ln -sfn aura "bin/aura-$p"
 done
 [ "${1:-}" = deb ] || exit 0
 
@@ -17,7 +19,20 @@ arch="$(dpkg --print-architecture)"
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
-install -Dm755 -t "$root/usr/bin" bin/aura-*
+install -Dm755 -t "$root/usr/bin" bin/aura
+cp -P bin/aura-* "$root/usr/bin/"
+if [ -e listen/lib/libonnxruntime.so ] && [ -e frieren/liltts/lib/libonnxruntime.so ]; then
+	lib="$root/usr/lib/aura"
+	mkdir -p "$lib/listen" "$lib/frieren/liltts" "$lib/frieren/tempo"
+	(cd listen && go build -trimpath -ldflags='-s -w' -o "$lib/listen/aura-listen" .)
+	(cd frieren/liltts && go build -trimpath -ldflags='-s -w' -o "$lib/frieren/liltts/liltts" .)
+	(cd frieren/tempo && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$lib/frieren/tempo/tempo" .)
+	install -m755 frieren/aura-frieren "$lib/frieren/"
+	install -m644 frieren/liltts/{NOTICE,LICENSE.code,LICENSE.model} "$lib/frieren/liltts/"
+	ln -s ../lib/aura/frieren/aura-frieren "$root/usr/bin/aura-frieren"
+else
+	echo "Dictation and the voice are left out: run ./setup.sh listen frieren first." >&2
+fi
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
 install -Dm644 packaging/aura-files.desktop "$root/usr/share/applications/aura-files.desktop"
@@ -41,7 +56,7 @@ Homepage: https://github.com/unra73d/x11-aura-go
 Description: small X11 desktop written in Go
  A session, a dock with a tray, notifications, a launcher, a file manager,
  clipboard history, screenshots, a password dialog, settings, and a glow that
- follows the sound. The programs are static and use no toolkit. The window
+ follows the sound. It is one static program and uses no toolkit. The window
  manager and the compositor are the ones that you like.
 C
 mkdir -p dist

@@ -5,6 +5,7 @@ import (
 	"image"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/randr"
@@ -15,18 +16,18 @@ import (
 // Open connects to the X server and prepares what windows with transparency need.
 func Open() (*X, error) {
 	xgb.Logger.SetOutput(io.Discard)
-	c, err := xgb.NewConn()
+	c, err := Connect()
 	if err != nil {
 		return nil, err
 	}
 	s := xproto.Setup(c).DefaultScreen(c)
 	x := &X{Conn: c, Root: s.Root, atoms: map[string]xproto.Atom{}}
-	// Extensions register their events in a shared map, so set them up before selecting any.
-	x.HasRandr = randr.Init(c) == nil
-	if res.Init(c) == nil {
+	x.HasRandr = Extension(c, "RANDR") == nil
+	if Extension(c, "X-Resource") == nil {
 		v, err := res.QueryVersion(c, 1, 2).Reply()
 		x.HasRes = err == nil && (v.ServerMajor > 1 || v.ServerMinor >= 2)
 	}
+	realGroups(c) // without the extension there is only one layout anyway
 	for _, dep := range s.AllowedDepths {
 		for _, v := range dep.Visuals {
 			if dep.Depth == 32 && v.Class == xproto.VisualClassTrueColor && x.visual == 0 {
@@ -217,4 +218,37 @@ func (x *X) SetIcon(w xproto.Window, img *image.RGBA) {
 		v = append(v, a<<24|plain(p[0])<<16|plain(p[1])<<8|plain(p[2]))
 	}
 	x.Set32(w, "_NET_WM_ICON", xproto.AtomCardinal, v...)
+}
+
+// InputFree reports whether no program holds the pointer or the keyboard.
+func (x *X) InputFree() bool {
+	k, err := xproto.GrabKeyboard(x.Conn, true, x.Root, 0, xproto.GrabModeAsync, xproto.GrabModeAsync).Reply()
+	if err != nil || k.Status != xproto.GrabStatusSuccess {
+		return false
+	}
+	p, err := xproto.GrabPointer(x.Conn, true, x.Root, 0, xproto.GrabModeAsync, xproto.GrabModeAsync, 0, 0, 0).Reply()
+	xproto.UngrabKeyboard(x.Conn, 0)
+	xproto.UngrabPointer(x.Conn, 0)
+	x.Sync()
+	return err == nil && p.Status == xproto.GrabStatusSuccess
+}
+
+// TakeInput takes the pointer and the keyboard for a window. The key or button that started
+// the program holds them until it is let go, so this waits for a while.
+func (x *X) TakeInput(w xproto.Window, cursor xproto.Cursor) bool {
+	const mask = xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskPointerMotion
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		g, err := xproto.GrabPointer(x.Conn, false, w, mask, xproto.GrabModeAsync, xproto.GrabModeAsync, 0, cursor, 0).Reply()
+		if err != nil {
+			return false
+		}
+		k, err := xproto.GrabKeyboard(x.Conn, false, w, 0, xproto.GrabModeAsync, xproto.GrabModeAsync).Reply()
+		if err != nil {
+			return false
+		}
+		if g.Status == xproto.GrabStatusSuccess && k.Status == xproto.GrabStatusSuccess {
+			return true
+		}
+	}
+	return false
 }

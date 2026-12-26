@@ -1,0 +1,460 @@
+// Dictate types what you say while you hold a key. It works offline.
+package main
+
+import (
+	"encoding/binary"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"math"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/ui"
+)
+
+const (
+	holdTime = 300 * time.Millisecond // shorter presses are left alone
+	tailTime = 200 * time.Millisecond // keeps the end of the last word
+	pollTime = 30 * time.Millisecond
+	maxTime  = 5 * time.Minute
+)
+
+var keyNames = map[string]xproto.Keysym{
+	"Super_L": 0xffeb, "Super_R": 0xffec, "Control_L": 0xffe3, "Control_R": 0xffe4,
+	"Alt_L": 0xffe9, "Alt_R": 0xffea, "Shift_L": 0xffe1, "Shift_R": 0xffe2,
+	"ISO_Level3_Shift": 0xfe03,
+}
+
+type App struct {
+	keys  *Keys
+	badge *Badge
+	exe   string
+	dir   string
+	lang  string
+	rec   []string
+	idle  time.Duration
+	tag   string
+	level string
+
+	config string
+	hup    chan os.Signal
+
+	model  Model
+	loaded string // the folder of the model
+	spare  *time.Timer
+}
+
+func main() {
+	log.SetFlags(log.Ltime)
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
+	path := flag.String("config", conf.Path("listen"), "config file; the options below come before it")
+	dir := flag.String("dir", "", "folder with the models, instead of that of the program")
+	key := flag.String("key", "", "key to hold")
+	live := flag.String("live", "", "key to hold for the fast model, when there are two")
+	after := flag.String("after", "", "key to hold for the accurate model, when there are two")
+	model := flag.String("model", "", "live, after, or a folder with a model")
+	lang := flag.String("lang", "", "language for the live model, such as uk-UA or en-US, or auto")
+	idle := flag.Duration("idle", 0, "free the memory after this time without speech")
+	rec := flag.String("record", "pw-record --raw --rate 16000 --channels 1 --format s16 --latency 50ms -",
+		"command that prints 16 kHz mono 16-bit audio")
+	tag := flag.String("tag", "", "put the text between <tag> and </tag>, to mark it as dictated")
+	level := flag.String("level", "", "microphone level to set before listening, such as 0.8; other programs change it")
+	file := flag.String("file", "", "transcribe a raw audio file with both models and exit")
+	flag.Parse()
+
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	c, err := readConfig(*path)
+	if err != nil {
+		log.Print("the usual settings are used: ", err)
+		c = newConfig()
+	}
+	given := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for name, to := range map[string]struct{ from, to *string }{"key": {key, &c.Key}, "model": {model, &c.Model},
+		"lang": {lang, &c.Language}, "tag": {tag, &c.Tag}, "level": {level, &c.Level}} {
+		if given[name] {
+			*to.to = *to.from
+		}
+	}
+	if given["idle"] {
+		c.Idle = *idle
+	}
+	a := &App{exe: exe, dir: filepath.Dir(exe), lang: c.Language, rec: strings.Fields(*rec), idle: c.Idle, tag: c.Tag, level: c.Level,
+		config: *path, hup: hup}
+	if *dir != "" {
+		a.dir = *dir
+	}
+	binds := []bind{{c.Key, c.Model}}
+	if given["live"] || given["after"] {
+		binds = []bind{{*live, "live"}, {*after, "after"}}
+	}
+	if *file != "" {
+		if err := a.transcribeFile(*file); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := a.run(binds); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// bind is a key and the model that hears while it is held.
+type bind struct{ key, model string }
+
+func (a *App) run(binds []bind) error {
+	// The name of the socket belongs to the first one that runs on this display.
+	one, err := net.Listen("unix", "@aura-listen-"+strconv.Itoa(os.Getuid())+os.Getenv("DISPLAY"))
+	if err != nil {
+		return errors.New("it is already running")
+	}
+	defer one.Close()
+	if os.Getenv(again) == "" {
+		go a.settle()
+	}
+	badge, err := newBadge()
+	if err != nil {
+		return err
+	}
+	a.badge = badge
+
+	c, err := ui.Connect()
+	if err != nil {
+		return err
+	}
+	if a.keys, err = newKeys(c); err != nil {
+		return err
+	}
+	bound := map[xproto.Keycode]string{} // the folders of the models
+	for _, b := range binds {
+		if b.key == "" {
+			continue
+		}
+		sym, ok := keyNames[b.key]
+		if !ok {
+			return fmt.Errorf("unknown key %q", b.key)
+		}
+		codes := a.keys.codesOf(sym)
+		if len(codes) == 0 {
+			return fmt.Errorf("the keyboard has no %s", b.key)
+		}
+		for _, code := range codes {
+			bound[code] = modelDir(a.dir, b.model)
+		}
+	}
+	events := make(chan ui.XkbEvent, 64)
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		for {
+			ev, err := c.WaitForEvent()
+			if ev == nil && err == nil {
+				return
+			}
+			if k, ok := ev.(ui.XkbEvent); ok && k.Down {
+				select {
+				case events <- k:
+				default:
+				}
+			}
+		}
+	}()
+	a.spare = time.NewTimer(time.Hour)
+	a.spare.Stop()
+	for {
+		select {
+		case <-gone:
+			return fmt.Errorf("the X server is gone")
+		case <-a.spare.C:
+			if a.model != nil {
+				return a.restart() // gives back all the memory
+			}
+		case <-a.hup:
+			if _, err := readConfig(a.config); err != nil {
+				log.Print("config not reloaded: ", err)
+				continue
+			}
+			return a.restart()
+		case ev := <-events:
+			model, ok := bound[ev.Key]
+			if !ok {
+				continue
+			}
+			dev, ok := a.keys.heldOn(ev.Key)
+			if !ok || !a.heldAlone(dev, ev.Key) {
+				continue
+			}
+			a.spare.Stop()
+			if err := a.dictate(dev, ev.Key, model); err != nil {
+				log.Print(err)
+				a.badge.show(failed, 0)
+				time.Sleep(1200 * time.Millisecond)
+			}
+			a.badge.hide()
+			a.spare.Reset(a.idle)
+			// Of the keys pressed meanwhile, only the last can still be held.
+			for len(events) > 1 {
+				<-events
+			}
+		}
+	}
+}
+
+func (a *App) restart() error {
+	os.Setenv(again, "1")
+	return syscall.Exec(a.exe, append([]string{a.exe}, os.Args[1:]...), os.Environ())
+}
+
+const again = "AURA_DICTATE_AGAIN"
+
+// settle sets the level of the microphone at login. The sound server may still be starting then, and
+// can bring back an old level late, so the new one has to stay for a while.
+func (a *App) settle() {
+	if a.level == "" {
+		return
+	}
+	for ok, n := 0, 0; ok < 5 && n < 60; n++ {
+		out, _ := exec.Command("wpctl", "get-volume", source).Output()
+		var now float64
+		want, _ := strconv.ParseFloat(a.level, 64)
+		if _, err := fmt.Sscanf(string(out), "Volume: %f", &now); err == nil && math.Abs(now-want) < .01 {
+			ok++
+		} else {
+			ok = 0
+			exec.Command("wpctl", "set-volume", source, a.level).Run()
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+const source = "@DEFAULT_AUDIO_SOURCE@"
+
+func (a *App) heldAlone(dev byte, code xproto.Keycode) bool {
+	for end := time.Now().Add(holdTime); time.Now().Before(end); time.Sleep(pollTime) {
+		if _, alone := a.keys.hold(dev, code); !alone {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) unload() {
+	if a.model != nil {
+		a.model.Close()
+		a.model = nil
+	}
+}
+
+func (a *App) load(dir string) error {
+	if a.model != nil && a.loaded == dir {
+		return nil
+	}
+	a.unload()
+	m, err := loadModel(dir, a.lang)
+	if err == nil {
+		a.model, a.loaded = m, dir
+	}
+	return err
+}
+
+// dictate records while the key is held, and types the text. Another key
+// cancels it: then the user wanted a shortcut.
+func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
+	if a.level != "" {
+		if out, err := exec.Command("wpctl", "set-volume", source, a.level).CombinedOutput(); err != nil {
+			log.Printf("cannot set the microphone level: %v: %s", err, out)
+		}
+	}
+	cmd := exec.Command(a.rec[0], a.rec[1:]...)
+	cmd.Stderr = os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if err := a.keys.shareLayouts(dev); err != nil {
+		log.Print(err)
+	}
+	audio := make(chan []float32, 20*60*10) // enough for maxTime
+	level := make(chan float64, 1)
+	recDone := make(chan int, 1)
+	go func() {
+		recDone <- readAudio(out, audio, level)
+		close(audio)
+	}()
+
+	type result struct {
+		text string
+		err  error
+	}
+	done := make(chan result, 1)
+	typed := ""
+	var typeErr error
+	write := func(text string, final bool) {
+		text = wrap(text, a.tag, final)
+		back, add := change(typed, text)
+		if err := a.keys.typeText(back, add); err != nil {
+			typeErr = err
+		}
+		typed = text
+	}
+	go func() {
+		if err := a.load(model); err != nil {
+			for range audio {
+			}
+			done <- result{err: err}
+			return
+		}
+		done <- result{text: a.model.Transcribe(audio, func(s string) { write(s, false) })}
+	}()
+
+	stop := func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+	}
+	canceled, ended := false, false
+	samples := 0
+	limit := time.After(maxTime)
+	tick := time.NewTicker(pollTime)
+	defer tick.Stop()
+	for held := true; held; {
+		select {
+		case l := <-level:
+			a.badge.show(listening, l)
+		case samples = <-recDone:
+			held, ended = false, true
+		case <-limit:
+			held = false
+		case <-tick.C:
+			down, alone := a.keys.hold(dev, code)
+			canceled = down && !alone
+			held = alone
+		}
+	}
+	if !ended {
+		if !canceled {
+			time.Sleep(tailTime)
+		}
+		stop()
+		samples = <-recDone
+	}
+	cmd.Wait()
+	a.badge.show(thinking, 0)
+	r := <-done
+	switch {
+	case r.err != nil:
+		return r.err
+	case samples == 0:
+		return fmt.Errorf("no sound from %q", strings.Join(a.rec, " "))
+	case typed == "" && (canceled || r.text == ""):
+		return nil
+	}
+	write(r.text, true)
+	return typeErr
+}
+
+// wrap puts the text between tags. The closing one, and a space, come only
+// when the text is final. Without text there are no tags.
+func wrap(text, tag string, final bool) string {
+	if text == "" {
+		return ""
+	}
+	if tag != "" {
+		text = "<" + tag + ">" + text
+		if final {
+			text += "</" + tag + ">"
+		}
+	}
+	if final {
+		text += " "
+	}
+	return text
+}
+
+// change tells how many characters to delete and what to add, to turn the
+// typed text into the wanted one.
+func change(typed, want string) (back int, add string) {
+	n := 0
+	for n < len(typed) && n < len(want) {
+		a, size := utf8.DecodeRuneInString(typed[n:])
+		b, _ := utf8.DecodeRuneInString(want[n:])
+		if a != b {
+			break
+		}
+		n += size
+	}
+	return utf8.RuneCountInString(typed[n:]), want[n:]
+}
+
+// readAudio passes on the sound and its loudness, and counts the samples.
+func readAudio(r io.Reader, audio chan<- []float32, level chan<- float64) (samples int) {
+	buf := make([]byte, 2*sampleRate/20) // 50 ms
+	for {
+		n, err := io.ReadFull(r, buf)
+		x := make([]float32, n/2)
+		sum := 0.0
+		for i := range x {
+			v := float64(int16(binary.LittleEndian.Uint16(buf[2*i:]))) / 32768
+			x[i] = float32(v)
+			sum += v * v
+		}
+		if len(x) > 0 {
+			samples += len(x)
+			audio <- x
+			db := 10 * math.Log10(sum/float64(len(x))+1e-9)
+			select {
+			case level <- (db + 55) / 40:
+			default:
+			}
+		}
+		if err != nil {
+			return samples
+		}
+	}
+}
+
+func (a *App) transcribeFile(name string) error {
+	for _, model := range []string{"live", "after"} {
+		f, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		audio := make(chan []float32, 1<<14)
+		go func() {
+			readAudio(f, audio, nil)
+			f.Close()
+			close(audio)
+		}()
+		start := time.Now()
+		if err := a.load(modelDir(a.dir, model)); err != nil {
+			return err
+		}
+		loaded := time.Since(start)
+		text := a.model.Transcribe(audio, func(string) {})
+		fmt.Printf("%s: load %.1fs, work %.1fs: %s\n", model, loaded.Seconds(), (time.Since(start) - loaded).Seconds(), text)
+	}
+	a.unload()
+	return nil
+}

@@ -4,6 +4,8 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -63,5 +65,19 @@ func BenchmarkFill(b *testing.B) {
 	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
 	for b.Loop() {
 		RoundRect(img, img.Rect, 0, color.NRGBA{R: 1, G: 2, B: 3, A: 255})
+	}
+}
+
+func TestBoldOf(t *testing.T) {
+	d := t.TempDir()
+	for _, n := range []string{"A-Regular.ttf", "A-Bold.ttf", "B.ttf", "B-Bold.ttf", "C-Roman.otf", "C-Bold.otf", "D.ttf"} {
+		if err := os.WriteFile(filepath.Join(d, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for in, want := range map[string]string{"A-Regular.ttf": "A-Bold.ttf", "B.ttf": "B-Bold.ttf", "C-Roman.otf": "C-Bold.otf", "D.ttf": "D.ttf"} {
+		if got := boldOf(filepath.Join(d, in)); got != filepath.Join(d, want) {
+			t.Errorf("%s gave %s", in, got)
+		}
 	}
 }

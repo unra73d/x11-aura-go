@@ -5,9 +5,11 @@ import (
 	"image"
 	"log"
 	"runtime/debug"
+	"time"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -191,6 +193,20 @@ func (b *Box) choose() {
 	b.Close()
 }
 
+// shoot takes a screenshot with the window in it. The keys do not get to the
+// session while the window is open, so its own hotkey cannot do this.
+func (b *Box) shoot() {
+	xproto.UngrabKeyboard(b.x.Conn, 0)
+	xproto.UngrabPointer(b.x.Conn, 0)
+	b.x.Sync()
+	if err := apps.Start("", "aura-shot"); err != nil {
+		log.Print(err)
+	} else {
+		time.Sleep(500 * time.Millisecond) // it reads the screen first
+	}
+	b.Close()
+}
+
 func (b *Box) icon(c *Choice) *image.RGBA {
 	img, ok := b.icons[c]
 	if !ok {
@@ -259,6 +275,8 @@ func (b *Box) key(e xproto.KeyPressEvent) {
 		b.draw()
 	case k.Sym == ui.KeyEscape:
 		b.Close()
+	case k.Sym == ui.KeyPrint:
+		b.shoot()
 	case k.Sym == ui.KeyReturn:
 		b.choose()
 	case k.Sym == ui.KeyDown, k.Sym == ui.KeyTab && !k.Shift:

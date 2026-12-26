@@ -89,6 +89,18 @@ func (x *X) Code(sym uint32) xproto.Keycode {
 	return 0
 }
 
+// PlainSym is the symbol of a key without Shift, in the layout that has the Latin letters.
+func (x *X) PlainSym(code xproto.Keycode) uint32 {
+	r, err := xproto.GetKeyboardMapping(x.Conn, code, 1).Reply()
+	if err != nil || len(r.Keysyms) == 0 {
+		return 0
+	}
+	if s := r.Keysyms; s[0] > 0x7e && s[0] < 0xfe00 && len(s) > 2 && s[2] > 0 && s[2] <= 0x7e {
+		return uint32(s[2])
+	}
+	return uint32(r.Keysyms[0])
+}
+
 // Grab makes a combination ours in all windows, whatever Caps Lock and Num Lock are.
 func (x *X) Grab(mods uint16, code xproto.Keycode) error {
 	if code == 0 {

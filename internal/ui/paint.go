@@ -13,6 +13,12 @@ var Red = color.NRGBA{R: 0xff, G: 0x7b, B: 0x72, A: 0xff}
 
 func Fade(c color.NRGBA, a uint8) color.NRGBA { c.A = a; return c }
 
+// Bright keeps the hue and makes the colour shine.
+func Bright(c color.NRGBA) color.NRGBA {
+	f := 255 / float64(max(c.R, c.G, c.B, 1))
+	return color.NRGBA{R: uint8(float64(c.R)*f + .5), G: uint8(float64(c.G)*f + .5), B: uint8(float64(c.B)*f + .5), A: 255}
+}
+
 // Paint draws the controls of a window and knows where they are. All spots are
 // made again with every picture.
 type Paint struct {

@@ -1,0 +1,21 @@
+# Dictation. Reload with: pkill -HUP -x aura-listen
+
+# The key to hold: Control_R, Control_L, Alt_R, Alt_L, Super_R, Super_L, Shift_R, Shift_L or ISO_Level3_Shift
+key = Control_R
+
+# live types while you speak. after hears whole phrases: it is slower and more exact.
+# Or a folder with another transducer model of sherpa-onnx, or its name in ~/.local/share/aura/models
+model = live
+
+# For the live model: auto, uk-UA, en-US and others
+language = auto
+
+# Puts the text between <dictated> and </dictated>, so that a chat with an AI knows that it was spoken.
+# Empty for plain text
+tag =
+
+# The level of the microphone, set again before every recording. Above 1 is a boost. Empty leaves it alone
+level =
+
+# Minutes without speech before the memory is freed
+idle = 3

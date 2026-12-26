@@ -1,0 +1,62 @@
+# The Aura desktop. Read again with: aura-session reload
+
+# The window manager and the compositor: a command, or auto for one that is
+# installed. The compositor can also be none.
+wm = auto
+compositor = auto
+
+# Our own programs
+dock = true
+# A bar at the top with the title, the clock, the widgets and the tray
+panel = false
+notify = true
+run = true
+clip = true
+# Alt+Tab
+switch = true
+# Asks for the password when a program needs an administrator
+auth = true
+glow = true
+# Types what you say, and reads text aloud. Turning them on downloads their models: 0.5 GB for each
+listen = false
+frieren = false
+# For example: -split, or -edge top. See aura-glow -h
+glow_args =
+
+# A PNG or JPEG file. The colour is used without one.
+wallpaper =
+wallpaper_color = #20242c
+
+# What locks the screen: greeter for the login screen of LightDM, a command such as i3lock, or none.
+# auto takes the login screen if it can, or else a locker that is installed
+locker = auto
+lock_on_sleep = true
+# Minutes without input, or 0 for never. Players and browsers can hold it off
+lock_after = 15
+screen_off = 10
+battery_warning = true
+
+# The look of other programs. gtk_theme is a folder in /usr/share/themes, and
+# gtk_font is for example: Noto Sans 11. dpi makes their text larger: 96 is normal
+dark = true
+gtk_theme =
+gtk_font =
+dpi =
+
+# Keyboard layouts, such as us,ua. Empty: leave them as they are
+keyboard =
+# For example grp:alt_shift_toggle or grp:caps_toggle
+keyboard_options =
+
+# Volume, brightness and player keys
+media_keys = true
+# Your own hotkeys: key.<keys> = command, or none
+key.print = aura-shot
+key.shift+print = aura-shot -window
+key.super+l = aura-session lock
+key.super+e = aura-files
+
+# Programs that ask to start at login, from ~/.config/autostart and /etc/xdg/autostart
+xdg_autostart = true
+# Your own commands, one per line
+# autostart = nm-applet

@@ -25,6 +25,9 @@ func xdg(env, fallback string) string {
 // UserDir is where all programs keep their settings.
 func UserDir() string { return xdg("XDG_CONFIG_HOME", ".config") }
 
+// DataDir is where all programs keep what they have downloaded.
+func DataDir() string { return xdg("XDG_DATA_HOME", ".local/share") }
+
 // Dir is ~/.config/aura.
 func Dir() string { return filepath.Join(UserDir(), "aura") }
 

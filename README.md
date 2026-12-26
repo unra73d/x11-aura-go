@@ -1,26 +1,34 @@
 # Aura
 
-A small desktop for X11, written in Go. The programs are static: they need no GTK, Qt, Cairo or other
-system libraries, and talk to the X server directly.
+A small desktop for X11, written in Go. It is one static program, `aura`: it needs no GTK, Qt, Cairo or
+other system libraries, and talks to the X server directly. The names below are links to it, and
+`aura dock` is the same as `aura-dock`.
 
 | Program | What it does |
 |---|---|
 | [aura-session](#aura-session) | starts everything at login, and starts again what crashes |
-| [aura-dock](#aura-dock) | a dock with windows, widgets and a tray |
+| [aura-dock](#aura-dock) | a dock with windows, widgets and a tray, and a panel |
 | [aura-run](#aura-run) | finds and starts programs |
+| [aura-switch](#aura-switch) | switches between windows |
 | [aura-notify](#aura-notify) | shows notifications |
 | [aura-files](#aura-files) | a file manager |
 | [aura-clip](#aura-clip) | remembers what was copied |
 | [aura-shot](#aura-shot) | takes pictures of the screen |
 | [aura-auth](#aura-auth) | asks for the password when a program needs an administrator |
 | [aura-settings](#aura-settings) | a window for the settings |
+| [aura-menu](#aura-menu) | the menus of the desktop and of the windows |
 | [aura-glow](#aura-glow) | a glow at the edge of the screen that follows the sound |
+
+Two processes are always there. One is the session. The other one, `aura desktop`, holds the dock, the
+panel, the notifications, the launcher, the window switcher, the clipboard history and the glow. When one
+of these crashes, it alone starts again. If the whole process falls, the session starts it again, and the
+windows stay. The password dialog has a process of its own, and the others run only while they are used.
 
 The window manager, the compositor and the screen locker are not part of it: Aura uses the ones that are
 installed. Wi-Fi, sound and disks belong to the services of the system.
 
-This repository also has [dictate](#dictate), which types what you say, and [tts](#tts), which reads
-text aloud. They work offline and on any X11 desktop.
+This repository also has [aura-listen](#aura-listen), which types what you say, and
+[aura-frieren](#aura-frieren), which reads text aloud. They work offline and on any X11 desktop.
 
 ## Install
 
@@ -28,6 +36,11 @@ text aloud. They work offline and on any X11 desktop.
     sudo apt install ./dist/aura-desktop_*.deb
 
 Then log out and choose Aura on the login screen. Your old desktop stays there too.
+
+Dictation and the voice are in the package only if their libraries are there. This downloads them,
+together with the models, and needs gcc, curl, bzip2 and Python:
+
+    ./setup.sh listen frieren
 
 It needs Go 1.27.5 or newer to build, and an X server, D-Bus and a window manager such as Openbox to run.
 For transparency and the glow it needs a compositor: `xcompmgr`, or `picom`, which also prevents tearing.
@@ -38,10 +51,9 @@ To try it without installing, run `./build.sh` and put this into `~/.xinitrc`, t
 
 ## Config
 
-The settings are in `~/.config/aura`: `session`, `dock`, `run`, `notify`, `clip`, `files`, `monitors`
-and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
-After an edit by hand, run `aura-session reload` for `session`, and `pkill -HUP -x aura-dock` (or
-`aura-run`, `aura-notify`) for the others.
+The settings are in `~/.config/aura`: `session`, `dock`, `panel`, `run`, `switch`, `notify`, `clip`, `files`,
+`monitors` and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
+After an edit by hand, run `aura-session reload`. For `listen` it is `pkill -HUP -x aura-listen`.
 
 The config of fridock, the old name of the dock, is taken over on the first start.
 
@@ -50,15 +62,20 @@ The config of fridock, the old name of the dock, is taken over on the first star
     aura-session logout          # also reload, lock, suspend, reboot and poweroff
 
 - `wm`, `compositor` and `locker` are commands, or `auto`, which looks for common ones.
-- When the window manager exits normally, for example from its own menu, the session ends.
+- When the window manager exits normally, the session ends.
+- Openbox runs with a copy of your `rc.xml`, where its menus are replaced by [aura-menu](#aura-menu). Your
+  file does not change. After an edit run `aura-session reload`. Set `wm` to a command with options, such
+  as `openbox --sm-disable`, to keep the menus of Openbox.
 - When it crashes, it starts again and the windows stay.
 - `autostart = command` starts your own programs. Those in `~/.config/autostart` start too. The
-  autostart file of Openbox is not used, so move its lines here. For example, for dictation:
-  `autostart = ~/projects/aura/dictate/start.sh`
+  autostart file of Openbox is not used, so move its lines here.
 - At logout all windows are asked to close. If one stays open, for example because it asks about an
   unsaved file, you can decide. `aura-session logout now` does not wait.
 - The screen locks before the computer sleeps, and after `lock_after` minutes without input, if a locker
   is installed, such as `i3lock`. Players and browsers can hold it off while a video runs.
+- With LightDM, locking shows its login screen, and logging in there brings you back. The locker still
+  covers the session behind it, so it has to be installed too. `locker = i3lock` uses only the locker.
+- `loginctl lock-session` and switching to another user cover the session as well.
 - `key.super+t = xterm` makes a hotkey. The keys for volume, brightness and players work by themselves.
 - New monitors go to the right. An arrangement from the settings is remembered for each set of monitors.
 - `dark`, `gtk_theme`, `gtk_font` and `dpi` go to GTK programs and browsers. Qt programs have their own
@@ -66,17 +83,38 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
 # aura-run
 
-Super+Space opens it. Type a part of a name, or any command. It finds programs also when you type in
+Alt+Space opens it. Type a part of a name, or any command. It finds programs also when you type in
 the wrong keyboard layout: `ашку` finds Firefox. What you use often comes first. It can also lock the
 screen, sleep, log out, restart and shut down.
 
 `aura-run -show` opens it from a script or a key of the window manager.
+
+# aura-menu
+
+A right click on the desktop opens programs, settings and ways to leave. A right click on the title bar
+of a window minimizes, maximizes or closes it. A middle click on the desktop lists the windows.
+
+`aura-session` connects these to Openbox. In another window manager, bind `aura-menu desktop`,
+`aura-menu window` and `aura-menu windows` yourself.
+
+# aura-switch
+
+Hold Alt and press Tab. The window you used last comes first, so a short Alt+Tab goes back to it. Shift
+goes the other way. The arrow keys and the mouse work too, Delete closes the chosen window, and Escape
+changes nothing. `key` in the config sets another hotkey.
+
+It takes Alt+Tab before the window manager does. `switch = false` in `session` leaves it to the window manager.
 
 # aura-notify
 
 A click closes a notification, or opens what it is about. The middle and right buttons only close it.
 Time stops while the pointer is on it. Critical ones stay until you close them. `quiet = true` shows
 only those.
+
+A notification has an aura, and it is also its clock: it bursts when the notification comes and fades
+while the time runs out. The pointer brings it back. The colour is that of the icon, white for an icon
+without colours and red for critical ones. `aura = accent` takes the colour of the theme, and
+`aura = none` turns the light off. It needs a compositor.
 
 # aura-files
 
@@ -92,6 +130,8 @@ Type to find something in the folder, also in the wrong keyboard layout. The usu
 | Ctrl+Z | Undo the last move, renaming or throwing away |
 | F2, Ctrl+Shift+N, F4 | Rename, new folder, terminal |
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
+
+A file that no program is known for asks which one to use, from a list of the installed ones.
 
 - Files can be dragged between windows and programs. On the same disk they are moved, and to another one
   copied. With Ctrl they are always copied.
@@ -123,7 +163,11 @@ With polkit 127 and newer it uses the socket of the helper, which is not tested 
 
     aura-settings -page Dock
 
-All settings are saved right away. Arrow keys, Tab, Space and Enter work too.
+All settings are saved right away. Type to find a setting on any page. Arrow keys, Tab, Space and Enter
+work too, Delete removes a line of a list, and Alt with the arrow keys moves it.
+
+Themes, colours, wallpapers, fonts, programs and keyboard layouts are chosen from what is there. To
+change a hotkey, click it and press the new keys. "Reset" beside a setting brings its usual value back.
 
 A new arrangement of the monitors goes back after 15 seconds unless you keep it.
 
@@ -137,6 +181,10 @@ Not there yet: the pointer and the touchpad.
 |---|---|
 | Left click | Start the app, focus it, switch to its next window, or minimize its only window |
 | Middle click | Start another instance |
+| Drag along the dock | Change the order. An app that is only running stays in the dock from then on |
+| Drag away from the dock | Remove the app or the widget |
+| Pointer on an icon | Pictures of its windows: click one to go to it, or its cross to close it |
+| Left click on the clock | A calendar. The wheel and the arrows turn the months, and a click on the name comes back |
 | Right click | Menu |
 | Wheel | Switch between the app's windows |
 | Left click on the keyboard widget | Next layout |
@@ -183,6 +231,23 @@ Only one tray can run at a time; if there is another one, the dock leaves it alo
 `icon.<id>` and `menu.<id>` work for tray icons too, where the id is the one the
 program reports.
 
+### Panel
+
+`panel = true` in the file `session` shows a bar at the top with a menu, the title of the active window,
+the clock, the widgets and the tray. A right click on the title opens the menu of the window. It is a
+second copy of the dock, `aura-dock -panel`, with its own file `panel`:
+
+    position = top          # or bottom
+    height = 28
+    menu = true
+    title = true
+    clock_center = true
+    autohide = false
+    item = wifi
+
+The widgets that are in the panel are left out of the dock, and the tray moves to the panel. They come
+back when the panel is off. Programs that look for a tray only when they start need a restart after that.
+
 ### Wi-Fi
 
 `item = wifi` shows whether Wi-Fi is connected. Opening its menu starts a scan.
@@ -220,7 +285,9 @@ without an icon gets a tile with the first letter of its name.
 
 ### Limits
 
-No drag and drop: the dock is edited in `aura-settings` or the config file.
+Icons cannot be dragged into the dock from other programs, and the small icons of the tray cannot be moved.
+The pictures of windows need a compositor. A minimized window shows its last picture, or its icon if
+there is none yet. `previews = false` turns them off.
 The edge trigger is off while a fullscreen window is active.
 
 # aura-glow
@@ -257,37 +324,37 @@ the microphone. It takes a few seconds of playing to learn how loud that is.
 
 To see the glow without playing anything, feed it a made-up tune:
 
-    aura-glow -record "python3 cmd/aura-glow/test/music.py"
+    aura-glow -record "python3 internal/glow/test/music.py"
 
-# dictate
+# aura-listen
 
-The programs below are for Linux on x86-64. The models are not in the repository: `dictate` downloads
-1 GB and `tts` 0.8 GB. The script checks every file and downloads each only once.
+Hold a key, speak, and the text appears in the focused window. Nothing is sent to the internet. While it
+listens, light goes out from the microphone at the bottom of the screen with your voice.
 
-    ./setup.sh dictate tts
+It is off at first. Turn it on in the settings, on the page Voice: that downloads the model, about 0.5 GB,
+into `~/.local/share/aura`. An interrupted download goes on where it stopped. The settings are in
+`~/.config/aura/listen`:
 
-Hold a key, speak, and the text appears in the focused window. Nothing is sent to the internet.
-`dictate/start.sh` starts it with these settings:
-
-| Setting | Value |
+| Setting | |
 |---|---|
-| Key | right Ctrl, held |
-| Language | Ukrainian (`-lang uk-UA`) |
-| Microphone level | 2.50, or `VOLUME` from the environment |
-| Text | between `<dictated>` and `</dictated>` |
+| `key` | the key to hold, right Ctrl at first |
+| `model` | `live`, or the name of a folder in `~/.local/share/aura/models` with another transducer model of sherpa-onnx |
+| `language` | `auto`, `uk-UA`, `en-US` and others |
+| `tag` | `dictated` puts the text between `<dictated>` and `</dictated>`, for a chat with an AI. Empty: plain text |
+| `level` | the level of the microphone, set again before every recording. Above 1 it is a boost. Empty leaves it alone |
+| `idle` | minutes without speech before the memory is freed |
 
-The level is set again before every recording, because browsers and other programs change it. Above 1
-it is a boost, which quiet built-in microphones need. If speech is misheard, try another level.
+It needs PipeWire with `pw-record` and `wpctl`, and `xkbcomp`, and runs on x86-64.
 
-`dictate -h` lists all options. It needs PipeWire with `pw-record` and `wpctl`, and `xkbcomp`.
+# aura-frieren
 
-# tts
+    aura-frieren "Привіт"              # Ukrainian
+    aura-frieren "Hello there"         # English, in the same voice
+    aura-frieren -l de "Guten Tag"     # another language
+    aura-frieren -e curious "Справді?" # with an emotion
+    aura-frieren -h                    # all options
 
-    tts/tts.sh "Привіт"              # Ukrainian
-    tts/tts.sh "Hello there"         # English, in the same voice
-    tts/tts.sh -l de "Guten Tag"     # another language
-    tts/tts.sh -e curious "Справді?" # with an emotion
-    tts/tts.sh -h                    # all options
+It is off at first too, on the same page of the settings, and downloads about 0.5 GB.
 
 By default it speaks with the voice `siren`, at speed 1.3, in the emotion `sad`. `TTS_VOICE`,
 `TTS_SPEED` and `TTS_EMOTION` change that. It needs PipeWire with `pw-play`, and Perl.
@@ -296,11 +363,11 @@ By default it speaks with the voice `siren`, at speed 1.3, in the emotion `sad`.
 
 | Used for | Model or library | Licence |
 |---|---|---|
-| dictate, while speaking | NVIDIA Nemotron 3.5 ASR Streaming 0.6B | see [its page](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) |
-| dictate, after speaking | NVIDIA Parakeet TDT 0.6B v3 | CC BY 4.0 |
-| tts, Ukrainian | [liltts](https://github.com/skypro1111/liltts) | MIT, its code Apache 2.0 |
-| tts, English | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai | CC BY 4.0 |
-| tts, other languages | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | see its page |
+| aura-listen, while speaking | NVIDIA Nemotron 3.5 ASR Streaming 0.6B | see [its page](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) |
+| aura-listen, by phrases (only with `setup.sh`) | NVIDIA Parakeet TDT 0.6B v3 | CC BY 4.0 |
+| aura-frieren, Ukrainian | [liltts](https://github.com/skypro1111/liltts) | MIT, its code Apache 2.0 |
+| aura-frieren, English | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai | CC BY 4.0 |
+| aura-frieren, other languages | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | see its page |
 | all models | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Apache 2.0, MIT |
 
-`tts/liltts` contains a Go port of the text rules of liltts; see its [NOTICE](tts/liltts/NOTICE).
+`frieren/liltts` contains a Go port of the text rules of liltts; see its [NOTICE](frieren/liltts/NOTICE).

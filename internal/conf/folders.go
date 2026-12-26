@@ -7,6 +7,10 @@ import (
 	"strings"
 )
 
+// SessionKeys are the hotkeys of the session when its config does not change them.
+var SessionKeys = map[string]string{"print": "aura-shot", "shift+print": "aura-shot -window", "super+l": "aura-session lock",
+	"super+e": "aura-files"}
+
 // UserFolder finds a folder such as PICTURES, which can have a name in the user's language.
 func UserFolder(name, fallback string) string {
 	f, err := os.Open(filepath.Join(UserDir(), "user-dirs.dirs"))
