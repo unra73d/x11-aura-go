@@ -92,10 +92,7 @@ func Run(p *part.Part, path string, panel bool) error {
 	if err := firstRun(path, panel); err != nil {
 		log.Print("no config written: ", err)
 	}
-	cfg, err := load(path)
-	if err != nil {
-		return err
-	}
+	cfg := conf.Logged(load(path))
 	d, err := newDock(p, cfg, path)
 	if err != nil {
 		return err
@@ -132,11 +129,7 @@ func Run(p *part.Part, path string, panel bool) error {
 				d.schedule()
 			}
 		case <-p.Reload:
-			cfg, err := load(d.path)
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
-			}
+			cfg := conf.Logged(load(d.path))
 			d.hide()
 			d.cfg = cfg
 			d.apply()

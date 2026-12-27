@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"os/user"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/unra73d/x11-aura-go/internal/part"
@@ -24,6 +26,7 @@ const (
 	agentFace  = polkit + ".AuthenticationAgent"
 	agentPath  = dbus.ObjectPath("/org/aura/AuthenticationAgent")
 	cancelName = polkit + ".Error.Cancelled"
+	busDriver  = "org.freedesktop.DBus"
 )
 
 // agent is what polkit calls.
@@ -63,9 +66,17 @@ func serve(p *part.Part, pid int) error {
 	p.Defer(func() { conn.Close() }) // polkit then forgets the agent
 	a := newAgent(p, conn, dialogProcess)
 	p.Defer(a.cancelAll)
+	signals := make(chan *dbus.Signal, 8)
+	conn.Signal(signals)
+	// Asked for before we register, so that no restart of polkit is missed.
+	if err := conn.AddMatchSignal(dbus.WithMatchSender(busDriver), dbus.WithMatchMember("NameOwnerChanged"),
+		dbus.WithMatchArg(0, polkit)); err != nil {
+		return err
+	}
 	if err := a.register(pid); err != nil {
 		return err
 	}
+	p.Go(func() { a.follow(signals, func() error { return a.register(pid) }) })
 	for {
 		select {
 		case <-p.Done():
@@ -79,6 +90,38 @@ func serve(p *part.Part, pid int) error {
 
 func newAgent(p *part.Part, conn *dbus.Conn, show func(context.Context, *request) error) *agent {
 	return &agent{p: p, conn: conn, show: show, turn: make(chan struct{}, 1), waiting: map[string]context.CancelFunc{}}
+}
+
+// follow registers again when polkit has been restarted, as the new one knows nothing of us.
+func (a *agent) follow(signals <-chan *dbus.Signal, register func() error) {
+	var again <-chan time.Time
+	var wait time.Duration
+	for {
+		select {
+		case <-a.p.Done():
+			return
+		case s, ok := <-signals:
+			if !ok {
+				return
+			}
+			if s.Name != busDriver+".NameOwnerChanged" || s.Sender != busDriver || len(s.Body) != 3 || s.Body[0] != polkit {
+				continue
+			}
+			again = nil
+			if s.Body[1] != "" {
+				a.cancelAll() // nobody waits for these answers any more
+			}
+			if s.Body[2] != "" {
+				again, wait = time.After(0), time.Second
+			}
+		case <-again:
+			again = nil
+			if err := register(); err != nil {
+				log.Print("auth: ", err) // it may not be ready yet
+				again, wait = time.After(wait), min(2*wait, time.Minute)
+			}
+		}
+	}
 }
 
 // dialogProcess runs "aura-auth -ask". The request goes through a pipe, as others can read arguments.

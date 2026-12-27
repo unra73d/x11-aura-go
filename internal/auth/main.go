@@ -66,10 +66,7 @@ func ask() error {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(1)
 	}()
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		theme = conf.DefaultTheme()
-	}
+	theme := conf.Logged(conf.LoadTheme())
 	x, err := ui.Open()
 	if err != nil {
 		return err

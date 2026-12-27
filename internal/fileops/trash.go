@@ -28,13 +28,7 @@ type Trashed struct {
 // ErrNoTrash means that a disk has no place for a trash.
 var ErrNoTrash = errors.New("this disk has no trash")
 
-func homeTrash() string {
-	d := os.Getenv("XDG_DATA_HOME")
-	if !filepath.IsAbs(d) {
-		d = filepath.Join(conf.Home(), ".local/share")
-	}
-	return filepath.Join(d, "Trash")
-}
+func homeTrash() string { return filepath.Join(conf.DataDir(), "Trash") }
 
 // top is the folder where the disk of a path is mounted.
 func top(path string) (string, error) {
@@ -200,6 +194,9 @@ func trashes() (list []Move) { // From: the trash, To: its base
 	return list
 }
 
+// The lists of mounts write some letters of a path as octal numbers.
+var unescapeMount = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+
 // Mounts lists the folders where disks are, without those of the system.
 func Mounts() (list []string) {
 	b, err := os.ReadFile("/proc/self/mounts")
@@ -211,7 +208,7 @@ func Mounts() (list []string) {
 		if len(f) < 3 || !strings.HasPrefix(f[0], "/dev/") && f[2] != "tmpfs" && !strings.HasPrefix(f[2], "fuse") {
 			continue
 		}
-		p := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(f[1])
+		p := unescapeMount.Replace(f[1])
 		if !slices.Contains(list, p) && !within(p, "/proc") && !within(p, "/sys") {
 			list = append(list, p)
 		}

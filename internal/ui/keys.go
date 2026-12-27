@@ -22,11 +22,20 @@ const (
 	KeyEnd       = 0xff57
 	KeyDelete    = 0xffff
 	KeyPrint     = 0xff61
+	KeyCapsLock  = 0xffe5
 
 	keyLeftTab = 0xfe20
 	keyKPEnter = 0xff8d
 	keyKP0     = 0xffb0
 )
+
+// DoubleClick is the longest time between the two clicks of a double click, in milliseconds.
+const DoubleClick = 400
+
+// IsModifier tells that the keysym is of Shift and the like, which is pressed with another key.
+func IsModifier(sym uint32) bool {
+	return sym >= 0xffe1 && sym <= 0xffee || sym >= 0xfe00 && sym < 0xff00
+}
 
 // Key is a key press.
 type Key struct {

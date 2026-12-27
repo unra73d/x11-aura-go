@@ -109,3 +109,27 @@ func TestGivesUp(t *testing.T) {
 		t.Error("no error")
 	}
 }
+
+func TestCannotStart(t *testing.T) {
+	missing := func(mode string) *job {
+		return &job{name: "x", mode: mode, args: []string{"/no/such/program"}, wait: firstWait, longest: longWait}
+	}
+	desktop, keep, ask, once, stopping := missing(Keep), missing(Keep), missing(Ask), missing(Once), missing(Keep)
+	desktop.began = time.Now() // it has run before
+	stopping.stopping = true
+	k := &keeper{jobs: []*job{desktop, keep, ask, once, stopping}, sock: -1, born: make(chan struct{}, 1), log: func(string) {}}
+	for _, j := range k.jobs {
+		k.start(j)
+	}
+	if k.over || k.fail != "" || k.sock != -1 {
+		t.Error("the session ends:", k.fail, k.sock)
+	}
+	for i, j := range []*job{desktop, keep, ask} {
+		if j.at.IsZero() || j.wait != 2*firstWait {
+			t.Error("not tried again:", i, j.wait)
+		}
+	}
+	if !once.at.IsZero() || !stopping.at.IsZero() {
+		t.Error("tried again")
+	}
+}

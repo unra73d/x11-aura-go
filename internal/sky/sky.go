@@ -89,16 +89,12 @@ func Draw(name string, seed Seed, colors light.Palette, size image.Point) *image
 	return paint(name, seed, colors, size, 1)
 }
 
-// How strong the light is in the two pictures of a sky that moves. In a still one it is 1.
+// How strong the light is in the two pictures of a sky that moves. It goes from one to the other in some places.
+// In a still one it is 1.
 const (
 	Dim    = .42
 	Bright = 1.55
 )
-
-// Pair is the same sky with weak and with strong light. A moving sky goes from one to the other in some places.
-func Pair(name string, seed Seed, colors light.Palette, size image.Point) (dim, bright *image.RGBA) {
-	return paint(name, seed, colors, size, Dim), paint(name, seed, colors, size, Bright)
-}
 
 func paint(name string, seed Seed, colors light.Palette, size image.Point, strong float64) *image.RGBA {
 	d := dice{rand.NewChaCha8(seed)}

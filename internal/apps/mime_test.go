@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -74,5 +75,18 @@ func TestDesktopDefaults(t *testing.T) {
 	own, all := at(filepath.Join(home, "mimeapps.list")), at(filepath.Join(data, "applications/aura-mimeapps.list"))
 	if own < 0 || all < own || at(filepath.Join(data, "applications/mimeapps.list")) != all+1 {
 		t.Fatal(list)
+	}
+}
+
+func TestSetDefaultKeepsALink(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", d)
+	os.WriteFile(filepath.Join(d, "dotfile"), nil, 0o600)
+	os.Symlink("dotfile", filepath.Join(d, "mimeapps.list"))
+	if err := SetDefault("text/x", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, "dotfile")); !strings.Contains(string(b), "text/x=a.desktop") {
+		t.Errorf("the link was replaced, the file has %q", b)
 	}
 }

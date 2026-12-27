@@ -60,3 +60,17 @@ func TestFindCursor(t *testing.T) {
 		t.Error(p)
 	}
 }
+
+func TestFindCursorInDataDirs(t *testing.T) {
+	t.Setenv("XCURSOR_THEME", "mine")
+	for _, env := range []string{"XDG_DATA_HOME", "XDG_DATA_DIRS"} {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		t.Setenv("XDG_DATA_DIRS", t.TempDir())
+		p := filepath.Join(os.Getenv(env), "icons/mine/cursors/xterm")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, nil, 0o600)
+		if got := findCursor(t.TempDir(), []string{"xterm"}); got != p {
+			t.Errorf("%s: found %q", env, got)
+		}
+	}
+}

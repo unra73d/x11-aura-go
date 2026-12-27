@@ -44,7 +44,7 @@ func Program(part, name string) string {
 		self = p
 	}
 	for _, d := range []string{"../lib/aura", ".."} {
-		if p := filepath.Join(filepath.Dir(self), d, part, name); exists(p) {
+		if p := filepath.Join(filepath.Dir(self), d, part, name); conf.Exists(p) {
 			return p
 		}
 	}
@@ -55,5 +55,3 @@ func Program(part, name string) string {
 func OldStart(line string) bool {
 	return strings.HasSuffix(line, "/listen/start.sh") || strings.HasSuffix(line, "/dictate/start.sh")
 }
-
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }

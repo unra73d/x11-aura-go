@@ -2,11 +2,8 @@ package session
 
 import (
 	"log"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +11,8 @@ import (
 	"github.com/jezek/xgb/dpms"
 	"github.com/jezek/xgb/screensaver"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/dock"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -155,7 +154,7 @@ func (h holder) Lock() *dbus.Error { go h.i.lock(); return nil }
 func watchBattery(stop <-chan struct{}) {
 	warn := &warner{}
 	for {
-		pct, discharging, ok := battery("/sys/class/power_supply")
+		pct, _, discharging, ok := dock.Battery(dock.PowerSupply)
 		if !ok {
 			return
 		}
@@ -164,8 +163,8 @@ func watchBattery(stop <-chan struct{}) {
 			if at <= 5 {
 				urgency = 2
 			}
-			announce(0, "Battery is low", strconv.Itoa(pct)+"% left", "battery-caution", nil,
-				map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}, -1)
+			notice.Show(notice.Note{Title: "Battery is low", Body: strconv.Itoa(pct) + "% left", Icon: "battery-caution",
+				Hints: map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}})
 		}
 		select {
 		case <-stop:
@@ -191,23 +190,4 @@ func (w *warner) check(pct int, discharging bool) int {
 	}
 	w.last = warnAt[i]
 	return w.last
-}
-
-// battery adds up the batteries of the computer; those of mice and the like do not count.
-func battery(dir string) (pct int, discharging, ok bool) {
-	dirs, _ := filepath.Glob(filepath.Join(dir, "BAT*"))
-	sum, n := 0, 0
-	for _, d := range dirs {
-		c, err := readNumber(filepath.Join(d, "capacity"))
-		if err != nil {
-			continue
-		}
-		st, _ := os.ReadFile(filepath.Join(d, "status"))
-		discharging = discharging || strings.TrimSpace(string(st)) == "Discharging"
-		sum, n = sum+c, n+1
-	}
-	if n == 0 {
-		return 0, false, false
-	}
-	return sum / n, discharging, true
 }

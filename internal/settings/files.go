@@ -4,14 +4,13 @@ import (
 	"cmp"
 	"image"
 	"image/color"
-	_ "image/jpeg"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	aura "github.com/unra73d/x11-aura-go/internal/light"
@@ -26,19 +25,7 @@ func readFile(path string) string { b, _ := os.ReadFile(path); return string(b) 
 func dirExists(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }
 
 func shortPath(p string) string {
-	if h := conf.Home(); p == h || strings.HasPrefix(p, h+"/") {
-		p = "~" + p[len(h):]
-	}
-	return printable(p)
-}
-
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
-			return r
-		}
-		return '?'
-	}, s)
+	return ui.Printable(conf.Tilde(p))
 }
 
 // --- pictures ---
@@ -122,37 +109,23 @@ func (t *thumbs) work(ready func()) {
 }
 
 // smallPicture reads a picture and cuts it to the shape of size.
-func smallPicture(path string, size image.Point) *image.RGBA {
+func smallPicture(path string, size image.Point) (small *image.RGBA) {
+	defer func() {
+		if p := recover(); p != nil { // a broken file must not end the program
+			log.Printf("%s: %v", path, p)
+			small = nil
+		}
+	}()
 	if sky.Is(path) {
 		theme, _ := conf.LoadTheme()
 		return sky.Draw(path, sky.Own(), aura.Of(theme), size)
 	}
-	f, err := os.Open(path)
+	src, err := ui.ReadImage(path)
 	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	if c, _, err := image.DecodeConfig(f); err != nil || c.Width*c.Height > 100e6 || c.Width*c.Height == 0 {
-		return nil
-	}
-	f.Seek(0, 0)
-	src, _, err := image.Decode(f)
-	if err != nil {
-		return nil
-	}
-	b := src.Bounds()
-	if b.Dx()*size.Y > b.Dy()*size.X {
-		cut := (b.Dx() - b.Dy()*size.X/size.Y) / 2
-		b.Min.X, b.Max.X = b.Min.X+cut, b.Max.X-cut
-	} else {
-		cut := (b.Dy() - b.Dx()*size.Y/size.X) / 2
-		b.Min.Y, b.Max.Y = b.Min.Y+cut, b.Max.Y-cut
-	}
-	if b.Empty() {
 		return nil
 	}
 	dst := image.NewRGBA(image.Rectangle{Max: size})
-	draw.ApproxBiLinear.Scale(dst, dst.Rect, src, b, draw.Src, nil)
+	draw.ApproxBiLinear.Scale(dst, dst.Rect, src, ui.Cover(src.Bounds(), size), draw.Src, nil)
 	return dst
 }
 

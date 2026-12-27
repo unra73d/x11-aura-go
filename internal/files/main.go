@@ -8,8 +8,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -24,18 +24,14 @@ type Config struct {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme, Order: order{by: "name"}}
-	return c, conf.Load(conf.Path("files"), c.set)
+	c := &Config{Order: order{by: "name"}}
+	return c, conf.LoadThemed(conf.Path("files"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
 	switch k {
 	case "hidden":
-		c.Hidden, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Hidden, v)
 	case "sort":
 		switch v {
 		case "name", "size", "time":
@@ -44,21 +40,21 @@ func (c *Config) set(k, v string) (err error) {
 			err = fmt.Errorf("sort must be name, size or time")
 		}
 	case "reverse":
-		c.Order.down, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Order.down, v)
 	case "folders_first":
-		var first bool
-		first, err = strconv.ParseBool(v)
+		first := !c.Order.mixed
+		err = conf.SetBool(&first, v)
 		c.Order.mixed = !first
 	case "one_click":
-		c.OneClick, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.OneClick, v)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
+
+// stopTime is how long a closed window waits for its jobs.
+const stopTime = 5 * time.Second
 
 func Main() {
 	flag.Usage = func() {
@@ -92,10 +88,7 @@ func Main() {
 		}
 		dir = a
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Fatal(err)
-	}
+	cfg := conf.Logged(loadConfig())
 	if *save || *open {
 		pick = newChooser(*save, file)
 	}
@@ -114,6 +107,7 @@ func Main() {
 		select {
 		case ev, ok := <-events:
 			if !ok {
+				w.stop(stopTime)
 				return
 			}
 			w.handle(ev)
@@ -124,14 +118,17 @@ func Main() {
 			w.pulse()
 			w.dirty = true
 		case <-hup:
-			if cfg, err := loadConfig(); err == nil {
-				w.setTheme(cfg.Theme)
-				w.dirty = true
-			}
+			w.setTheme(conf.Logged(loadConfig()).Theme)
+			w.dirty = true
 		}
 		if w.dirty && len(events) == 0 {
 			w.draw()
 		}
+	}
+	if len(w.works) > 0 {
+		xproto.UnmapWindow(x.Conn, w.win) // the window goes at once, the cleaning up follows
+		x.Conn.Sync()
+		w.stop(stopTime)
 	}
 	if pick != nil {
 		for _, p := range pick.result {

@@ -53,10 +53,7 @@ func run(args []string) error {
 	signal.Notify(signals, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 	part.Frugal(2)
 
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		theme = conf.DefaultTheme()
-	}
+	theme := conf.Logged(conf.LoadTheme())
 	x, err := ui.Open()
 	if err != nil {
 		return err
@@ -91,9 +88,7 @@ func run(args []string) error {
 			if sig != syscall.SIGHUP {
 				return s.keep()
 			}
-			if t, err := conf.LoadTheme(); err == nil {
-				w.setTheme(t)
-			}
+			w.setTheme(conf.Logged(conf.LoadTheme()))
 		}
 		if len(events) == 0 {
 			w.draw()

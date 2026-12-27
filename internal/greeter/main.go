@@ -63,10 +63,7 @@ func run() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg, err := loadConfig(configPath)
-	if err != nil {
-		log.Print(err)
-	}
+	cfg := conf.Logged(loadConfig(configPath))
 	failed := func() {
 		if err := os.MkdirAll(filepath.Dir(mark), 0o700); err == nil {
 			os.WriteFile(mark, nil, 0o600)
@@ -94,15 +91,10 @@ func run() {
 
 // demo shows the window on this desktop, with a stand-in for LightDM.
 func demo(more int, small bool) error {
-	cfg, err := loadConfig(configPath)
-	if err != nil {
-		log.Print(err)
-	}
+	cfg := conf.Logged(loadConfig(configPath))
 	if _, err := os.Stat(configPath); errors.Is(err, fs.ErrNotExist) {
-		if theme, err := conf.LoadTheme(); err == nil {
-			cfg.Theme = theme
-			cfg.AuraShape = "cloud" // as setup writes it
-		}
+		cfg.Theme = conf.Logged(conf.LoadTheme())
+		cfg.AuraShape = "cloud" // as setup writes it
 		cfg.Users = "list"
 	}
 	part.Main(func(p *part.Part) error {

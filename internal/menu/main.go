@@ -43,10 +43,7 @@ func Main() {
 	if len(list) == 0 {
 		return
 	}
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		theme = conf.DefaultTheme()
-	}
+	theme := conf.Logged(conf.LoadTheme())
 	m := newMenu(x, theme, list)
 	q, err := xproto.QueryPointer(x.Conn, x.Root).Reply()
 	if err != nil {

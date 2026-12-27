@@ -4,12 +4,24 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 )
 
 // Red is for errors and dangerous buttons.
 var Red = color.NRGBA{R: 0xff, G: 0x7b, B: 0x72, A: 0xff}
+
+// Printable makes a name from outside, such as of a file or from the air, safe to draw.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
+}
 
 func Fade(c color.NRGBA, a uint8) color.NRGBA { c.A = a; return c }
 

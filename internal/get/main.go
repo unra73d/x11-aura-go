@@ -13,6 +13,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/speech"
 )
 
@@ -41,11 +42,11 @@ func Main() {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	lock, err := os.OpenFile(filepath.Join(filepath.Dir(dir), "."+part+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	mine, err := claim(filepath.Join(filepath.Dir(dir), "."+part+".lock"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if !mine {
 		return // another one is at it
 	}
 	if speech.Ready(part) {
@@ -68,6 +69,24 @@ func Main() {
 	}
 }
 
+// held keeps the locked file for as long as the process lives: a file that nothing
+// refers to is closed by the garbage collector, and that ends the lock.
+var held *os.File
+
+// claim takes the lock. It reports false if another process has it.
+func claim(path string) (bool, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return false, err
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return false, nil
+	}
+	held = f
+	return true, nil
+}
+
 func wanted(part string) bool {
 	f, err := conf.Open(conf.Path("session"))
 	return err == nil && f.Get(part, "false") == "true"
@@ -76,24 +95,15 @@ func wanted(part string) bool {
 // card is a notification with a bar.
 type card struct {
 	name string
-	bus  *dbus.Conn
 	id   uint32
 	seen int
 	at   time.Time
 }
 
-func newCard(name string) *card {
-	c := &card{name: name, seen: -1}
-	c.bus, _ = dbus.ConnectSessionBus()
-	return c
-}
+func newCard(name string) *card { return &card{name: name, seen: -1} }
 
-func (c *card) show(title, body string, hints map[string]dbus.Variant, timeout int32) {
-	if c.bus == nil {
-		return
-	}
-	c.bus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call("org.freedesktop.Notifications.Notify", 0,
-		"Aura", c.id, "aura-settings", title, body, []string{}, hints, timeout).Store(&c.id)
+func (c *card) show(title, body string, hints map[string]dbus.Variant, timeout time.Duration) {
+	c.id, _ = notice.Show(notice.Note{ID: c.id, Icon: "aura-settings", Title: title, Body: body, Hints: hints, Timeout: timeout})
 }
 
 // progress shows the bar for some seconds at the start and at every tenth, so that it is not in the way.
@@ -104,13 +114,13 @@ func (c *card) progress(doing string, percent int) {
 	if percent/10 != c.seen {
 		c.seen, c.at = percent/10, time.Now()
 	}
-	c.show("Getting ready: "+c.name, doing, map[string]dbus.Variant{"value": dbus.MakeVariant(int32(percent)), "urgency": dbus.MakeVariant(byte(1))}, 5000)
+	c.show("Getting ready: "+c.name, doing, map[string]dbus.Variant{"value": dbus.MakeVariant(int32(percent)), "urgency": dbus.MakeVariant(byte(1))}, 5*time.Second)
 }
 
-func (c *card) last(title, body string) { c.show(title, body, map[string]dbus.Variant{}, 10000) }
+func (c *card) last(title, body string) { c.show(title, body, nil, 10*time.Second) }
 
 func (c *card) close() {
-	if c.bus != nil && c.id != 0 {
-		c.bus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call("org.freedesktop.Notifications.CloseNotification", 0, c.id)
+	if bus, err := dbus.SessionBus(); err == nil && c.id != 0 {
+		notice.Close(bus, c.id)
 	}
 }

@@ -30,7 +30,7 @@ func Folder() string {
 	return filepath.Join(d, "aura", "sky")
 }
 
-// Kept is a picture like the ones from Draw and Pair, but drawn only once: that takes most of a second on all
+// Kept is a picture like the one from Draw, but drawn only once: that takes most of a second on all
 // processors, and reading it a few hundredths.
 func Kept(dir, name string, seed Seed, colors light.Palette, size image.Point, strong float64) *image.RGBA {
 	p := file(dir, name, seed, colors, size, strong)

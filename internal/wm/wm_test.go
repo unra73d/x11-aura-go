@@ -258,7 +258,7 @@ func TestScreen(t *testing.T) {
 		if !s.has(a, "MAXIMIZED_VERT") || !s.has(a, "MAXIMIZED_HORZ") {
 			s.Error("the state is missing")
 		}
-		time.Sleep(twice * time.Millisecond)
+		time.Sleep(ui.DoubleClick * time.Millisecond)
 		s.button(1, image.Pt(whole.Max.X-buttonW*3/2, 10)) // the button for it
 		s.until("it is as before", func() bool { return s.rect(a) == was })
 	})
@@ -310,7 +310,7 @@ func TestScreen(t *testing.T) {
 			}
 			s.keys(super, ui.KeyDown)
 			s.until("as before", func() bool { return s.rect(a) == was })
-			time.Sleep(twice * time.Millisecond)
+			time.Sleep(ui.DoubleClick * time.Millisecond)
 		}
 	})
 	step("the desktop", func(s *screen) {

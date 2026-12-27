@@ -302,7 +302,7 @@ func (d *dialog) key(e xproto.KeyPressEvent) {
 	k := d.x.Key(e)
 	d.caps = e.State&xproto.ModMaskLock != 0
 	switch {
-	case k.Sym == 0xffe5: // Caps Lock changes with this press
+	case k.Sym == ui.KeyCapsLock: // Caps Lock changes with this press
 		d.caps = !d.caps
 	case k.Sym == ui.KeyEscape:
 		d.finish(errCancelled)

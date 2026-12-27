@@ -3,8 +3,6 @@ package session
 import (
 	"fmt"
 	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"log"
 	"sync"
 
@@ -43,10 +41,7 @@ func hang(cfg *Config, rough bool) error {
 		return fmt.Errorf("the screen has %d bits per pixel, and only 24 are supported", s.RootDepth)
 	}
 	all := x.Whole()
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		log.Print(err)
-	}
+	theme := conf.Logged(conf.LoadTheme())
 	// Any change of the settings leads here.
 	key := ""
 	if sky.Is(cfg.Wallpaper) {

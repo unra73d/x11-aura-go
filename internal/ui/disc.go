@@ -27,11 +27,6 @@ func Disc(img *image.RGBA, middle image.Point, radius, inner float64, c color.NR
 	}
 }
 
-// Shade is a soft dark spot behind something that has to be seen on any background.
-func Shade(img *image.RGBA, middle image.Point, radius, strength float64) {
-	Disc(img, middle, radius, 0, color.NRGBA{}, strength, 0)
-}
-
 // Sector draws a part of a ring between two radii. The directions go clockwise from the top, in turns; gap is how
 // many points it stays away from its neighbours.
 func Sector(img *image.RGBA, middle image.Point, r0, r1, from, to, gap float64, c color.NRGBA) {

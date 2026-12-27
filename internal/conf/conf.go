@@ -2,11 +2,12 @@
 package conf
 
 import (
-	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"image/color"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +29,17 @@ func UserDir() string { return xdg("XDG_CONFIG_HOME", ".config") }
 // DataDir is where all programs keep what they have downloaded.
 func DataDir() string { return xdg("XDG_DATA_HOME", ".local/share") }
 
+// DataDirs are the folders with data of programs, the user's own first, as the XDG specification says.
+func DataDirs() []string {
+	dirs := []string{DataDir()}
+	for _, d := range filepath.SplitList(cmp.Or(os.Getenv("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")) {
+		if filepath.IsAbs(d) {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
+}
+
 // Dir is ~/.config/aura.
 func Dir() string { return filepath.Join(UserDir(), "aura") }
 
@@ -46,6 +58,17 @@ func Expand(p string) string {
 	return p
 }
 
+// Tilde is the opposite of Expand, to show a path. A folder such as /home/bob2 is not in /home/bob.
+func Tilde(p string) string {
+	if h := Home(); h != "" && (p == h || strings.HasPrefix(p, h+"/")) {
+		return "~" + p[len(h):]
+	}
+	return p
+}
+
+// Exists tells that there is something at path that can be looked at.
+func Exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
 // split returns the key and the value of a line; ok is false for comments and junk.
 func split(line string) (k, v string, ok bool) {
 	line = strings.TrimSpace(line)
@@ -56,31 +79,56 @@ func split(line string) (k, v string, ok bool) {
 	return strings.TrimSpace(k), strings.TrimSpace(v), ok
 }
 
-// Load calls set for every line. A missing file is not an error.
+// Load calls set for every line. A missing file is not an error. A bad line is left out and the
+// others still count, so one typo does not take away the rest; all the errors are returned together.
 func Load(path string, set func(k, v string) error) error {
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
+	var bad []error
+	for i, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' {
 			continue
 		}
-		k, v, ok := split(line)
-		if !ok {
-			return fmt.Errorf("%s:%d: expected key = value", path, n)
-		}
-		if err := set(k, v); err != nil {
-			return fmt.Errorf("%s:%d: %w", path, n, err)
+		if k, v, ok := split(line); !ok {
+			bad = append(bad, fmt.Errorf("%s:%d: expected key = value", path, i+1))
+		} else if err := set(k, v); err != nil {
+			bad = append(bad, fmt.Errorf("%s:%d: %w", path, i+1, err))
 		}
 	}
-	return sc.Err()
+	return errors.Join(bad...)
+}
+
+// SetBool, SetInt and SetColor change a setting only if the value is good: a bad line leaves what was there.
+func SetBool(to *bool, v string) error {
+	b, err := strconv.ParseBool(v)
+	if err == nil {
+		*to = b
+	}
+	return err
+}
+
+// SetInt takes a number from low to high for the key k.
+func SetInt(to *int, k, v string, low, high int) error {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < low || n > high {
+		return fmt.Errorf("%s must be %d..%d, not %q", k, low, high, v)
+	}
+	*to = n
+	return nil
+}
+
+func SetColor(to *color.NRGBA, v string) error {
+	c, err := ParseColor(v)
+	if err == nil {
+		*to = c
+	}
+	return err
 }
 
 // ParseColor accepts #rrggbb and #rrggbbaa.
@@ -148,43 +196,66 @@ func (t *Theme) Light() bool {
 func (t *Theme) Set(k, v string) (known bool, err error) {
 	switch k {
 	case "background":
-		t.Background, err = ParseColor(v)
+		err = SetColor(&t.Background, v)
 	case "highlight":
-		t.Highlight, err = ParseColor(v)
+		err = SetColor(&t.Highlight, v)
 	case "accent":
-		t.Accent, err = ParseColor(v)
+		err = SetColor(&t.Accent, v)
 	case "text":
-		t.Text, err = ParseColor(v)
+		err = SetColor(&t.Text, v)
 	case "font":
 		t.Font = Expand(v)
 	case "icon_theme":
 		t.IconTheme = v
 	case "aura_look":
 		if v != "rainbow" && v != "accent" && v != "own" {
-			err = fmt.Errorf("aura_look must be rainbow, accent or own, not %q", v)
+			return true, fmt.Errorf("aura_look must be rainbow, accent or own, not %q", v)
 		}
 		t.Aura = v
 	case "aura_shape":
 		if v != "cloud" && v != "rays" {
-			err = fmt.Errorf("aura_shape must be cloud or rays, not %q", v)
+			return true, fmt.Errorf("aura_shape must be cloud or rays, not %q", v)
 		}
 		t.AuraShape = v
 	case "aura_colors":
-		t.AuraColors, err = ParseColors(v)
+		var list [3]color.NRGBA
+		if list, err = ParseColors(v); err == nil {
+			t.AuraColors = list
+		}
 	default:
 		return false, nil
 	}
 	return true, err
 }
 
+// Key is Set for a key that nothing else has taken: one that is no theme key either is unknown.
+func (t *Theme) Key(k, v string) error {
+	known, err := t.Set(k, v)
+	if !known {
+		return fmt.Errorf("unknown key %q", k)
+	}
+	return err
+}
+
+// LoadTheme always returns a theme that can be used, also with an error.
 func LoadTheme() (Theme, error) {
 	t := DefaultTheme()
-	err := Load(Path("theme"), func(k, v string) error {
-		known, err := t.Set(k, v)
-		if !known {
-			return fmt.Errorf("unknown key %q", k)
-		}
-		return err
-	})
+	err := Load(Path("theme"), t.Key)
 	return t, err
+}
+
+// LoadThemed reads the config of a program with windows: the theme into t, then the file at path,
+// whose set passes the keys it does not know to t.Key, so a program can have its own colours.
+func LoadThemed(path string, t *Theme, set func(k, v string) error) error {
+	theme, err := LoadTheme()
+	*t = theme
+	return errors.Join(err, Load(path, set))
+}
+
+// Logged is for a program that goes on with what could be read: it says what was wrong.
+func Logged[T any](c T, err error) T {
+	if err != nil {
+		log.Print(err)
+	}
+	return c
 }

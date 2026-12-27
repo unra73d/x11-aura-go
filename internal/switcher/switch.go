@@ -3,7 +3,6 @@ package switcher
 import (
 	"cmp"
 	"image"
-	"log"
 	"runtime/debug"
 	"slices"
 
@@ -39,8 +38,7 @@ type switcher struct {
 	gc  xproto.Gcontext
 
 	bold, thin *ui.Fonts
-	mods       uint16
-	code       xproto.Keycode
+	held       ui.Hotkey       // the hotkey that is grabbed
 	recent     []xproto.Window // the last used one first
 
 	open   bool
@@ -72,31 +70,7 @@ func (s *switcher) apply(cfg *Config) {
 	s.grab()
 }
 
-func (s *switcher) grab() {
-	var mods uint16
-	var code xproto.Keycode
-	if s.cfg.Key != "none" {
-		m, sym, _ := ui.ParseHotkey(s.cfg.Key)
-		mods, code = m, s.x.Code(sym)
-	}
-	if mods == s.mods && code == s.code && code != 0 {
-		return // letting go for a moment would give the key to another program
-	}
-	s.x.UngrabAll()
-	s.mods, s.code = mods, code
-	if s.cfg.Key == "none" {
-		return
-	}
-	if err := s.x.Grab(mods, code); err != nil {
-		log.Printf("key %s: %v", s.cfg.Key, err)
-	}
-	if mods&xproto.ModMaskShift == 0 {
-		if err := s.x.Grab(mods|xproto.ModMaskShift, code); err != nil {
-			log.Printf("key shift+%s: %v", s.cfg.Key, err)
-		}
-	}
-	s.x.Sync()
-}
+func (s *switcher) grab() { s.held.Hold(s.x, s.cfg.Key, true) }
 
 func (s *switcher) active() xproto.Window {
 	if v := s.x.Prop32(s.x.Root, "_NET_ACTIVE_WINDOW"); len(v) > 0 {
@@ -221,7 +195,7 @@ func (s *switcher) released() bool {
 		return false
 	}
 	p, err := xproto.QueryPointer(s.x.Conn, s.x.Root).Reply()
-	return err != nil || p.Mask&(s.mods&^xproto.ModMaskShift) == 0
+	return err != nil || p.Mask&(s.held.Mods&^xproto.ModMaskShift) == 0
 }
 
 func (s *switcher) close() {
@@ -314,7 +288,7 @@ func (s *switcher) draw() {
 func (s *switcher) key(e xproto.KeyPressEvent) {
 	k := s.x.Key(e)
 	switch {
-	case e.Detail == s.code, k.Sym == ui.KeyTab:
+	case e.Detail == s.held.Code, k.Sym == ui.KeyTab:
 		if k.Shift {
 			s.move(-1)
 		} else {
@@ -381,7 +355,7 @@ func (s *switcher) handle(ev xgb.Event) {
 			return
 		}
 		by := 1
-		if e.State&xproto.ModMaskShift != 0 && s.mods&xproto.ModMaskShift == 0 {
+		if e.State&xproto.ModMaskShift != 0 && s.held.Mods&xproto.ModMaskShift == 0 {
 			by = -1
 		}
 		s.show(e.Time, e.State&allMods, by, false)

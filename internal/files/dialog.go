@@ -124,7 +124,6 @@ func (w *window) drawDialog(img *image.RGBA) {
 			ui.RoundRect(img, box.Inset(4), 2, w.Accent)
 		}
 		w.Thin.Left(img, d.check, box.Max.X+10, y+3, 14, w.Text)
-		y += 32
 	}
 	if d.bad != "" {
 		w.Thin.Left(img, w.Thin.Clip(d.bad, 13, width-2*pad), at.X+pad, r.Max.Y-58, 13, ui.Red)

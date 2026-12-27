@@ -149,14 +149,13 @@ func (d *Dock) apply() {
 		d.other = usedPanel()
 	}
 	for _, s := range d.cfg.Items {
-		if d.other != nil && isWidget(s) && slices.Contains(d.other.Items, s) {
+		if d.other != nil && FindWidget(s) != nil && slices.Contains(d.other.Items, s) {
 			continue
 		}
 		it := &Item{id: s, pinned: true}
-		switch s {
-		case "clock", "battery", "keyboard", "wifi", "volume":
+		if FindWidget(s) != nil {
 			it.widget = s
-		default:
+		} else {
 			it.app = apps.Find(s)
 			if it.app == nil {
 				log.Printf("item %q: no such .desktop file", s)
@@ -571,41 +570,12 @@ func (d *Dock) render() *image.RGBA {
 			h.A /= 2
 			ui.RoundRect(img, mark, float64(size)/6, h)
 		}
-		draw := it.widget
-		if small && draw != "" {
-			draw = "tray " + draw
-		}
-		if d.cfg.Panel && (it.widget == "clock" || it.widget == "title" || it.widget == "menu") {
-			draw = "panel " + it.widget
-		}
-		switch draw {
-		case "panel clock":
-			d.panelClock(img, s)
-		case "panel title":
+		switch w := FindWidget(it.widget); {
+		case it.widget == "title":
 			d.panelTitle(img, s)
-		case "panel menu":
+		case it.widget == "menu":
 			d.panelMenu(img, at)
-		case "tray clock":
-			d.trayClock(img, at)
-		case "tray battery":
-			d.trayBattery(img, at)
-		case "tray keyboard":
-			d.trayKeyboard(img, at)
-		case "tray wifi":
-			d.trayWifi(img, at)
-		case "tray volume":
-			d.trayVolume(img, at)
-		case "clock":
-			d.drawClock(img, at)
-		case "battery":
-			d.drawBattery(img, at)
-		case "keyboard":
-			d.drawKeyboard(img, at)
-		case "wifi":
-			d.drawWifi(img, at)
-		case "volume":
-			d.drawVolume(img, at)
-		default:
+		case w == nil:
 			icon := it.icon
 			if i == held && d.drag.out {
 				icon = fadedIcon(icon)
@@ -614,6 +584,12 @@ func (d *Dock) render() *image.RGBA {
 			if it.tray != nil && it.tray.props.status == "NeedsAttention" {
 				d.drawAttention(img, at)
 			}
+		case d.cfg.Panel && w.panel != nil:
+			w.panel(d, img, s)
+		case small:
+			w.small(d, img, at)
+		default:
+			w.draw(d, img, at)
 		}
 		d.drawMarks(img, s, it, active)
 	}
@@ -659,20 +635,45 @@ func (d *Dock) drawClock(img *image.RGBA, r image.Rectangle) {
 	d.fonts.Center(img, now.Format("02.01"), cx, r.Min.Y+s*78/100, s*27/100, s, d.cfg.Text)
 }
 
-func battery() (percent int, charging, ok bool) {
-	dirs, _ := filepath.Glob("/sys/class/power_supply/BAT*")
-	for _, dir := range dirs {
-		b, err := os.ReadFile(dir + "/capacity")
+// PowerSupply is where the kernel tells about the batteries.
+const PowerSupply = "/sys/class/power_supply"
+
+// Battery adds up the batteries of the computer; those of mice and the like do not count. It is plugged in when
+// none of them is discharging and one says that it charges or is full.
+func Battery(dir string) (pct int, plugged, discharging, ok bool) {
+	dirs, _ := filepath.Glob(filepath.Join(dir, "BAT*"))
+	sum, n := 0, 0
+	for _, d := range dirs {
+		b, err := os.ReadFile(filepath.Join(d, "capacity"))
 		if err != nil {
 			continue
 		}
-		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-		st, _ := os.ReadFile(dir + "/status")
-		s := strings.TrimSpace(string(st))
-		return min(n, 100), s == "Charging" || s == "Full" || s == "Not charging", true
+		c, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			continue
+		}
+		st, _ := os.ReadFile(filepath.Join(d, "status"))
+		switch strings.TrimSpace(string(st)) {
+		case "Discharging":
+			discharging = true
+		case "Charging", "Full", "Not charging":
+			plugged = true
+		}
+		sum, n = sum+min(c, 100), n+1
 	}
-	return 0, false, false
+	if n == 0 {
+		return 0, false, false, false
+	}
+	return sum / n, plugged && !discharging, discharging, true
 }
+
+func battery() (percent int, charging, ok bool) {
+	percent, charging, _, ok = Battery(PowerSupply)
+	return
+}
+
+// plate is the dark face of a drawn icon.
+var plate = color.NRGBA{0x2e, 0x34, 0x36, 0xff}
 
 func (d *Dock) drawBattery(img *image.RGBA, r image.Rectangle) {
 	pct, charging, ok := battery()
@@ -682,7 +683,7 @@ func (d *Dock) drawBattery(img *image.RGBA, r image.Rectangle) {
 	ui.RoundRect(img, image.Rect(body.Max.X, r.Min.Y+s*41/100, body.Max.X+s*7/100, r.Max.Y-s*41/100), 1, d.cfg.Text)
 	ui.RoundRect(img, body, float64(s)/9, d.cfg.Text)
 	in := body.Inset(line)
-	ui.RoundRect(img, in, float64(s)/9-float64(line), color.NRGBA{0x2e, 0x34, 0x36, 0xff})
+	ui.RoundRect(img, in, float64(s)/9-float64(line), plate)
 	text := "?"
 	if ok {
 		col := color.NRGBA{0x5a, 0x6b, 0x7d, 0xff}
@@ -740,7 +741,7 @@ func (d *Dock) drawKeyboard(img *image.RGBA, r image.Rectangle) {
 	key := image.Rect(r.Min.X+s*6/100, r.Min.Y+s*18/100, r.Max.X-s*6/100, r.Max.Y-s*18/100)
 	line := max(2, s/20)
 	ui.RoundRect(img, key, float64(s)*.14, d.cfg.Text)
-	ui.RoundRect(img, key.Inset(line), float64(s)*.14-float64(line), color.NRGBA{0x2e, 0x34, 0x36, 0xff})
+	ui.RoundRect(img, key.Inset(line), float64(s)*.14-float64(line), plate)
 	d.fonts.Center(img, text, r.Min.X+s/2, r.Min.Y+s/2, s*38/100, key.Dx()-2*line, d.cfg.Text)
 }
 
@@ -796,7 +797,7 @@ func (d *Dock) setHover(i int) {
 		look := d.wifiLook()
 		switch {
 		case d.wifi.busy != "":
-			text = "Connecting to " + printable(d.wifi.busy) + "…"
+			text = "Connecting to " + ui.Printable(d.wifi.busy) + "…"
 		case d.wifi.err != "":
 			text = "Wi-Fi: " + d.wifi.err
 		case !look.on:
@@ -804,7 +805,7 @@ func (d *Dock) setHover(i int) {
 		case !look.connected:
 			text = "Wi-Fi: not connected"
 		case d.wifi.ssid != "":
-			text = "Wi-Fi: " + printable(d.wifi.ssid)
+			text = "Wi-Fi: " + ui.Printable(d.wifi.ssid)
 		default:
 			text = "Wi-Fi: connected"
 		}

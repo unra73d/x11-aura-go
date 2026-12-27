@@ -119,7 +119,7 @@ func (d *Dock) clickPanel(it *Item, e xproto.ButtonPressEvent) {
 // sibling finds another program of Aura beside this one.
 func sibling(name string) string {
 	if self, err := os.Executable(); err == nil {
-		if p := filepath.Join(filepath.Dir(self), name); apps.Exists(p) {
+		if p := filepath.Join(filepath.Dir(self), name); conf.Exists(p) {
 			return p
 		}
 	}

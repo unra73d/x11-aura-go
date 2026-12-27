@@ -3,26 +3,30 @@ package ui
 import (
 	"bytes"
 	"image"
-	_ "image/png"
 	"io"
-	"os"
 	"strings"
 
 	"golang.org/x/image/draw"
+)
+
+// Any program can name an icon file, in a notification for one, so these are limited.
+const (
+	maxIconPixels = 40e6 // a screenshot of several screens still fits
+	maxIconSVG    = 4 << 20
 )
 
 func LoadIcon(path string, size int) *image.RGBA {
 	if path == "" {
 		return nil
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
 	if strings.HasSuffix(path, ".svg") {
-		data, err := io.ReadAll(f)
+		f, err := OpenFile(path)
 		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, maxIconSVG+1))
+		if err != nil || len(data) > maxIconSVG {
 			return nil
 		}
 		if bytes.Contains(data, []byte("<pattern")) { // we would draw it black
@@ -37,7 +41,7 @@ func LoadIcon(path string, size int) *image.RGBA {
 		}
 		return img
 	}
-	src, _, err := image.Decode(f)
+	src, err := ReadImageMax(path, maxIconPixels)
 	if err != nil {
 		return nil
 	}

@@ -16,6 +16,7 @@ type work struct {
 	job    *fileops.Job
 	cancel context.CancelFunc
 	began  time.Time
+	done   chan struct{} // closed when it has ended
 }
 
 // undo is the last thing that can be put back.
@@ -50,14 +51,35 @@ func (w *window) transfer(paths []string, folder string, move bool) {
 	if move {
 		verb = "Moving"
 	}
-	k := &work{title: verb, job: fileops.New(ctx, ask), cancel: cancel, began: time.Now()}
+	k := &work{title: verb, job: fileops.New(ctx, ask), cancel: cancel, began: time.Now(), done: make(chan struct{})}
 	w.works = append(w.works, k)
 	go func() {
 		k.job.Run(paths, folder, move)
 		cancel()
+		close(k.done)
 		w.posts <- func() { w.finished(k, folder, move) }
 	}()
 	w.pulse()
+}
+
+// stop ends what still runs and waits, but not for long, until it has cleaned up:
+// a copy that is cut off would leave its half made file.
+func (w *window) stop(limit time.Duration) {
+	for _, k := range w.works {
+		k.cancel()
+	}
+	end := time.After(limit)
+	for _, k := range w.works {
+		for running := true; running; {
+			select {
+			case <-k.done:
+				running = false
+			case <-w.posts: // nobody will act on it, but its sender must not wait for room
+			case <-end:
+				return
+			}
+		}
+	}
 }
 
 func (w *window) finished(k *work, folder string, move bool) {
@@ -181,11 +203,12 @@ func (w *window) askDelete(paths []string, why string) {
 // background runs something slow, with a line that tells about it and can stop it.
 func (w *window) background(title string, do func(context.Context) []error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	k := &work{title: title, cancel: cancel, began: time.Now()}
+	k := &work{title: title, cancel: cancel, began: time.Now(), done: make(chan struct{})}
 	w.works = append(w.works, k)
 	go func() {
 		errs := do(ctx)
 		cancel()
+		close(k.done)
 		w.posts <- func() {
 			for i, o := range w.works {
 				if o == k {
@@ -264,8 +287,8 @@ func (k *work) line() (text string, part float64) {
 	switch {
 	case p.Counting:
 		return fmt.Sprintf("%s: %s so far", k.title, things(int(p.Files))), -1
-	case p.Current == "" && p.FilesDone > 0 && k.title == "Copying":
-		return "Copying: writing the last parts to the disk", -1
+	case p.Current == "" && p.FilesDone > 0:
+		return k.title + ": writing the last parts to the disk", -1
 	case p.Bytes > 0:
 		name := ""
 		if p.Current != "" {

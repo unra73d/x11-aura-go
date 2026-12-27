@@ -6,6 +6,7 @@ import (
 	"image/draw"
 	"math"
 
+	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/math/fixed"
@@ -470,7 +471,7 @@ func (w *window) drawFoot(img *image.RGBA) {
 		c = ui.Red
 	case note != "":
 	case t.Path != "":
-		note = tilde(t.Path)
+		note = conf.Tilde(t.Path)
 	default:
 		note = "Kept by itself, no need to save"
 	}

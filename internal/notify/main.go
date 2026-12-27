@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"strconv"
 	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -23,12 +22,8 @@ type Config struct {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme, Corner: "top-right", Timeout: 7 * time.Second, Max: 5, Light: true}
-	return c, conf.Load(conf.Path("notify"), c.set)
+	c := &Config{Corner: "top-right", Timeout: 7 * time.Second, Max: 5, Light: true}
+	return c, conf.LoadThemed(conf.Path("notify"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
@@ -41,16 +36,12 @@ func (c *Config) set(k, v string) (err error) {
 			err = fmt.Errorf("bad corner %q", v)
 		}
 	case "timeout":
-		n, e := strconv.Atoi(v)
-		if err = e; err == nil && (n < 1 || n > 600) {
-			err = fmt.Errorf("timeout must be 1..600 seconds")
+		n := 0
+		if err = conf.SetInt(&n, k, v, 1, 600); err == nil {
+			c.Timeout = time.Duration(n) * time.Second
 		}
-		c.Timeout = time.Duration(n) * time.Second
 	case "max":
-		c.Max, err = strconv.Atoi(v)
-		if err == nil && (c.Max < 1 || c.Max > 20) {
-			err = fmt.Errorf("max must be 1..20")
-		}
+		err = conf.SetInt(&c.Max, k, v, 1, 20)
 	case "aura":
 		switch v { // the colours were here before they moved to the theme
 		case "spectrum", "icon", "accent":
@@ -58,14 +49,11 @@ func (c *Config) set(k, v string) (err error) {
 		case "none":
 			v = "false"
 		}
-		c.Light, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Light, v)
 	case "quiet":
-		c.Quiet, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Quiet, v)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
@@ -79,10 +67,7 @@ func Main() {
 
 // Run shows the notifications.
 func Run(p *part.Part) error {
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
+	cfg := conf.Logged(loadConfig())
 	b, err := newBoard(p, cfg)
 	if err != nil {
 		return err
@@ -112,12 +97,7 @@ func Run(p *part.Part) error {
 		case <-b.pulse.C:
 			b.glow()
 		case <-p.Reload:
-			cfg, err := loadConfig()
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
-			}
-			b.setConfig(cfg)
+			b.setConfig(conf.Logged(loadConfig()))
 		}
 	}
 }

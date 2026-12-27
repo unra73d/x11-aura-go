@@ -89,13 +89,13 @@ func readTheme(name string) *iconTheme {
 func (t *iconTheme) find(name string, size int) string {
 	small, smallSize, large, largeSize, drawing, drawingSize := "", 0, "", 0, "", 0
 	for _, d := range t.dirs {
-		if p := filepath.Join(d.path, name+".png"); d.size > 0 && Exists(p) {
+		if p := filepath.Join(d.path, name+".png"); d.size > 0 && conf.Exists(p) {
 			if d.size >= size && (large == "" || d.size < largeSize) {
 				large, largeSize = p, d.size
 			} else if d.size < size && d.size > smallSize {
 				small, smallSize = p, d.size
 			}
-		} else if p := filepath.Join(d.path, name+".svg"); Exists(p) {
+		} else if p := filepath.Join(d.path, name+".svg"); conf.Exists(p) {
 			// The drawing for the nearest size has the right amount of detail.
 			far := func(n int) int {
 				if n == 0 {
@@ -129,9 +129,9 @@ func FindIcon(name, theme string, size int) string {
 		return ""
 	}
 	name = strings.TrimSuffix(strings.TrimSuffix(name, ".png"), ".svg")
-	for _, d := range []string{filepath.Join(conf.Dir(), "icons"), filepath.Join(conf.Home(), ".icons"), filepath.Join(conf.Home(), ".local/share/icons")} {
+	for _, d := range []string{filepath.Join(conf.Dir(), "icons"), filepath.Join(conf.Home(), ".icons"), filepath.Join(conf.DataDir(), "icons")} {
 		for _, ext := range []string{".png", ".svg"} {
-			if p := filepath.Join(d, name+ext); Exists(p) {
+			if p := filepath.Join(d, name+ext); conf.Exists(p) {
 				return p
 			}
 		}
@@ -166,7 +166,7 @@ func ThemeIcon(name, theme string, size int) string {
 		}
 	}
 	for _, ext := range []string{".png", ".svg"} {
-		if p := filepath.Join("/usr/share/pixmaps", name+ext); Exists(p) {
+		if p := filepath.Join("/usr/share/pixmaps", name+ext); conf.Exists(p) {
 			return p
 		}
 	}

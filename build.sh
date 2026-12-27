@@ -5,8 +5,9 @@
 #   ./build.sh          the programs, into bin/
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
 set -euo pipefail
+umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.19.9
+VERSION=0.19.10
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura

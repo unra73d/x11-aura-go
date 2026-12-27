@@ -31,16 +31,8 @@ type App struct {
 }
 
 func appDirs() []string {
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		data = filepath.Join(conf.Home(), ".local/share")
-	}
-	sys := os.Getenv("XDG_DATA_DIRS")
-	if sys == "" {
-		sys = "/usr/local/share:/usr/share"
-	}
-	dirs := []string{filepath.Join(data, "applications")}
-	for _, d := range filepath.SplitList(sys) {
+	var dirs []string
+	for _, d := range conf.DataDirs() {
 		dirs = append(dirs, filepath.Join(d, "applications"))
 	}
 	return dirs
@@ -293,5 +285,3 @@ func (a *App) Launch() error {
 	}
 	return Start(a.Dir, args...)
 }
-
-func Exists(p string) bool { _, err := os.Stat(p); return err == nil }

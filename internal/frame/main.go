@@ -3,7 +3,6 @@ package frame
 import (
 	"errors"
 	"image"
-	"log"
 	"time"
 
 	"github.com/jezek/xgb/shape"
@@ -86,10 +85,7 @@ func Run(p *part.Part) error {
 }
 
 func (l *accent) load() {
-	t, err := conf.LoadTheme()
-	if err != nil {
-		log.Print(err)
-	}
+	t := conf.Logged(conf.LoadTheme())
 	l.theme, l.fonts = t, ui.OpenFonts(t.Font, true)
 }
 

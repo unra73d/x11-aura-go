@@ -50,6 +50,12 @@ func windowChoices(x *ui.X) (list []*choice) {
 
 // fileChoices looks through the home folder, for a short time.
 func fileChoices() (list []*choice) {
+	defer func() {
+		if p := recover(); p != nil { // it runs in the background, where this would end the whole desktop
+			log.Printf("reading the files: %v", p)
+			list = nil
+		}
+	}()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -96,21 +102,15 @@ func thumb(path string, size int) (small *image.RGBA) {
 			small = nil
 		}
 	}()
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	c, _, err := image.DecodeConfig(f)
-	f.Close()
-	if err != nil || c.Width*c.Height > 50e6 || max(c.Width, c.Height) < 8 { // too much memory, or nothing to see
-		return nil
-	}
-	src, err := ui.ReadImage(path)
+	src, err := ui.ReadImageMax(path, 50e6) // too much memory
 	if err != nil {
 		return nil
 	}
 	w, h := src.Bounds().Dx(), src.Bounds().Dy()
-	long := max(w, h, 1)
+	long := max(w, h)
+	if long < 8 { // nothing to see
+		return nil
+	}
 	img := image.NewRGBA(image.Rect(0, 0, max(1, w*size/long), max(1, h*size/long)))
 	draw.ApproxBiLinear.Scale(img, img.Rect, src, src.Bounds(), draw.Src, nil)
 	return img

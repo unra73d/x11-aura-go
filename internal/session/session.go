@@ -28,10 +28,11 @@ var (
 )
 
 type Session struct {
-	mu   sync.Mutex // for cfg and jobs
-	cfg  *Config
-	jobs []*job
-	keep *keeper.Client
+	setup sync.Mutex // start and reload, one at a time; taken before the others
+	mu    sync.Mutex // for cfg and jobs
+	cfg   *Config
+	jobs  []*job
+	keep  *keeper.Client
 
 	x       *ui.X
 	xmu     sync.Mutex // atoms are cached without a lock
@@ -103,6 +104,7 @@ func (s *Session) composited() bool {
 
 func (s *Session) start() {
 	go s.follow()
+	s.setup.Lock()
 	// Before the window manager, which may want the same keys: the first one gets them.
 	var err error
 	if s.keys, err = newKeyboard(); err != nil {
@@ -125,10 +127,13 @@ func (s *Session) start() {
 		log.Print("themes: ", err)
 	}
 	s.apply(s.cfg)
+	s.setup.Unlock()
 
 	if !s.ours(keeper.LastJob) {
-		s.startWM()
+		s.startWM() // not under the lock: it waits for seconds
 	}
+	s.setup.Lock()
+	defer s.setup.Unlock()
 	want := s.wanted(s.cfg)
 	s.mu.Lock()
 	s.jobs = change(s.keep, s.jobs, want, isWM)
@@ -146,7 +151,7 @@ func (s *Session) startWM() {
 		log.Print("a window manager is already running")
 		return
 	}
-	j := s.wmJob(s.cfg)
+	j := s.wmJob(s.config())
 	if j == nil {
 		log.Print("no window manager found")
 		return
@@ -167,7 +172,8 @@ func (s *Session) startWM() {
 // waitForKeys waits until the parts with hotkeys have them. Each takes its selection when the key is its own.
 func (s *Session) waitForKeys() {
 	var wait []string
-	for sel, on := range map[string]bool{"_AURA_RUN": s.cfg.Run, "_AURA_SWITCH": s.cfg.Switch, "_AURA_CLIP": s.cfg.Clip} {
+	c := s.config()
+	for sel, on := range map[string]bool{"_AURA_RUN": c.Run, "_AURA_SWITCH": c.Switch, "_AURA_CLIP": c.Clip} {
 		if on {
 			wait = append(wait, sel)
 		}
@@ -202,11 +208,15 @@ func (s *Session) apply(c *Config) {
 	}
 }
 
-func (s *Session) lockNow() {
+// config is the settings of now.
+func (s *Session) config() *Config {
 	s.mu.Lock()
-	c := s.cfg
-	s.mu.Unlock()
-	if err := lock(c); err != nil {
+	defer s.mu.Unlock()
+	return s.cfg
+}
+
+func (s *Session) lockNow() {
+	if err := lock(s.config()); err != nil {
 		log.Print("lock: ", err)
 	}
 }
@@ -284,11 +294,17 @@ func (s *Session) ours(name string) bool {
 }
 
 // reload applies a changed config. The window manager stays, since programs may depend on it.
+// The error of a bad line is returned after the good ones are applied, so that the caller hears of it.
 func (s *Session) reload() error {
+	err := s.load()
+	s.wallpaper()
+	return err
+}
+
+func (s *Session) load() error {
+	s.setup.Lock()
+	defer s.setup.Unlock()
 	c, err := loadConfig()
-	if err != nil {
-		return err
-	}
 	want := s.wanted(c)
 	s.mu.Lock()
 	s.cfg = c
@@ -304,8 +320,7 @@ func (s *Session) reload() error {
 			exec.Command("openbox", "--reconfigure").Run()
 		}
 	}
-	s.wallpaper()
-	return nil
+	return err
 }
 
 func (s *Session) close() {

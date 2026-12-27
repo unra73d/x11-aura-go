@@ -22,6 +22,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -212,9 +213,8 @@ func (t *tester) all() {
 			return err
 		}
 		defer c.Close()
-		var id uint32
-		err = c.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call("org.freedesktop.Notifications.Notify", 0,
-			"smoke", uint32(0), "aura-notes", "Smoke test", "This is a notification", []string{}, map[string]dbus.Variant{}, int32(2500)).Store(&id)
+		_, err = notice.Send(c, notice.Note{App: "smoke", Icon: "aura-notes", Title: "Smoke test", Body: "This is a notification",
+			Timeout: 2500 * time.Millisecond})
 		if err != nil {
 			return err
 		}

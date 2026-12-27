@@ -22,17 +22,8 @@ import (
 type Config struct{ conf.Theme }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme}
-	return c, conf.Load(conf.Path("view"), func(k, v string) error {
-		if known, err := c.Theme.Set(k, v); known {
-			return err
-		}
-		return fmt.Errorf("unknown key %q", k)
-	})
+	c := &Config{}
+	return c, conf.LoadThemed(conf.Path("view"), &c.Theme, c.Theme.Key)
 }
 
 func Main() {
@@ -58,10 +49,7 @@ func Main() {
 	if len(paths) == 0 {
 		paths = []string{conf.UserFolder("PICTURES", "Pictures")}
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Fatal(err)
-	}
+	cfg := conf.Logged(loadConfig())
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)
@@ -94,9 +82,7 @@ func Main() {
 		case <-w.frame.C:
 			w.step()
 		case <-hup:
-			if cfg, err := loadConfig(); err == nil {
-				w.setTheme(cfg.Theme)
-			}
+			w.setTheme(conf.Logged(loadConfig()).Theme)
 		}
 		if len(events) == 0 {
 			w.draw()

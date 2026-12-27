@@ -86,11 +86,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	c, err := listen.ReadConfig(*path)
-	if err != nil {
-		log.Print("the usual settings are used: ", err)
-		c = listen.NewConfig()
-	}
+	c := conf.Logged(listen.ReadConfig(*path))
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	for name, to := range map[string]struct{ from, to *string }{"key": {key, &c.Key}, "model": {model, &c.Model},
@@ -203,8 +199,7 @@ func (a *App) run(binds []bind) error {
 			}
 		case <-a.hup:
 			if _, err := listen.ReadConfig(a.config); err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
+				log.Print(err) // the new start uses what can be read
 			}
 			if a.held != 0 {
 				return nil

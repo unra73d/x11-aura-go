@@ -77,18 +77,17 @@ func (f *File) Set(key string, vals ...string) {
 
 // Save writes a new file and moves it into place, so a crash cannot leave half of it.
 func (f *File) Save() error {
-	path := f.path
-	if p, err := filepath.EvalSymlinks(path); err == nil {
-		path = p // keep links to a dotfiles folder
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
 		return err
 	}
-	return WriteFile(path, []byte(strings.Join(f.lines, "\n")+"\n"))
+	return WriteFile(f.path, []byte(strings.Join(f.lines, "\n")+"\n"))
 }
 
 // WriteFile replaces a file in one step.
 func WriteFile(path string, data []byte) error {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p // keep links to a dotfiles folder
+	}
 	mode := fs.FileMode(0o600)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()

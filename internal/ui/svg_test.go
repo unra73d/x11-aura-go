@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -62,4 +63,28 @@ func FuzzSVG(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		DrawSVG(strings.NewReader(`<svg viewBox="0 0 10 10">`+s+`</svg>`), 16)
 	})
+}
+
+// Nothing in a file may make us hold a huge amount of memory.
+func TestSVGMemory(t *testing.T) {
+	used := func(s string) uint64 {
+		var a, b runtime.MemStats
+		runtime.ReadMemStats(&a)
+		DrawSVG(strings.NewReader(`<svg viewBox="0 0 10 10">`+s+`</svg>`), 64)
+		runtime.ReadMemStats(&b)
+		return b.TotalAlloc - a.TotalAlloc
+	}
+	// A long list of selectors for a long block.
+	css := "<style>" + strings.Repeat("a,", 2000) + "a{" + strings.Repeat("k:v;", 2000) + "}</style>"
+	if n := used(css); n > 20<<20 {
+		t.Error("style", n)
+	}
+	deep := strings.Repeat(`<g opacity="0.9">`, 40) + `<rect width="1" height="1"/>` + strings.Repeat("</g>", 40)
+	if n := used(deep); n > 24*64*64*4 {
+		t.Error("layers", n)
+	}
+	l := parsePath("M0 0" + strings.Repeat("c999 0 0 999 0 0", 50000))
+	if len(l) != 1 || len(l[0].pts) > maxPoints+100 {
+		t.Error("points", len(l[0].pts))
+	}
 }

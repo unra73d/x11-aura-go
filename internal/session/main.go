@@ -39,11 +39,7 @@ func Main() {
 	flag.Parse()
 	cfg, err := loadConfig()
 	if err != nil {
-		if flag.NArg() > 0 {
-			log.Fatal(err)
-		}
-		log.Print(err, "; using the default settings") // a typo must not lock anyone out
-		cfg = newConfig()
+		log.Print(err) // a typo must not lock anyone out: go on with what could be read
 	}
 	switch cmd := flag.Arg(0); cmd {
 	case "":

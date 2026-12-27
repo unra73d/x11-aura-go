@@ -3,11 +3,11 @@ package wm
 import (
 	"cmp"
 	"image"
-	"log"
 	"slices"
 	"time"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -65,10 +65,7 @@ func (w *wm) start() error {
 	}
 	w.monitors = x.Screens()
 	old, active, desktop := x.Prop32(x.Root, "_NET_CLIENT_LIST_STACKING"), x.Prop32(x.Root, "_NET_ACTIVE_WINDOW"), x.Prop32(x.Root, "_NET_CURRENT_DESKTOP")
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Print(err)
-	}
+	cfg := conf.Logged(loadConfig())
 	if len(desktop) > 0 && int(desktop[0]) < cfg.Desktops {
 		w.desktop = desktop[0]
 	}

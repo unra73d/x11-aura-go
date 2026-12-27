@@ -2,16 +2,17 @@ package settings
 
 import (
 	"image"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/screens"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -89,7 +90,7 @@ func newWindow(x *ui.X, start string) (*window, error) {
 		saidEnd: time.NewTimer(time.Hour)}
 	w.saidEnd.Stop()
 	if err := w.loadTheme(); err != nil {
-		return nil, err
+		log.Print(err)
 	}
 	w.win, w.gc = x.Window("aura-settings", false, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
 		xproto.EventMaskPointerMotion|xproto.EventMaskKeyPress|xproto.EventMaskStructureNotify|xproto.EventMaskLeaveWindow)
@@ -129,10 +130,7 @@ func (w *window) find(name string) int {
 }
 
 func (w *window) loadTheme() error {
-	t, err := conf.LoadTheme()
-	if err != nil {
-		return err
-	}
+	t, err := conf.LoadTheme() // usable with an error too, which is returned after it is applied
 	w.real = t
 	if t.IconTheme != "" && w.Paint != nil && t.IconTheme != w.IconTheme {
 		w.icons = map[string]*image.RGBA{}
@@ -144,7 +142,7 @@ func (w *window) loadTheme() error {
 	}
 	w.Theme = t
 	w.x.Solid(w.win, t.Background)
-	return nil
+	return err
 }
 
 func (w *window) icon(name, label string, size int) *image.RGBA {
@@ -307,13 +305,8 @@ func (w *window) save(o *option, vals ...string) {
 }
 
 func testNotification(w *window) {
-	bus, err := dbus.ConnectSessionBus()
-	if err == nil {
-		defer bus.Close()
-		err = bus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call("org.freedesktop.Notifications.Notify", 0,
-			"Aura", uint32(0), "aura-settings", "This is a notification", "It goes away by itself, or with a click.",
-			[]string{}, map[string]dbus.Variant{}, int32(-1)).Err
-	}
+	_, err := notice.Show(notice.Note{Icon: "aura-settings", Title: "This is a notification",
+		Body: "It goes away by itself, or with a click.", Timeout: notice.Default})
 	if err != nil {
 		w.fail(err.Error())
 	}

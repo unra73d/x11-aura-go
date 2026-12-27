@@ -1,11 +1,9 @@
 package files
 
 import (
+	"errors"
 	"fmt"
 	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"io/fs"
 	"os"
 	"os/user"
@@ -69,27 +67,24 @@ func loadPreview(e *entry, size image.Point) (*image.RGBA, []string) {
 	if !i.Mode().IsRegular() {
 		return nil, []string{"This is not a normal file"}
 	}
-	f, err := os.Open(e.path)
-	if err != nil {
-		return nil, []string{plainError(err)}
-	}
-	defer f.Close()
-	if c, _, err := image.DecodeConfig(f); err == nil {
-		if float64(c.Width)*float64(c.Height) > maxPixels {
-			return nil, []string{fmt.Sprintf("A picture of %d × %d is too large to show", c.Width, c.Height)}
-		}
-		f.Seek(0, 0)
-		src, _, err := image.Decode(f)
-		if err != nil {
-			return nil, []string{plainError(err)}
-		}
+	var big ui.TooLarge
+	switch src, err := ui.ReadImageMax(e.path, maxPixels); {
+	case err == nil:
 		b := src.Bounds()
 		k := min(1, float64(size.X)/float64(b.Dx()), float64(size.Y)/float64(b.Dy()))
 		img := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(b.Dx())*k)), max(1, int(float64(b.Dy())*k))))
 		draw.ApproxBiLinear.Scale(img, img.Rect, src, b, draw.Src, nil)
 		return img, []string{fmt.Sprintf("%d × %d, %s", b.Dx(), b.Dy(), sizeText(i.Size()))}
+	case errors.As(err, &big):
+		return nil, []string{fmt.Sprintf("A picture of %d × %d is too large to show", big.X, big.Y)}
+	case !errors.Is(err, ui.ErrNoPicture):
+		return nil, []string{plainError(err)}
 	}
-	f.Seek(0, 0)
+	f, err := ui.OpenFile(e.path)
+	if err != nil {
+		return nil, []string{plainError(err)}
+	}
+	defer f.Close()
 	b := make([]byte, 128<<10)
 	n, _ := f.Read(b)
 	b = b[:n]

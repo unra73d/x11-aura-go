@@ -67,10 +67,7 @@ func openboxConfig(frames string) (string, error) {
 	text := withOurMenus(string(rc), program("aura-menu"))
 	switch {
 	case ourFrames(frames):
-		theme, err := conf.LoadTheme()
-		if err != nil {
-			log.Print(err) // what could be read is used
-		}
+		theme := conf.Logged(conf.LoadTheme())
 		if dir, err := writeFrames(theme); err != nil {
 			log.Print("frames: ", err)
 		} else {

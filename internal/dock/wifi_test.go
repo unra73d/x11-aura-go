@@ -18,9 +18,6 @@ func TestUnescape(t *testing.T) {
 			t.Errorf("unescape(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := printable("a\x1b\xffb"); got != "a??b" {
-		t.Errorf("printable = %q", got)
-	}
 }
 
 const scanReply = "bssid / frequency / signal level / flags / ssid\n" +

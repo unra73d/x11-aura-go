@@ -39,19 +39,21 @@ var smallSize = image.Pt(960, 860)
 
 // window covers the whole screen. Everything here runs in the main loop.
 type window struct {
-	p     *part.Part
-	x     *ui.X
-	xkb   *ui.Xkb
-	cfg   *Config
-	paint *ui.Paint
-	s     *server
-	demo  bool
-	extra []user // only for the demo
-	small bool   // the demo is in a window of its own
-	quiet bool   // tests have no screen
-	win   xproto.Window
-	gc    xproto.Gcontext
-	keys  bool // the keyboard is ours
+	p        *part.Part
+	x        *ui.X
+	xkb      *ui.Xkb
+	cfg      *Config
+	paint    *ui.Paint
+	s        *server
+	demo     bool
+	extra    []user // only for the demo
+	small    bool   // the demo is in a window of its own
+	quiet    bool   // tests have no screen
+	heardPAM bool   // it has said something during this check, such as to put a finger on the reader
+	ready    bool   // the check has passed by itself; the session waits for Enter
+	win      xproto.Window
+	gc       xproto.Gcontext
+	keys     bool // the keyboard is ours
 
 	all    image.Rectangle
 	screen image.Rectangle // the monitor with the card
@@ -280,18 +282,21 @@ func (w *window) heard(m message) {
 		w.begin()
 	case m.turn != w.s.turn: // about a user who is not chosen any more
 	case m.ended && m.good:
-		w.say("Welcome", false)
 		if w.small {
+			w.say("Welcome", false)
 			w.begin()
 			break
 		}
-		w.busy = true
-		if w.who >= 0 {
-			rememberUser(w.users[w.who].name)
+		// An account without a password passes without a word. Choosing it must not log in yet.
+		if !w.answered && !w.enter && !w.heardPAM {
+			w.ready = true
+			if w.note == "" || !w.bad { // why it came back is more to read
+				w.say("Press Enter to log in", false)
+			}
+			break
 		}
-		if err := w.s.start(w.sessions[w.what].id); err != nil {
-			w.say(err.Error(), true)
-		}
+		w.say("Welcome", false)
+		w.login()
 	case m.ended:
 		w.over = true
 		w.ask = nil
@@ -302,6 +307,7 @@ func (w *window) heard(m message) {
 		}
 	default:
 		w.replies = nil
+		w.heardPAM = w.heardPAM || len(m.questions) > 0
 		for _, q := range m.questions {
 			switch q.style {
 			case askHidden, askShown:
@@ -315,6 +321,17 @@ func (w *window) heard(m message) {
 		}
 	}
 	w.draw()
+}
+
+// login starts the session once the check has passed.
+func (w *window) login() {
+	w.ready, w.busy = false, true
+	if w.who >= 0 {
+		rememberUser(w.users[w.who].name)
+	}
+	if err := w.s.start(w.sessions[w.what].id); err != nil {
+		w.say(err.Error(), true)
+	}
 }
 
 // greet chooses who is asked first.
@@ -343,6 +360,7 @@ func (w *window) greet(hints map[string]string) {
 func (w *window) begin() {
 	w.ask, w.replies = nil, nil
 	w.answered, w.enter, w.over = false, false, false
+	w.heardPAM, w.ready = false, false
 	w.wipe()
 	name := ""
 	if w.who >= 0 {
@@ -369,6 +387,10 @@ func (w *window) choose(i int) {
 func (w *window) send() {
 	switch {
 	case w.busy:
+	case w.ready:
+		w.wipe()
+		w.say("Welcome", false)
+		w.login()
 	case w.over:
 		w.begin()
 	case len(w.ask) == 0:
@@ -407,8 +429,8 @@ func (w *window) draw() {
 		return
 	}
 	p := w.paint
-	img := p.Begin(image.Point{})
-	img = image.NewRGBA(w.all)
+	p.Begin(image.Point{}) // forgets the places that react to a click
+	img := image.NewRGBA(w.all)
 	clock := w.drawClock(img)
 	w.drawCard(img)
 	menu := w.drawMenu(img)
@@ -552,6 +574,10 @@ func (w *window) drawCard(img *image.RGBA) {
 		}
 		if w.busy {
 			hint = "…"
+		}
+		if w.ready {
+			hint = "Log in"
+			p.Spot(field, w.send) // a click does what Enter does
 		}
 		p.Thin.Left(img, p.Thin.Clip(hint, 15, inside.Dx()-10), inside.Min.X+8, mid.Y, 15, ui.Fade(p.Text, 0x70))
 	}
@@ -843,7 +869,7 @@ func (w *window) key(e xproto.KeyPressEvent) {
 	w.caps = e.State&xproto.ModMaskLock != 0
 	w.sure = ""
 	switch {
-	case k.Sym == 0xffe5: // Caps Lock changes with this press
+	case k.Sym == ui.KeyCapsLock: // Caps Lock changes with this press
 		w.caps = !w.caps
 	case k.Sym == ui.KeyEscape && w.menu:
 		w.menu = false

@@ -3,7 +3,9 @@ package picker
 import (
 	"fmt"
 	"image"
+	"log"
 	"math"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -155,8 +157,10 @@ func (b *Box) iconOf(c *Choice) *image.RGBA {
 			go func() {
 				d.reading <- struct{}{}
 				defer func() { <-d.reading }()
+				one := picture{key: c.Key}
+				guard(c.Key, func() { one.img = load(size) })
 				select {
-				case read <- picture{c.Key, load(size)}:
+				case read <- one:
 				default:
 				}
 			}()
@@ -256,6 +260,16 @@ func (b *Box) typedNow() {
 	d.asked++
 }
 
+// guard logs a panic in f: these run beside the main loop, where it would end the whole desktop.
+func guard(what string, f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("%s: %v\n%s", what, r, debug.Stack())
+		}
+	}()
+	f()
+}
+
 // firstIcons reads the icons of the first page all at once. A drawing takes some hundredths of a second.
 func firstIcons(found []*Choice, size int) map[*Choice]*image.RGBA {
 	found = found[:min(len(found), wheel.On)]
@@ -263,7 +277,7 @@ func firstIcons(found []*Choice, size int) map[*Choice]*image.RGBA {
 	var wg sync.WaitGroup
 	for i, c := range found {
 		if c.Icon != nil {
-			wg.Go(func() { images[i] = c.Icon(size) })
+			wg.Go(func() { guard(c.Name, func() { images[i] = c.Icon(size) }) })
 		}
 	}
 	wg.Wait()
@@ -295,8 +309,12 @@ func (b *Box) lookUp() bool {
 		asked, answers, size := d.asked, d.answers, d.Px(wheel.IconSize)
 		text, other, search := b.field.String(), b.other.String(), b.Search
 		go func() {
-			found := search(text, other)
-			answers <- answer{asked, found, firstIcons(found, size)}
+			a := answer{asked: asked} // empty if the search fails, but it comes
+			guard("search", func() {
+				a.found = search(text, other)
+				a.icons = firstIcons(a.found, size)
+			})
+			answers <- a
 		}()
 	}
 	return d.late

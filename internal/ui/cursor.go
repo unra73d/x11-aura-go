@@ -80,7 +80,11 @@ func (x *X) makeCursor(id xproto.Cursor, c *cursorImage) error {
 
 // findCursor looks into the theme and into those that it inherits from.
 func findCursor(home string, names []string) string {
-	dirs := []string{filepath.Join(home, ".local/share/icons"), filepath.Join(home, ".icons"), "/usr/share/icons", "/usr/share/pixmaps"}
+	var dirs []string
+	for _, d := range conf.DataDirs() {
+		dirs = append(dirs, filepath.Join(d, "icons"))
+	}
+	dirs = append(slices.Insert(dirs, 1, filepath.Join(home, ".icons")), "/usr/share/pixmaps")
 	themes := []string{os.Getenv("XCURSOR_THEME"), "default", "Adwaita"}
 	seen := map[string]bool{"": true}
 	for len(themes) > 0 {
@@ -93,7 +97,7 @@ func findCursor(home string, names []string) string {
 		var next []string
 		for _, d := range dirs {
 			for _, n := range names {
-				if p := filepath.Join(d, t, "cursors", n); fileExists(p) {
+				if p := filepath.Join(d, t, "cursors", n); conf.Exists(p) {
 					return p
 				}
 			}
@@ -110,8 +114,6 @@ func findCursor(home string, names []string) string {
 	}
 	return ""
 }
-
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 type cursorImage struct {
 	w, h, x, y uint16

@@ -61,3 +61,11 @@ func TestAll(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeDataHome(t *testing.T) {
+	t.Setenv("HOME", "/h")
+	t.Setenv("XDG_DATA_HOME", "rel")
+	if d := appDirs(); d[0] != "/h/.local/share/applications" {
+		t.Error(d)
+	}
+}

@@ -19,10 +19,7 @@ import (
 // choose shows the darkened picture and lets the user drag over a part of it.
 // A click takes the window under the pointer, Enter everything.
 func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		theme = conf.DefaultTheme()
-	}
+	theme := conf.Logged(conf.LoadTheme())
 	wins := windows(x)
 	win, gc := x.Window("aura-shot", true, xproto.EventMaskExposure|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
 		xproto.EventMaskPointerMotion|xproto.EventMaskKeyPress)

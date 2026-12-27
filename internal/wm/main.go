@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"strconv"
 	"strings"
 	"time"
 
@@ -58,9 +57,8 @@ func newConfig(t conf.Theme) *Config {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	c := newConfig(theme)
-	return c, errors.Join(err, conf.Load(conf.Path("wm"), c.set))
+	c := newConfig(conf.Theme{})
+	return c, conf.LoadThemed(conf.Path("wm"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
@@ -77,11 +75,7 @@ func (c *Config) set(k, v string) (err error) {
 	}
 	switch k {
 	case "desktops":
-		c.Desktops, err = strconv.Atoi(v)
-		if err != nil || c.Desktops < 1 || c.Desktops > 16 {
-			c.Desktops = 1
-			err = fmt.Errorf("desktops must be a number from 1 to 16, not %q", v)
-		}
+		err = conf.SetInt(&c.Desktops, k, v, 1, 16)
 	case "mouse":
 		m, ok := map[string]uint16{"alt": xproto.ModMask1, "super": xproto.ModMask4, "none": 0}[v]
 		if !ok {
@@ -89,14 +83,11 @@ func (c *Config) set(k, v string) (err error) {
 		}
 		c.Mouse = m
 	case "snap":
-		c.Snap, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Snap, v)
 	case "tile":
-		c.Tile, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Tile, v)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
@@ -210,11 +201,7 @@ func (w *wm) claim(replace bool) error {
 }
 
 func (w *wm) reload() {
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Print(err) // what could be read is used
-	}
-	w.apply(cfg)
+	w.apply(conf.Logged(loadConfig()))
 	w.flush()
 }
 
@@ -231,8 +218,7 @@ func (w *wm) handle(ev xgb.Event) bool {
 			w.manage(e.Window, false)
 		}
 	case xproto.UnmapNotifyEvent:
-		// Our own requests are known by their number, and the first change of the parent comes from the root.
-		if c := w.wins[e.Window]; c != nil && e.Event == c.frame && e.Sequence != c.hideSeq {
+		if c := w.wins[e.Window]; c != nil && c.withdrawn(e.Event, x.Root, e.Sequence) {
 			w.unmanage(c, false)
 		}
 	case xproto.DestroyNotifyEvent:

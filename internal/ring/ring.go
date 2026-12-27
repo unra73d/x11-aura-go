@@ -51,8 +51,7 @@ type ring struct {
 	tick *time.Ticker
 
 	bold, thin *ui.Fonts
-	mods       uint16
-	code       xproto.Keycode
+	held       ui.Hotkey // the hotkey that is grabbed
 	icons      map[string]*image.RGBA
 
 	open   bool
@@ -86,19 +85,7 @@ func (r *ring) apply(cfg *Config) {
 	r.read() // the icons, so that the first time is as quick as the others
 }
 
-func (r *ring) grab() {
-	r.x.UngrabAll()
-	r.mods, r.code = 0, 0
-	if r.cfg.Key == "none" {
-		return
-	}
-	m, sym, _ := ui.ParseHotkey(r.cfg.Key)
-	r.mods, r.code = m, r.x.Code(sym)
-	if err := r.x.Grab(r.mods, r.code); err != nil {
-		log.Printf("key %s: %v", r.cfg.Key, err)
-	}
-	r.x.Sync()
-}
+func (r *ring) grab() { r.held.Hold(r.x, r.cfg.Key, false) }
 
 // --- what is in it ---
 
@@ -250,7 +237,7 @@ func (r *ring) close() {
 // released reports whether the keys that hold the ring open are up.
 func (r *ring) released() bool {
 	p, err := xproto.QueryPointer(r.x.Conn, r.x.Root).Reply()
-	return err != nil || p.Mask&r.mods == 0
+	return err != nil || p.Mask&r.held.Mods == 0
 }
 
 func (r *ring) chosen() *thing {
@@ -400,9 +387,9 @@ func (r *ring) key(e xproto.KeyPressEvent) {
 		return
 	case k.Sym == ui.KeyTab && k.Shift, k.Sym == ui.KeyUp:
 		r.turn(-1)
-	case e.Detail == r.code && e.Time == r.up: // the keyboard repeats a key that is held
+	case e.Detail == r.held.Code && e.Time == r.up: // the keyboard repeats a key that is held
 		return
-	case k.Sym == ui.KeyTab, k.Sym == ui.KeyDown, e.Detail == r.code:
+	case k.Sym == ui.KeyTab, k.Sym == ui.KeyDown, e.Detail == r.held.Code:
 		r.turn(1)
 	case k.Sym == ui.KeyRight:
 		r.at, r.hot = (r.at+1)%n, -1
@@ -423,7 +410,7 @@ func (r *ring) handle(ev xgb.Event) {
 			r.show(e.Time, false)
 		}
 	case xproto.KeyReleaseEvent:
-		if e.Detail == r.code {
+		if e.Detail == r.held.Code {
 			r.up = e.Time
 		}
 		if !r.open || r.sticky || !r.released() {

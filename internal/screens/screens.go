@@ -297,15 +297,6 @@ func share(list []*Output) (map[randr.Crtc]*Output, error) {
 	return use, nil
 }
 
-// Extend puts the monitors into a row, each with its best mode.
-func Extend(list []*Output) {
-	at := 0
-	for _, o := range list {
-		o.On, o.Mode, o.Turn, o.At = true, o.Modes[0], 0, image.Pt(at, 0)
-		at += o.Mode.W
-	}
-}
-
 // --- saved arrangements, one for every set of monitors ---
 
 // SetName names a set of monitors, whatever their order and arrangement.

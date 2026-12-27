@@ -45,10 +45,7 @@ func (c *Config) set(k, v string) error {
 		}
 		c.Users = v
 	default:
-		if known, err := c.Theme.Set(k, v); known {
-			return err
-		}
-		return fmt.Errorf("unknown key %q", k)
+		return c.Theme.Key(k, v)
 	}
 	return nil
 }

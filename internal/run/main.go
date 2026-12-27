@@ -29,35 +29,23 @@ type Config struct {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme, Key: "alt+space", Rows: 8, Look: "wheel"}
-	return c, conf.Load(conf.Path("run"), c.set)
+	c := &Config{Key: "alt+space", Rows: 8, Look: "wheel"}
+	return c, conf.LoadThemed(conf.Path("run"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
 	switch k {
 	case "key":
-		if v != "none" {
-			_, _, err = ui.ParseHotkey(v)
-		}
-		c.Key = v
+		err = ui.SetHotkey(&c.Key, v)
 	case "look":
 		if v != "wheel" && v != "list" {
-			err = errors.New("look must be wheel or list")
+			return errors.New("look must be wheel or list")
 		}
 		c.Look = v
 	case "rows":
-		if _, err = fmt.Sscan(v, &c.Rows); err == nil && (c.Rows < 1 || c.Rows > 20) {
-			err = errors.New("rows must be 1..20")
-		}
+		err = conf.SetInt(&c.Rows, k, v, 1, 20)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
@@ -199,10 +187,7 @@ func run(p *part.Part, try string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
+	cfg := conf.Logged(loadConfig())
 	b := newBox(x)
 	if try != "" {
 		if err := cfg.set("key", try); err != nil {
@@ -234,11 +219,7 @@ func run(p *part.Part, try string) error {
 		case <-b.Ticks():
 			b.Frame()
 		case <-p.Reload:
-			cfg, err := loadConfig()
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
-			}
+			cfg := conf.Logged(loadConfig())
 			if try != "" {
 				cfg.Key = try
 			}

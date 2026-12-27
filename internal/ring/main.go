@@ -5,7 +5,6 @@ package ring
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"time"
 
@@ -22,26 +21,16 @@ type Config struct {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme, Key: "super+a"}
-	return c, conf.Load(conf.Path("ring"), c.set)
+	c := &Config{Key: "super+a"}
+	return c, conf.LoadThemed(conf.Path("ring"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
 	switch k {
 	case "key":
-		if v != "none" {
-			_, _, err = ui.ParseHotkey(v)
-		}
-		c.Key = v
+		err = ui.SetHotkey(&c.Key, v)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
@@ -70,10 +59,7 @@ func Run(p *part.Part) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
+	cfg := conf.Logged(loadConfig())
 	if x.Owner(selection) != 0 {
 		return errors.New("it is already running")
 	}
@@ -105,12 +91,7 @@ func Run(p *part.Part) error {
 		case <-tick.C:
 			s.frame()
 		case <-p.Reload:
-			cfg, err := loadConfig()
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
-			}
-			s.apply(cfg)
+			s.apply(conf.Logged(loadConfig()))
 		}
 	}
 }

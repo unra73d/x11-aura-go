@@ -139,6 +139,10 @@ func (t *Tray) adopt() {
 func (t *Tray) listen(signals chan *dbus.Signal) {
 	for s := range signals {
 		if s.Name == "org.freedesktop.DBus.NameOwnerChanged" {
+			// Any program can send a signal with this name to the dock, also one without arguments.
+			if s.Sender != "org.freedesktop.DBus" || len(s.Body) == 0 {
+				continue
+			}
 			if name, ok := s.Body[0].(string); ok {
 				t.post(func() {
 					t.remove(func(i *trayIcon) bool { return i.name == name || i.owner == name })
@@ -242,7 +246,7 @@ func parseTrayProps(m map[string]dbus.Variant) (p trayProps) {
 	if p.title == "" {
 		p.title = p.id
 	}
-	p.title = printable(p.title)
+	p.title = ui.Printable(p.title)
 	return p
 }
 
@@ -575,7 +579,7 @@ func menuLabel(s string) string {
 	for i := range parts {
 		parts[i] = strings.ReplaceAll(parts[i], "_", "")
 	}
-	return strings.TrimSpace(printable(strings.Join(parts, "_")))
+	return strings.TrimSpace(ui.Printable(strings.Join(parts, "_")))
 }
 
 // drawAttention marks an icon that wants to be noticed.

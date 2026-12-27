@@ -20,24 +20,6 @@ func write(t *testing.T, name string, b []byte) string {
 	return p
 }
 
-// All eight ways to hold a camera must give the same picture.
-func TestOrient(t *testing.T) {
-	want := image.NewRGBA(image.Rect(0, 0, 3, 2))
-	for i := range want.Pix {
-		want.Pix[i] = uint8(i)
-	}
-	back := []int{0, 1, 2, 3, 4, 5, 8, 7, 6}
-	for how := 1; how <= 8; how++ {
-		got := orient(orient(want, how), back[how])
-		if got.Rect != want.Rect || !bytes.Equal(got.Pix, want.Pix) {
-			t.Error("wrong", how)
-		}
-	}
-	if r := orient(want, 6); r.RGBAAt(1, 0) != want.RGBAAt(0, 0) {
-		t.Error("6 must turn to the right")
-	}
-}
-
 func TestExif(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 80, 40))
 	var b bytes.Buffer
@@ -100,7 +82,29 @@ func TestSVG(t *testing.T) {
 	}
 }
 
-func FuzzOrientation(f *testing.F) {
-	f.Add([]byte("\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"))
-	f.Fuzz(func(t *testing.T, b []byte) { orientation(b) })
+// A long animation would take gigabytes: only its first frame is shown.
+func TestLongGIF(t *testing.T) {
+	frame := image.NewPaletted(image.Rect(0, 0, 2000, 1000), color.Palette{color.Black, color.White})
+	var one bytes.Buffer
+	gif.EncodeAll(&one, &gif.GIF{Image: []*image.Paletted{frame, frame}, Delay: []int{5, 5}})
+	b := one.Bytes()
+	if n := framePixels(b); n != 2*(2000*1000+4096) {
+		t.Fatal(n)
+	}
+	// Repeat the frame, from its control block to the end of its data.
+	from := bytes.Index(b, []byte{0x21, 0xf9, 4})
+	next := from + 1 + bytes.Index(b[from+1:], []byte{0x21, 0xf9, 4})
+	long := append([]byte{}, b[:from]...)
+	for range 160 {
+		long = append(long, b[from:next]...)
+	}
+	long = append(long, 0x3b)
+	p, err := Load(write(t, "long.gif", long))
+	if err != nil || p.Moves() || p.Size != image.Pt(2000, 1000) {
+		t.Fatal(p.Moves(), err)
+	}
+	// Cut off files must not end the count in a panic.
+	for i := range 60 {
+		framePixels(b[:i])
+	}
 }
