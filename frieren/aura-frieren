@@ -1,15 +1,16 @@
 #!/bin/bash
-# Reads text aloud: Ukrainian with liltts, English with Pocket TTS in the same voice,
-# other languages with Supertonic 3.
+# Reads text aloud: Ukrainian, Czech and English in one voice with frieren-tts, other languages
+# with Supertonic 3.
 #
 #   aura-frieren "some text"      echo "some text" | aura-frieren
 #   aura-frieren -e sad "..."       emotion (default sad): neutral, excited, angry, happy, annoyed, sad,
 #                          surprised, thoughtful, curious, whispers, shouting, sarcastic, laughing,
 #                          or a mix: -e sad:0.7,curious:0.5
 #   aura-frieren "Ого. [sad] Шкода." changes the emotion inside the text
-#   aura-frieren -v boyd "..."      voice: siren (default) or boyd; 0 to 10 are the voices of Supertonic
-#   aura-frieren -s 1.2 "..."       speed, 0.5 to 3 (default 1.3; English 1, voice 10 1.45)
-#   aura-frieren -l de "..."        language, read by Supertonic (default: uk for Cyrillic text, otherwise en)
+#   aura-frieren -v boyd "..."      voice: frieren (default) or boyd; 0 to 10 are the voices of Supertonic
+#   aura-frieren -s 1.2 "..."       speed, 0.5 to 3 (default 1.3; Czech and English 1, voice 10 1.45)
+#   aura-frieren -l de "..."        language. By itself it knows uk by Cyrillic letters and cs by ě š č ř ž ů ť ď ň, or by
+#                          two of á é í ý ú; the rest is en
 #   aura-frieren -o out.wav "..."   save to a file instead of playing
 #
 # Defaults can be set with TTS_VOICE, TTS_SPEED, TTS_EMOTION and TTS_STEPS (Supertonic).
@@ -17,10 +18,10 @@ set -euo pipefail
 
 DIR="$(dirname "$(readlink -f "$0")")" # the programs
 DATA="$DIR"                            # the models, here or where aura-get puts them
-[ -e "$DATA/liltts/model.onnx" ] || DATA="${XDG_DATA_HOME:-$HOME/.local/share}/aura/frieren"
+[ -e "$DATA/liltts/frieren.onnx" ] || DATA="${XDG_DATA_HOME:-$HOME/.local/share}/aura/frieren"
 MODEL="$DATA/supertonic"
-export LILTTS_DIR="$DATA/liltts"
-voice="${TTS_VOICE:-siren}" emotion="${TTS_EMOTION:-sad}" speed="${TTS_SPEED:-}" steps="${TTS_STEPS:-8}" lang="" out=""
+export FRIEREN_VOICE_DIR="$DATA/liltts"
+voice="${TTS_VOICE:-frieren}" emotion="${TTS_EMOTION:-sad}" speed="${TTS_SPEED:-}" steps="${TTS_STEPS:-8}" lang="" out=""
 
 while getopts "v:e:s:l:o:h" opt; do
 	case "$opt" in
@@ -29,7 +30,7 @@ while getopts "v:e:s:l:o:h" opt; do
 	s) speed="$OPTARG" ;;
 	l) lang="$OPTARG" ;;
 	o) out="$OPTARG" ;;
-	h) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
+	h) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 0 ;;
 	*) exit 2 ;;
 	esac
 done
@@ -48,10 +49,12 @@ if [ -z "$lang" ]; then
 	lang=en
 	if grep -qP '\p{Cyrillic}' <<<"$text"; then
 		lang=uk
+	elif grep -qiP '[ěščřžůťďň]|[áéíýú].*[áéíýú]' <<<"$text"; then
+		lang=cs
 	fi
 fi
 
-if [ ! -e "$DATA/liltts/model.onnx" ]; then
+if [ ! -e "$DATA/liltts/frieren.onnx" ]; then
 	echo "Error: the voice is not downloaded. Turn it on in aura-settings, on the page Voice." >&2
 	exit 1
 fi
@@ -60,28 +63,16 @@ fi
 liltts() { LD_LIBRARY_PATH="$DATA/liltts/lib" "$DIR/liltts/liltts" "$@"; }
 
 voice="${voice,,}"
-if ! [[ "$voice" =~ ^([0-9]|10|siren|boyd)$ ]]; then
-	echo "Error: voice must be siren, boyd or 0 to 10." >&2
+[ "$voice" != siren ] || voice=frieren # the name it had before
+if ! [[ "$voice" =~ ^([0-9]|10|frieren|boyd)$ ]]; then
+	echo "Error: voice must be frieren, boyd or 0 to 10." >&2
 	exit 2
 fi
-if [[ "$voice" == [sb]* ]]; then
-	if [ "$lang" = uk ]; then
-		liltts "$voice" "${speed:-1.3}" "$emotion" ${out:+"$out"} <<<"$text"
-		exit
-	fi
-	if [ "$lang" = en ]; then
-		if [ -z "$speed" ] || [ "$speed" = 1 ]; then
-			liltts english 1 "$emotion" ${out:+"$out"} <<<"$text"
-			exit
-		fi
-		wav="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/tts.XXXXXX.wav")"
-		trap 'rm -f "$wav" "$wav.fast"' EXIT
-		trap 'exit 130' INT TERM
-		liltts english 1 "$emotion" "$wav" <<<"$text"
-		"$DIR/tempo/tempo" "$speed" "$wav" "$wav.fast" 2>/dev/null
-		if [ -n "$out" ]; then cp "$wav.fast" "$out"; else pw-play "$wav.fast"; fi
-		exit 0
-	fi
+if [[ "$voice" == [fb]* ]]; then
+	case "$lang" in
+	uk) liltts "$voice" "${speed:-1.3}" "$emotion" ${out:+"$out"} <<<"$text"; exit ;;
+	cs | en) liltts "$voice-$lang" "${speed:-1}" "$emotion" ${out:+"$out"} <<<"$text"; exit ;;
+	esac
 	voice=10 # for the languages that the other models do not speak
 fi
 if [ -z "$speed" ]; then

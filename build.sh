@@ -9,7 +9,7 @@
 set -euo pipefail
 umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.19.10
+VERSION=0.19.11
 case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
 
 # With this, drawing and sound are quicker on processors with AVX2. Others use the plain code.
@@ -45,6 +45,7 @@ install -Dm644 packaging/copyright "$root/usr/share/doc/aura-desktop/copyright"
 install -Dm644 -t "$root/usr/share/doc/aura-desktop/licenses" licenses/*.txt
 install -m644 internal/key/LICENSE "$root/usr/share/doc/aura-desktop/licenses/linux-id.txt"
 [ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/include/LICENSE.onnxruntime "$root/usr/share/doc/aura-desktop/licenses/onnxruntime.txt"
+[ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/lang/data/LICENSE "$root/usr/share/doc/aura-desktop/licenses/cmudict.txt"
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-greeter.desktop "$root/usr/share/xgreeters/aura-greeter.desktop"
 install -Dm644 packaging/lightdm.conf "$root/usr/share/lightdm/lightdm.conf.d/00-aura-greeter.conf"

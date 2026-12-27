@@ -18,3 +18,5 @@ Comment:
  /usr/lib/aura/frieren/liltts contains a port of liltts, Copyright 2026 The
  liltts authors, under the Apache License 2.0. See its NOTICE and
  LICENSE.code.
+ It also contains the CMU Pronouncing Dictionary, Copyright 1993-2015
+ Carnegie Mellon University. See licenses/cmudict.txt.

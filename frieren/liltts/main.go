@@ -1,12 +1,13 @@
-// Liltts reads Ukrainian text aloud with liltts, and English with Pocket TTS in
-// the same voice. The first call starts a server, which
-// keeps the model in memory, so that the next calls answer at once.
+// Frieren reads Ukrainian, Czech and English text aloud with one liltts model. The first call starts a server,
+// which keeps the model in memory, so that the next calls answer at once.
 //
-//	liltts VOICE SPEED EMOTION [OUT.wav] < text
-//	liltts serve
+//	frieren VOICE SPEED EMOTION [OUT.wav] < text      VOICE: frieren or boyd, for Czech and English with -cs and -en
+//	frieren serve
+//
+// It comes from https://github.com/unra73d/frieren-tts, folder go.
 //
 // Build: go build -trimpath -ldflags="-s -w" -o liltts .
-// Test: LD_LIBRARY_PATH=$PWD/lib go test .
+// Test: LD_LIBRARY_PATH=$PWD/lib go test ./...
 // Then stop the old server: pkill -x liltts
 package main
 
@@ -32,6 +33,8 @@ import (
 	"time"
 	"unicode"
 
+	"liltts/lang"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -41,7 +44,7 @@ const (
 )
 
 var (
-	voices = []string{"siren", "boyd"} // and "english"
+	voices = []string{"frieren", "boyd"} // also with "-cs" and "-en"
 	styles = []string{"excited", "angry", "happy", "annoyed", "sad", "surprised", "thoughtful", "curious",
 		"whispers", "shouting", "sarcastic", "laughing"}
 )
@@ -64,7 +67,7 @@ func main() {
 		return
 	}
 	if len(os.Args) < 4 || len(os.Args) > 5 {
-		log.Fatal("usage: liltts VOICE SPEED EMOTION [OUT.wav] < text")
+		log.Fatal("usage: frieren VOICE SPEED EMOTION [OUT.wav] < text")
 	}
 	speed, err := strconv.ParseFloat(os.Args[2], 64)
 	if err != nil {
@@ -95,7 +98,7 @@ func runtimeFile(name string) string {
 
 // connect starts the server if there is none.
 func connect() (net.Conn, error) {
-	path := runtimeFile("liltts.sock")
+	path := runtimeFile("frieren.sock")
 	c, err := net.Dial("unix", path)
 	if err == nil {
 		return c, nil
@@ -104,7 +107,7 @@ func connect() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := os.OpenFile(runtimeFile("liltts.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := os.OpenFile(runtimeFile("frieren.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -218,11 +221,11 @@ func writeFrame(w io.Writer, kind byte, data []byte) error {
 func readFrame(r io.Reader) ([]byte, error) {
 	var head [5]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
-		return nil, fmt.Errorf("the server has stopped, see %s", runtimeFile("liltts.log"))
+		return nil, fmt.Errorf("the server has stopped, see %s", runtimeFile("frieren.log"))
 	}
 	data := make([]byte, binary.LittleEndian.Uint32(head[1:]))
 	if _, err := io.ReadFull(r, data); err != nil {
-		return nil, fmt.Errorf("the server has stopped, see %s", runtimeFile("liltts.log"))
+		return nil, fmt.Errorf("the server has stopped, see %s", runtimeFile("frieren.log"))
 	}
 	switch head[0] {
 	case frameError:
@@ -238,11 +241,10 @@ func readFrame(r io.Reader) ([]byte, error) {
 type server struct {
 	words *lexicon
 	busy  sync.Mutex // one sentence at a time
-	clone clone
 }
 
 func serve() error {
-	lock, err := os.OpenFile(runtimeFile("liltts.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(runtimeFile("frieren.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -250,7 +252,7 @@ func serve() error {
 		return nil // another server runs
 	}
 	defer runtime.KeepAlive(lock) // a collected file would close and unlock
-	path := runtimeFile("liltts.sock")
+	path := runtimeFile("frieren.sock")
 	os.Remove(path)
 	l, err := net.Listen("unix", path)
 	if err != nil {
@@ -260,16 +262,16 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	dir := cmp.Or(os.Getenv("LILTTS_DIR"), filepath.Dir(self))
+	dir := cmp.Or(os.Getenv("FRIEREN_VOICE_DIR"), filepath.Dir(self))
 	words, err := mapFile(filepath.Join(dir, "stress.bin"))
 	if err != nil {
 		return err
 	}
-	s := &server{clone: clone{dir: dir}}
+	s := &server{}
 	if s.words, err = openLexicon(words); err != nil {
 		return err
 	}
-	if err := loadModel(filepath.Join(dir, "model.onnx"), 2); err != nil {
+	if err := loadModel(filepath.Join(dir, "frieren.onnx"), 2); err != nil {
 		return err
 	}
 	releaseMemory()
@@ -340,8 +342,13 @@ var (
 // speak sends the sound of the text, sentence by sentence.
 func (s *server) speak(w io.Writer, req request) error {
 	voice := slices.Index(voices, strings.ToLower(req.Voice))
-	english := strings.EqualFold(req.Voice, "english")
-	if voice < 0 && !english {
+	read, laugh := s.words.phonemize, " Ха-ха-ха! "
+	if name, ok := strings.CutSuffix(strings.ToLower(req.Voice), "-cs"); ok {
+		voice, read, laugh = slices.Index(voices, name), czechPhonemes, " Cha cha cha! "
+	} else if name, ok := strings.CutSuffix(strings.ToLower(req.Voice), "-en"); ok {
+		voice, read, laugh = slices.Index(voices, name), englishPhonemes, " Ha ha ha! "
+	}
+	if voice < 0 {
 		return fmt.Errorf("unknown voice %q", req.Voice)
 	}
 	if !(req.Speed >= 0.25 && req.Speed <= 4) {
@@ -351,25 +358,11 @@ func (s *server) speak(w io.Writer, req request) error {
 	if err != nil {
 		return err
 	}
-	laugh := " Ха-ха-ха! "
-	if english {
-		laugh = " Ha ha ha! "
-	}
 	text := sub(breathRE, sub(laughRE, req.Text, laugh), " ")
 	said := false
 	part := func(text string) error {
-		if english {
-			// Not cut into sentences here: the model mumbles short ones.
-			if text = strings.Join(sentences(text), " "); text == "" {
-				return nil
-			}
-			return s.clone.speak(text, weights, func(audio []byte) error {
-				said = true
-				return writeFrame(w, frameAudio, audio)
-			})
-		}
 		for _, sentence := range sentences(text) {
-			for _, p := range s.utterances(sentence) {
+			for _, p := range utterances(sentence, read) {
 				s.busy.Lock()
 				audio, err := synthesize(p.ids, p.stress, voice, req.Speed, weights)
 				s.busy.Unlock()
@@ -428,7 +421,7 @@ func parseEmotion(name string) ([]float32, error) {
 }
 
 var (
-	sentenceEndRE = re(`(?:(?<=[.!?…])|(?<=[.!?…]["'»”)]))\s+(?=["'«“(—-]?\s?[A-ZА-ЯІЇЄҐ0-9])`)
+	sentenceEndRE = re(`(?:(?<=[.!?…])|(?<=[.!?…]["'»”)]))\s+(?=["'«“(—-]?\s?[A-ZА-ЯІЇЄҐÁČĎÉÍŇÓŘŠŤÚŮÝŽ0-9])`)
 	openEndRE     = re(`(?<![` + cW + `])(?:(?i:проф|акад|доц|вул|просп|ім|напр|див|св)|[А-ЯІЇЄҐA-Z])\.$`)
 	laughterRE    = reI(`^(?:[^` + cW + `]*(?<![` + cW + `])х[ае]?(?:-х[ае]?)*(?![` + cW + `]))+[^` + cW + `]*$`)
 	partRE        = re(`(?<=[,;:—])\s+`)
@@ -476,8 +469,8 @@ func sentences(text string) (done []string) {
 type phonemes struct{ ids, stress []int64 }
 
 // utterances cuts a sentence into pieces that fit the model.
-func (s *server) utterances(text string) (all []phonemes) {
-	ids, stress := s.words.phonemize(text)
+func utterances(text string, read func(string) (ids, stress []int64)) (all []phonemes) {
+	ids, stress := read(text)
 	if len(ids) <= maxTokens {
 		if ids != nil {
 			all = append(all, phonemes{ids, stress})
@@ -494,7 +487,39 @@ func (s *server) utterances(text string) (all []phonemes) {
 		parts = []string{strings.Join(words[:half], " "), strings.Join(words[half:], " ")}
 	}
 	for _, p := range parts {
-		all = append(all, s.utterances(p)...)
+		all = append(all, utterances(p, read)...)
+	}
+	return
+}
+
+// The ids of the new sounds follow the Ukrainian ones: first Czech, then English.
+var (
+	czechID   = soundIDs(lang.CzechSounds, 0)
+	englishID = soundIDs(lang.EnglishSounds, len(lang.CzechSounds))
+)
+
+func soundIDs(sounds []lang.Sound, after int) map[string]int64 {
+	m := map[string]int64{}
+	for i, s := range sounds {
+		m[s.Symbol] = int64(len(symbolID) + after + i)
+	}
+	return m
+}
+
+func czechPhonemes(text string) (ids, stress []int64) { return noteIDs(lang.Czech(text), czechID) }
+
+func englishPhonemes(text string) (ids, stress []int64) {
+	return noteIDs(lang.English(text), englishID)
+}
+
+// noteIDs gives nil when there is nothing to say.
+func noteIDs(notes []lang.Note, own map[string]int64) (ids, stress []int64) {
+	for _, n := range notes {
+		id, ok := own[n.Symbol]
+		if !ok {
+			id = symbolID[n.Symbol]
+		}
+		ids, stress = append(ids, id), append(stress, int64(n.Stress))
 	}
 	return
 }

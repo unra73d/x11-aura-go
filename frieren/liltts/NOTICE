@@ -1,7 +1,7 @@
 liltts
 Copyright 2026 The liltts authors
 
-Licensed under the Apache License, Version 2.0 (see LICENSE). Trained weights are distributed
+Licensed under the Apache License, Version 2.0 (see LICENSE.code). Trained weights are distributed
 separately under the MIT licence, the dataset under CC BY 4.0.
 
 liltts was inspired by the work of others, which we took as examples:
@@ -24,5 +24,15 @@ It also uses or follows:
 - num2words: the number-to-words rules of the browser text front end follow it.
 - ONNX Runtime and ONNX Runtime Web: running the exported graph.
 
-The folder english holds Pocket TTS by Kyutai (https://github.com/kyutai-labs/pocket-tts, CC-BY-4.0, see
-english/LICENSE), exported to ONNX by KevinAHM. It speaks through sherpa-onnx (Apache-2.0).
+frieren-tts is a modified version of liltts (https://github.com/skypro1111/liltts). It adds Czech and English, a program
+in Go, and changes files in src/liltts and tests. As a whole it is under the GNU General Public License 3 (see
+LICENSE). The new material uses:
+
+- the liltts weights (MIT), from which the frieren models continue.
+- CMUdict (lang/data, see the LICENSE there): the pronunciation of English words.
+- Pokka (https://github.com/bgub/pokka, Apache-2.0): it read the Czech sentences used for training, and the English
+  ones of the first models.
+- ParCzech4Speech (https://huggingface.co/datasets/ufal/parczech4speech-segmented, CC BY): recordings of Czech speakers,
+  converted to the voice of the model.
+- Pocket TTS by Kyutai (https://github.com/kyutai-labs/pocket-tts, CC-BY-4.0): it read the English sentences used for
+  training, which were then converted to the voice of the model.

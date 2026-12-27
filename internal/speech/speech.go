@@ -20,8 +20,8 @@ func Dir(part string) string { return filepath.Join(conf.DataDir(), "aura", part
 // needed are the files that come last.
 var needed = map[string][]string{
 	Listen: {"lib/libonnxruntime.so", "lib/libsherpa-onnx-c-api.so", "model-live/tokens.txt"},
-	Frieren: {"sherpa-onnx/lib/libsherpa-onnx-c-api.so", "supertonic/voice.bin", "liltts/lib/libonnxruntime.so.1", "liltts/model.onnx",
-		"liltts/stress.bin", "liltts/english/decoder.onnx", "liltts/english/voice/laughing.wav"},
+	Frieren: {"sherpa-onnx/lib/libsherpa-onnx-c-api.so", "supertonic/voice.bin", "liltts/lib/libonnxruntime.so.1", "liltts/frieren.onnx",
+		"liltts/stress.bin"},
 }
 
 // Ready reports whether everything for a part is here.

@@ -536,14 +536,15 @@ on x86-64.
 # aura-frieren
 
     aura-frieren "Привіт"              # Ukrainian
-    aura-frieren "Hello there"         # English, in the same voice
+    aura-frieren "Dobrý večer"         # Czech, in the same voice
+    aura-frieren "Hello there"         # English
     aura-frieren -l de "Guten Tag"     # another language
     aura-frieren -e curious "Справді?" # with an emotion
     aura-frieren -h                    # all options
 
-It is off at first too, on the same page of the settings, and downloads about 0.5 GB.
+It is off at first too, on the same page of the settings, and downloads about 0.3 GB.
 
-By default it speaks with the voice `siren`, at speed 1.3, in the emotion `sad`. `TTS_VOICE`,
+By default it speaks with the voice `frieren`, at speed 1.3 (Czech and English 1), in the emotion `sad`. `TTS_VOICE`,
 `TTS_SPEED` and `TTS_EMOTION` change that. It needs PipeWire with `pw-play`, and Perl.
 
 # Licence
@@ -559,8 +560,7 @@ inside the programs, are in [licenses](licenses).
 |---|---|---|
 | aura-listen, while speaking | NVIDIA Nemotron 3.5 ASR Streaming 0.6B | see [its page](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) |
 | aura-listen, by phrases (only with `setup.sh`) | NVIDIA Parakeet TDT 0.6B v3 | CC BY 4.0 |
-| aura-frieren, Ukrainian | [liltts](https://github.com/skypro1111/liltts) | MIT, its code Apache 2.0 |
-| aura-frieren, English | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai | CC BY 4.0 |
+| aura-frieren: Ukrainian, Czech, English | [frieren-tts](https://github.com/unra73d/frieren-tts), a fork of [liltts](https://github.com/skypro1111/liltts) | GPL 3; the weights of liltts MIT, its code Apache 2.0 |
 | aura-frieren, other languages | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | see its page |
 | all models | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Apache 2.0, MIT |
 
