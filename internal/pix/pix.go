@@ -65,9 +65,10 @@ func over(dst, src []uint8) {
 	for ; i+4 <= len(src); i += 4 {
 		s, d := src[i:i+4:i+4], dst[i:i+4:i+4]
 		a := (255 - uint32(s[3])) * 0x101 * 0x101
-		for k := range d {
-			d[k] = uint8((uint32(d[k])*a/m + uint32(s[k])*0x101) >> 8)
-		}
+		d[0] = uint8((uint32(d[0])*a/m + uint32(s[0])*0x101) >> 8)
+		d[1] = uint8((uint32(d[1])*a/m + uint32(s[1])*0x101) >> 8)
+		d[2] = uint8((uint32(d[2])*a/m + uint32(s[2])*0x101) >> 8)
+		d[3] = uint8((uint32(d[3])*a/m + uint32(s[3])*0x101) >> 8)
 	}
 }
 
@@ -84,10 +85,12 @@ func ink(dst, mask []uint8, c color.NRGBA) {
 		}
 		ma := uint32(mask[i])
 		a := (255 - ma) * 0x101 * 0x101
+		ma *= 0x101 * 0x101
 		d := dst[4*i:][:4:4]
-		for k, v := range [4]uint8{c.R, c.G, c.B, 255} {
-			d[k] = uint8((uint32(d[k])*a + uint32(v)*0x101*ma*0x101) / m >> 8)
-		}
+		d[0] = uint8((uint32(d[0])*a + uint32(c.R)*ma) / m >> 8)
+		d[1] = uint8((uint32(d[1])*a + uint32(c.G)*ma) / m >> 8)
+		d[2] = uint8((uint32(d[2])*a + uint32(c.B)*ma) / m >> 8)
+		d[3] = uint8((uint32(d[3])*a + 255*ma) / m >> 8)
 	}
 }
 
