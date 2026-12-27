@@ -17,6 +17,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"github.com/unra73d/x11-aura-go/internal/wheel"
@@ -254,7 +255,7 @@ func (w *window) layout() {
 		}
 		for _, s := range screens {
 			if src != nil {
-				draw.CatmullRom.Scale(img, s, src, ui.Cover(src.Bounds(), s.Size()), draw.Over, nil)
+				pix.Smooth(img, s, src, ui.Cover(src.Bounds(), s.Size()), true)
 			} else if name != "" {
 				draw.Draw(img, s, sky.Draw(name, sky.Own(), light.Of(theme), s.Size()), image.Point{}, draw.Src)
 			}
@@ -446,9 +447,9 @@ func (w *window) show(r image.Rectangle, over *image.RGBA) {
 	r = r.Intersect(w.all)
 	out := image.NewRGBA(image.Rectangle{Max: r.Size()})
 	draw.Draw(out, out.Rect, w.back, r.Min, draw.Src)
-	draw.Draw(out, w.around.Rect.Sub(r.Min), w.glow, image.Point{}, draw.Over)
+	pix.Draw(out, w.around.Rect.Sub(r.Min), w.glow, image.Point{})
 	if over != nil {
-		draw.Draw(out, out.Rect, over, r.Min, draw.Over)
+		pix.Draw(out, out.Rect, over, r.Min)
 	}
 	w.x.PutAt(w.win, w.gc, out, r.Min)
 }
@@ -480,8 +481,8 @@ func (w *window) shine() {
 // put draws a part of the disc and of its light, together, so that no moment without the light can be seen.
 func (w *window) put(img *image.RGBA) {
 	draw.Draw(img, img.Rect, w.back, img.Rect.Min, draw.Src)
-	draw.Draw(img, img.Rect, w.glow, img.Rect.Min.Sub(w.around.Rect.Min), draw.Over)
-	draw.Draw(img, img.Rect, w.top, img.Rect.Min, draw.Over)
+	pix.Draw(img, img.Rect, w.glow, img.Rect.Min.Sub(w.around.Rect.Min))
+	pix.Draw(img, img.Rect, w.top, img.Rect.Min)
 	out := img
 	if img.Stride != 4*img.Rect.Dx() {
 		out = image.NewRGBA(img.Rect)
@@ -634,7 +635,7 @@ func (w *window) drawUsers(img *image.RGBA, mid image.Point) {
 			letter = strings.ToUpper(string([]rune(name)[:1]))
 			if pic := w.picture(w.users[who].name); pic != nil {
 				at := image.Rect(c.X-facePx/2, c.Y-facePx/2-9, c.X+facePx/2, c.Y+facePx/2-9)
-				draw.CatmullRom.Scale(img, at, pic, pic.Rect, draw.Over, nil)
+				pix.Smooth(img, at, pic, pic.Rect, true)
 				letter = ""
 			}
 		}
@@ -694,7 +695,7 @@ func (w *window) picture(name string) *image.RGBA {
 	}
 	const px = 2 * facePx
 	img := image.NewRGBA(image.Rect(0, 0, px, px))
-	draw.CatmullRom.Scale(img, img.Rect, src, ui.Cover(src.Bounds(), img.Rect.Size()), draw.Src, nil)
+	pix.Smooth(img, img.Rect, src, ui.Cover(src.Bounds(), img.Rect.Size()), false)
 	mask := image.NewRGBA(img.Rect)
 	ui.RoundRect(mask, mask.Rect, px/2, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 	out := image.NewRGBA(img.Rect)

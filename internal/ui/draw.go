@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -241,7 +242,7 @@ func RoundRect(dst *image.RGBA, r image.Rectangle, rad float64, c color.NRGBA) {
 			}
 		}
 		if from < to {
-			fill(dst, from, to, y, c)
+			pix.Fill(dst.Pix[dst.PixOffset(from, y):][:4*(to-from)], c)
 		}
 	}
 }
@@ -266,25 +267,7 @@ func Bordered(dst *image.RGBA, r image.Rectangle, rad float64, c, text color.NRG
 			}
 		}
 	}
-	draw.Draw(dst, r, line, r.Min, draw.Over)
-}
-
-// fill blends one colour over a part of a row.
-func fill(dst *image.RGBA, from, to, y int, c color.NRGBA) {
-	row := dst.Pix[dst.PixOffset(from, y):][:4*(to-from)]
-	if c.A == 255 {
-		for i := 0; i < len(row); i += 4 {
-			row[i], row[i+1], row[i+2], row[i+3] = c.R, c.G, c.B, 255
-		}
-		return
-	}
-	a := uint32(c.A)
-	add := [4]uint32{uint32(c.R)*a + 127, uint32(c.G)*a + 127, uint32(c.B)*a + 127, 255*a + 127}
-	for i := 0; i < len(row); i += 4 {
-		for k := range add {
-			row[i+k] = uint8((add[k] + uint32(row[i+k])*(255-a)) / 255)
-		}
-	}
+	pix.Draw(dst, r, line, r.Min)
 }
 
 func Blend(dst *image.RGBA, x, y int, c color.NRGBA, cov float64) {
@@ -297,9 +280,9 @@ func Blend(dst *image.RGBA, x, y int, c color.NRGBA, cov float64) {
 
 func DrawIcon(dst *image.RGBA, icon *image.RGBA, at image.Rectangle) {
 	if at.Dx() == icon.Rect.Dx() {
-		draw.Draw(dst, at, icon, image.Point{}, draw.Over)
+		pix.Draw(dst, at, icon, image.Point{})
 	} else {
-		draw.ApproxBiLinear.Scale(dst, at, icon, icon.Rect, draw.Over, nil)
+		pix.Scale(dst, at, icon, icon.Rect, true)
 	}
 }
 
@@ -414,7 +397,7 @@ func (fs *Fonts) glyph(px int, r rune) *glyph {
 }
 
 func (fs *Fonts) leftCached(dst *image.RGBA, s string, x, cy, px int, c color.Color) {
-	pen, src := fixed.I(x), image.NewUniform(c)
+	pen := fixed.I(x)
 	if h := fs.glyph(px, 'H'); h != nil {
 		cy -= h.at.Y / 2
 	}
@@ -423,8 +406,7 @@ func (fs *Fonts) leftCached(dst *image.RGBA, s string, x, cy, px int, c color.Co
 		if g == nil {
 			continue
 		}
-		at := g.mask.Rect.Add(image.Pt(pen.Round(), cy).Add(g.at))
-		draw.DrawMask(dst, at, src, image.Point{}, g.mask, image.Point{}, draw.Over)
+		pix.Ink(dst, image.Pt(pen.Round(), cy).Add(g.at), g.mask, c)
 		pen += g.advance
 	}
 }

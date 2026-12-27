@@ -14,8 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/ui"
-	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
 
@@ -73,7 +73,7 @@ func loadPreview(e *entry, size image.Point) (*image.RGBA, []string) {
 		b := src.Bounds()
 		k := min(1, float64(size.X)/float64(b.Dx()), float64(size.Y)/float64(b.Dy()))
 		img := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(b.Dx())*k)), max(1, int(float64(b.Dy())*k))))
-		draw.ApproxBiLinear.Scale(img, img.Rect, src, b, draw.Src, nil)
+		pix.Scale(img, img.Rect, src, b, false)
 		return img, []string{fmt.Sprintf("%d × %d, %s", b.Dx(), b.Dy(), sizeText(i.Size()))}
 	case errors.As(err, &big):
 		return nil, []string{fmt.Sprintf("A picture of %d × %d is too large to show", big.X, big.Y)}
@@ -118,7 +118,7 @@ func (w *window) drawPreview(img *image.RGBA) {
 	w.Bold.Left(img, w.Bold.Clip(p.title, 15, r.Dx()/2), r.Min.X+16, r.Min.Y+24, 15, w.Text)
 	if p.img != nil {
 		at := p.img.Rect.Add(image.Pt((r.Min.X+r.Max.X-p.img.Rect.Dx())/2, r.Min.Y+48))
-		draw.Draw(img, at, p.img, image.Point{}, draw.Over)
+		pix.Draw(img, at, p.img, image.Point{})
 		w.Thin.Left(img, p.lines[0], r.Max.X-16-w.Thin.Width(p.lines[0], 13), r.Min.Y+24, 13, ui.Fade(w.Text, 0xa0))
 		return
 	}

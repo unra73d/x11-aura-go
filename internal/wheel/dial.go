@@ -11,6 +11,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/light"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
 )
@@ -118,7 +119,7 @@ func (d *Dial) Thing(bold *ui.Fonts, turn float64, icon *image.RGBA, picture boo
 	}
 	w, h := max(1, icon.Rect.Dx()*size/long), max(1, icon.Rect.Dy()*size/long)
 	at := image.Rect(0, 0, w, h).Add(c.Sub(image.Pt(w/2, h/2+d.Px(18))))
-	draw.CatmullRom.Scale(d.Face, at, icon, icon.Rect, draw.Over, nil)
+	pix.Smooth(d.Face, at, icon, icon.Rect, true)
 	px := max(12, d.Px(15))
 	for i, l := range Label(bold, name, px, d.Px(158)) {
 		bold.Center(d.Face, l, c.X, c.Y+d.Px(IconSize)/2+d.Px(4)+(px+4)*i, px, d.Px(166), d.theme.Text)
@@ -157,7 +158,7 @@ func (d *Dial) Show(x *ui.X, win xproto.Window, gc xproto.Gcontext, turn float64
 		d.light.Set(float64(d.born.UnixMilli()%600000)/1000, level, 1) // another light each time
 		d.light.Draw(d.out, d.center(), &weight)
 	}
-	draw.Draw(d.out, d.out.Rect, d.Face, image.Point{}, draw.Over)
+	pix.Draw(d.out, d.out.Rect, d.Face, image.Point{})
 	if fresh {
 		x.Put(win, gc, d.out)
 	} else { // the middle is the same as before

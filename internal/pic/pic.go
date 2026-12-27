@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
@@ -191,12 +192,7 @@ func half(src *image.RGBA) *image.RGBA {
 		a := src.Pix[2*y*src.Stride:][:8*w]
 		b := src.Pix[(2*y+1)*src.Stride:][:8*w]
 		d := dst.Pix[y*dst.Stride:][:4*w]
-		for i := 0; i < len(d); i += 4 {
-			s, t := a[2*i:2*i+8], b[2*i:2*i+8]
-			for c := range 4 {
-				d[i+c] = uint8((int(s[c]) + int(s[c+4]) + int(t[c]) + int(t[c+4]) + 2) / 4)
-			}
-		}
+		pix.Half(d, a, b)
 	}
 	return dst
 }
@@ -269,12 +265,10 @@ func (p *Picture) Draw(dst *image.RGBA, at image.Rectangle) {
 		op = draw.Src
 	}
 	switch {
-	case l.Rect.Size() == at.Size():
-		draw.Draw(dst, at, l, image.Point{}, op)
 	case scale >= 4 && !p.Vector: // show the pixels
 		draw.NearestNeighbor.Scale(dst, at, l, l.Rect, op, nil)
 	default:
-		draw.ApproxBiLinear.Scale(dst, at, l, l.Rect, op, nil)
+		pix.Scale(dst, at, l, l.Rect, !p.Opaque)
 	}
 }
 
@@ -304,6 +298,6 @@ func Thumb(path string, size int) (*image.RGBA, error) {
 // shrink takes single points, which is quick for large pictures.
 func shrink(src image.Image, sr image.Rectangle, size int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
-	draw.ApproxBiLinear.Scale(dst, dst.Rect, src, sr, draw.Src, nil)
+	pix.Scale(dst, dst.Rect, src, sr, false)
 	return dst
 }

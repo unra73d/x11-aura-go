@@ -10,6 +10,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/live"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
@@ -94,7 +95,7 @@ func hang(cfg *Config, rough bool) error {
 			log.Print(err)
 		} else {
 			for _, m := range x.Screens() {
-				draw.CatmullRom.Scale(img, m, src, ui.Cover(src.Bounds(), m.Size()), draw.Over, nil)
+				pix.Smooth(img, m, src, ui.Cover(src.Bounds(), m.Size()), true)
 			}
 		}
 	}

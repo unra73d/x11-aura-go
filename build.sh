@@ -4,14 +4,18 @@
 #
 #   ./build.sh          the programs, into bin/
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
+#
+# GOAMD64=v3 ./build.sh deb makes a package only for processors with AVX2, and adds +v3 to its version.
 set -euo pipefail
 umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
 VERSION=0.19.10
+case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
+# With the experiment, drawing is quicker on processors with AVX2; others use the plain code of internal/pix.
+GOEXPERIMENT=simd CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
 for p in auth dock notify run switch clip glow shot menu settings files view get key notes calc wm greeter ring; do
 	ln -sfn aura "bin/aura-$p"
 done

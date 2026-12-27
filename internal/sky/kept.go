@@ -13,7 +13,7 @@ import (
 	"slices"
 
 	"github.com/unra73d/x11-aura-go/internal/light"
-	"golang.org/x/image/draw"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
 // drawing has to change when the same sky is drawn in another way, or the old pictures stay. A test watches it.
@@ -61,7 +61,7 @@ func Ready(dir, name string, seed Seed, colors light.Palette, size image.Point, 
 func Rough(name string, seed Seed, colors light.Palette, size image.Point) *image.RGBA {
 	small := paint(name, seed, colors, image.Pt(max(1, size.X/5), max(1, size.Y/5)), 1)
 	img := image.NewRGBA(image.Rectangle{Max: size})
-	draw.ApproxBiLinear.Scale(img, img.Rect, small, small.Rect, draw.Src, nil)
+	pix.Scale(img, img.Rect, small, small.Rect, false)
 	return img
 }
 

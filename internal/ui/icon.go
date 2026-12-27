@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"golang.org/x/image/draw"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
 // Any program can name an icon file, in a notification for one, so these are limited.
@@ -62,6 +62,6 @@ func Fit(src image.Image, size int) *image.RGBA {
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
 	at := image.Rect((size-w)/2, (size-h)/2, (size-w)/2+w, (size-h)/2+h)
-	draw.CatmullRom.Scale(dst, at, src, b, draw.Src, nil)
+	pix.Smooth(dst, at, src, b, false)
 	return dst
 }

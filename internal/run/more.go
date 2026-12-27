@@ -13,9 +13,9 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/calc"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/settings"
 	"github.com/unra73d/x11-aura-go/internal/ui"
-	"golang.org/x/image/draw"
 )
 
 // Their ids start with a colon, so they are not there before something is typed.
@@ -112,7 +112,7 @@ func thumb(path string, size int) (small *image.RGBA) {
 		return nil
 	}
 	img := image.NewRGBA(image.Rect(0, 0, max(1, w*size/long), max(1, h*size/long)))
-	draw.ApproxBiLinear.Scale(img, img.Rect, src, src.Bounds(), draw.Src, nil)
+	pix.Scale(img, img.Rect, src, src.Bounds(), false)
 	return img
 }
 

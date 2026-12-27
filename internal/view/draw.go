@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/pic"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
 )
@@ -51,16 +52,17 @@ func (w *window) drawBelow(r image.Rectangle) {
 
 // checker shows where a picture is transparent.
 func checker(img *image.RGBA, r image.Rectangle) {
+	const size = 10
 	in := r.Intersect(img.Rect)
 	for y := in.Min.Y; y < in.Max.Y; y++ {
-		row := img.Pix[img.PixOffset(in.Min.X, y):]
-		for x := in.Min.X; x < in.Max.X; x++ {
+		for x := in.Min.X; x < in.Max.X; {
+			next := min(in.Max.X, x+size-(x-r.Min.X)%size)
 			v := uint8(0x3a)
-			if ((x-r.Min.X)/10+(y-r.Min.Y)/10)%2 == 0 {
+			if ((x-r.Min.X)/size+(y-r.Min.Y)/size)%2 == 0 {
 				v = 0x46
 			}
-			p := row[(x-in.Min.X)*4:]
-			p[0], p[1], p[2], p[3] = v, v, v, 0xff
+			pix.Fill(img.Pix[img.PixOffset(x, y):][:4*(next-x)], color.NRGBA{R: v, G: v, B: v, A: 255})
+			x = next
 		}
 	}
 }
@@ -95,7 +97,7 @@ func (w *window) compose(part, r image.Rectangle) *image.RGBA {
 			}
 		}
 	}
-	draw.Draw(img, part, w.above, part.Min, draw.Over)
+	pix.Draw(img, part, w.above, part.Min)
 	return img
 }
 
@@ -140,7 +142,7 @@ func (w *window) icon(img *image.RGBA, path string, at image.Point, size int, c 
 	svg := fmt.Sprintf(`<svg viewBox="0 0 24 24" fill="none" stroke="#%02x%02x%02x" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">%s</svg>`, c.R, c.G, c.B, path)
 	if i, err := ui.DrawSVG(strings.NewReader(svg), size); err == nil {
 		p := at.Sub(image.Pt(size/2, size/2))
-		draw.Draw(img, i.Rect.Add(p), i, image.Point{}, draw.Over)
+		pix.Draw(img, i.Rect.Add(p), i, image.Point{})
 	}
 }
 
@@ -244,7 +246,7 @@ func (w *window) drawStrip(img *image.RGBA) {
 		if t == nil {
 			continue
 		}
-		draw.Draw(img, r, t, image.Point{}, draw.Over)
+		pix.Draw(img, r, t, image.Point{})
 		if i != w.cur && !hover {
 			ui.RoundRect(img, r, 8, ui.Fade(color.NRGBA(w.dark()), 0x48))
 		}

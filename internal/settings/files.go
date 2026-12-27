@@ -14,9 +14,9 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	aura "github.com/unra73d/x11-aura-go/internal/light"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
-	"golang.org/x/image/draw"
 	"golang.org/x/image/font/sfnt"
 )
 
@@ -125,7 +125,7 @@ func smallPicture(path string, size image.Point) (small *image.RGBA) {
 		return nil
 	}
 	dst := image.NewRGBA(image.Rectangle{Max: size})
-	draw.ApproxBiLinear.Scale(dst, dst.Rect, src, ui.Cover(src.Bounds(), size), draw.Src, nil)
+	pix.Scale(dst, dst.Rect, src, ui.Cover(src.Bounds(), size), false)
 	return dst
 }
 
