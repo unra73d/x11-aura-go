@@ -63,7 +63,7 @@ open(sys.argv[1], "wb").write(out)
 E
 }
 
-build() { (cd "$1" && go build -trimpath -ldflags='-s -w' -o "$2" .); }
+build() { (cd "$1" && GOEXPERIMENT=simd go build -trimpath -ldflags='-s -w' -o "$2" .); }
 
 setup_aura() { ./build.sh; }
 

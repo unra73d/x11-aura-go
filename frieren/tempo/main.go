@@ -108,18 +108,37 @@ func stretch(x []float64, rate int, speed float64) []float64 {
 	return append(out, tail...)
 }
 
+// best looks at every second place, and there at every second sample.
 func best(x, want []float64, from, to int) int {
+	sound, wanted := second(x[from:to+len(want)]), second(want)
 	at, top := from, math.Inf(-1)
 	for p := from; p <= to; p += 2 {
-		dot, energy := 0.0, 1.0
-		for i := 0; i < len(want); i += 2 {
-			v := x[p+i]
-			dot += v * want[i]
-			energy += v * v
-		}
-		if s := dot / math.Sqrt(energy); s > top {
+		dot, energy := compare(sound[(p-from)/2:][:len(wanted)], wanted)
+		if s := dot / math.Sqrt(energy+1); s > top {
 			at, top = p, s
 		}
 	}
 	return at
+}
+
+func second(x []float64) []float32 {
+	y := make([]float32, (len(x)+1)/2)
+	for i := range y {
+		y[i] = float32(x[2*i])
+	}
+	return y
+}
+
+// compare tells how much two sounds are alike, and how loud the first is.
+func compare(x, want []float32) (dot, energy float64) {
+	i := 0
+	if fast {
+		dot, energy, i = compareFast(x, want)
+	}
+	for ; i < len(want); i++ {
+		v := float64(x[i])
+		dot += v * float64(want[i])
+		energy += v * v
+	}
+	return dot, energy
 }

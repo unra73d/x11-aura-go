@@ -137,6 +137,23 @@ func Light(dst []uint8, light [][4]float32) {
 	}
 }
 
+// Shine makes a row of pixels from colours, each times its share. All get a part of their alpha more, which makes
+// them paler.
+func Shine(dst []uint8, colors [][4]float32, share []float32, pale float32) {
+	dst, share = dst[:4*len(colors)], share[:len(colors)]
+	i := 0
+	if fast {
+		i = shineFast(dst, colors, share, pale) / 4
+	}
+	for ; i < len(colors); i++ {
+		c, p := &colors[i], dst[4*i:][:4:4]
+		more := pale * c[3]
+		for k := range p {
+			p[k] = uint8(min(255, float32(c[k]*share[i])+more))
+		}
+	}
+}
+
 // Photo fills dst with the part of a photo that starts at sp.
 func Photo(dst *image.RGBA, src *image.YCbCr, sp image.Point) {
 	if !fast {

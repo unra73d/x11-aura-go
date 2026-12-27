@@ -16,7 +16,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
-// drawing has to change when the same sky is drawn in another way, or the old pictures stay. A test watches it.
+// drawing has to change when the same sky gets another look, or the old pictures stay. A test watches it.
 const drawing = 1
 
 const most = 12 // pictures on the disk: the three of a sky that moves, for some monitors

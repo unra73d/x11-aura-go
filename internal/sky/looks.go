@@ -86,8 +86,6 @@ func plus(c *rgb, col rgb, k float64) {
 	}
 }
 
-func ridge(v, sharp float64) float64 { return math.Pow(max(0, 1-math.Abs(v)), sharp) }
-
 // arctic looks up from between black hills at folded bands high above, which run to the horizon.
 func arctic(d dice, n *noise, c colors) scene {
 	ox, oz, og := d.in(0, 200), d.in(0, 200), d.in(0, 200)
@@ -97,29 +95,17 @@ func arctic(d dice, n *noise, c colors) scene {
 		light: func(u, v float64) rgb {
 			up := max(0, .95-v)
 			sum := scale(c.night, .55+1.5*math.Exp(-up*2.2))
-			const steps = 72
 			shift := dither(int(u*2000)+9000, int(v*2000)) // or the steps would show near the horizon
-			wide := 0.
-			for i := range steps {
-				f := (float64(i) + shift) / steps
-				far := (1 + 1.15*f) / (up*1.35 + .27)
-				x, z := u*far*.85, far
-				x, z = x*cos-z*sin+ox, x*sin+z*cos+oz
-				w := n.cloud(x*.42, z*.42, 2)
-				band := 2.2 * n.at(x*.5+1.4*w, z*.8+1.1*w)
-				soft := ridge(band*.75, 2)
-				k := ridge(band, 6)
-				wide += soft / steps * math.Exp(-1.5*f)
-				if k < .002 {
-					continue
-				}
-				rays := .62 + .55*n.at(x*3.2, z*3.2) + .4*n.at(x*11, z*11)
-				k *= max(0, rays) * math.Exp(-2.7*f) * smooth(0, .09, f) * (.45 + .75*smooth(-.4, .4, n.at(x*.35+7, z*.35)))
-				plus(&sum, mix(mix(c.light[0], c.light[1], smooth(.02, .4, f)), c.light[2], smooth(.3, .95, f)), k*.17)
+			way := path{u: u * .85, near: 1 / (up*1.35 + .27), sin: sin, cos: cos, ox: ox, oz: oz, shift: shift}
+			shares, wide := way.follow(n)
+			for i, k := range shares {
+				plus(&sum, c.light[i], k*.17)
 			}
 			plus(&sum, mix(c.light[1], c.light[2], .5), .24*wide*smooth(0, .3, up)) // the air shines too
-			haze := smooth(-.2, .5, n.cloud(u*.9+og, v*4.5+og, 4)) * math.Exp(-up*up/.03)
-			plus(&sum, mix(c.light[0], c.night, .4), .10*haze)
+			if low := math.Exp(-up * up / .03); low > 1e-5 {
+				haze := smooth(-.2, .5, n.cloud(u*.9+og, v*4.5+og, 4)) * low
+				plus(&sum, mix(c.light[0], c.night, .4), .10*haze)
+			}
 			return sum
 		},
 		ridges: []mountains{
@@ -137,6 +123,45 @@ func arctic(d dice, n *noise, c colors) scene {
 			}},
 		},
 	}
+}
+
+const steps = 72 // along a path; the fast code needs a multiple of 8
+
+// path is one line of sight through the bands.
+type path struct{ u, near, sin, cos, ox, oz, shift float64 }
+
+// follow adds up the light on the path: how much there is of each of the three colours, and of the soft shine around.
+func (p *path) follow(n *noise) (shares [3]float64, wide float64) {
+	if fast {
+		return p.followFast(n)
+	}
+	return p.followPlain(n)
+}
+
+func (p *path) followPlain(n *noise) (shares [3]float64, wide float64) {
+	for i := range steps {
+		f := (float64(i) + p.shift) / steps
+		z := (1 + 1.15*f) * p.near
+		x := p.u * z
+		x, z = x*p.cos-z*p.sin+p.ox, x*p.sin+z*p.cos+p.oz
+		w := n.cloud(x*.42, z*.42, 2)
+		band := 2.2 * n.at(x*.5+1.4*w, z*.8+1.1*w)
+		edge := max(0, 1-math.Abs(band*.75))
+		wide += edge * edge / steps * math.Exp(-1.5*f)
+		edge = max(0, 1-math.Abs(band))
+		k := edge * edge * edge
+		k *= k
+		if k < .002 {
+			continue
+		}
+		rays := .62 + .55*n.at(x*3.2, z*3.2) + .4*n.at(x*11, z*11)
+		k *= max(0, rays) * math.Exp(-2.7*f) * smooth(0, .09, f) * (.45 + .75*smooth(-.4, .4, n.at(x*.35+7, z*.35)))
+		a, b := smooth(.02, .4, f), smooth(.3, .95, f)
+		shares[0] += k * (1 - a) * (1 - b)
+		shares[1] += k * a * (1 - b)
+		shares[2] += k * b
+	}
+	return shares, wide
 }
 
 // peaks is a line of mountains between 0 and about 1: sharp above and round below.

@@ -12,10 +12,12 @@ cd "$(dirname "$(readlink -f "$0")")"
 VERSION=0.19.10
 case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
 
+# With this, drawing and sound are quicker on processors with AVX2. Others use the plain code.
+export GOEXPERIMENT=simd
+
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
-# With the experiment, drawing is quicker on processors with AVX2; others use the plain code of internal/pix.
-GOEXPERIMENT=simd CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
 for p in auth dock notify run switch clip glow shot menu settings files view get key notes calc wm greeter ring; do
 	ln -sfn aura "bin/aura-$p"
 done

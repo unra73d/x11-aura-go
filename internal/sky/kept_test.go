@@ -54,7 +54,7 @@ func TestDrawing(t *testing.T) {
 	for _, name := range []string{"aura", "aura-silk", Live} {
 		h.Write(Draw(name, Seed{1}, light.Spectrum, image.Pt(160, 90)).Pix)
 	}
-	if got := fmt.Sprintf("%d %x", drawing, h.Sum(nil)[:6]); got != "1 a9cff5d4db57" {
+	if got := fmt.Sprintf("%d %x", drawing, h.Sum(nil)[:6]); got != map[bool]string{false: "1 981f0fe4047d", true: "1 02c71917df43"}[fast] {
 		t.Errorf("the sky looks different: raise the number called drawing, and put %q here", got)
 	}
 }

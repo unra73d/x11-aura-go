@@ -225,6 +225,16 @@ func TestLight(t *testing.T) {
 		}
 		Light(img.Pix, light)
 		same(t, "light", img, want)
+
+		share := make([]float32, w)
+		for i, c := range light {
+			share[i] = r.Float32()
+			for k := range c {
+				want.Pix[4*i+k] = uint8(min(255, float32(c[k]*share[i])+float32(float32(.3)*c[3])))
+			}
+		}
+		Shine(img.Pix, light, share, .3)
+		same(t, "shine", img, want)
 	}
 }
 

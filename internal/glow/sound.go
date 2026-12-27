@@ -150,9 +150,9 @@ func (e *Ear) measure() (now [2][bands]float64) {
 			var sum [2]float64
 			for i := lo; i < hi; i++ {
 				p, q := x[i], cmplx.Conj(x[fftSize-i])
-				l, r := cmplx.Abs(p+q)/2, cmplx.Abs(p-q)/2
-				sum[0] += l * l
-				sum[1] += r * r
+				l, r := p+q, p-q
+				sum[0] += (real(l)*real(l) + imag(l)*imag(l)) / 4
+				sum[1] += (real(r)*real(r) + imag(r)*imag(r)) / 4
 			}
 			for ch := range now {
 				now[ch][b] = math.Sqrt(sum[ch]) / (fftSize / 4)
@@ -204,6 +204,15 @@ func (e *Ear) update(dt float64) {
 	}
 }
 
+// turns are the steps around the circle that fft needs.
+var turns = func() (t [fftSize / 2]complex128) {
+	for i := range t {
+		t[i] = cmplx.Rect(1, -2*math.Pi*float64(i)/fftSize)
+	}
+	return
+}()
+
+// fft takes up to fftSize values, a power of two.
 func fft(x []complex128) {
 	n := len(x)
 	for i, j := 1, 0; i < n; i++ {
@@ -217,13 +226,12 @@ func fft(x []complex128) {
 		}
 	}
 	for size := 2; size <= n; size <<= 1 {
-		step := cmplx.Rect(1, -2*math.Pi/float64(size))
 		for i := 0; i < n; i += size {
-			w := complex(1, 0)
-			for k := i; k < i+size/2; k++ {
-				a, b := x[k], x[k+size/2]*w
-				x[k], x[k+size/2] = a+b, a-b
-				w *= step
+			low, high := x[i:i+size/2], x[i+size/2:i+size]
+			for k := range low {
+				w, h := turns[k*(fftSize/size)], high[k]
+				a, b := low[k], complex(real(h)*real(w)-imag(h)*imag(w), real(h)*imag(w)+imag(h)*real(w))
+				low[k], high[k] = a+b, a-b
 			}
 		}
 	}

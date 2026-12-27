@@ -129,6 +129,21 @@ func lightFast(dst []uint8, light [][4]float32) int {
 	return 4 * i
 }
 
+func shineFast(dst []uint8, colors [][4]float32, share []float32, pale float32) int {
+	most, more := archsimd.BroadcastFloat32x8(255), archsimd.BroadcastFloat32x8(pale)
+	first := archsimd.LoadInt8x32Array(&lowBytes)
+	i := 0
+	for ; i+2 <= len(colors); i += 2 {
+		c := archsimd.Float32x8{}.SetLo(archsimd.LoadFloat32x4Array(&colors[i])).SetHi(archsimd.LoadFloat32x4Array(&colors[i+1]))
+		s := archsimd.Float32x8{}.SetLo(archsimd.BroadcastFloat32x4(share[i])).SetHi(archsimd.BroadcastFloat32x4(share[i+1]))
+		v := c.Mul(s).Add(c.ConcatPermuteScalarsGrouped(3, 3, 3, 3, c).Mul(more))
+		b := v.Min(most).ConvertToInt32().AsUint8x32().PermuteOrZeroGrouped(first)
+		binary.LittleEndian.PutUint64(dst[4*i:], b.GetLo().Or(b.GetHi()).AsUint64x2().GetElem(0))
+	}
+	archsimd.ClearAVXUpperBits()
+	return 4 * i
+}
+
 func halfFast(dst, a, b []uint8) int {
 	low, two := archsimd.BroadcastUint16x16(255), archsimd.BroadcastUint16x16(2)
 	first := archsimd.LoadUint32x8Array(&everyOther)

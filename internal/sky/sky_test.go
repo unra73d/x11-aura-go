@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,12 +33,13 @@ func TestAlwaysTheSame(t *testing.T) {
 		t.Error("another seed gives the same picture")
 	}
 	// If this fails, all users would get a new sky after an update. Other processors may round differently.
-	if got := fmt.Sprintf("%x", sha256.Sum256(one.Pix))[:16]; runtime.GOARCH == "amd64" && got != known {
+	if got := fmt.Sprintf("%x", sha256.Sum256(one.Pix))[:16]; runtime.GOARCH == "amd64" && got != known[fast] {
 		t.Error("the sky of everybody has changed:", got)
 	}
 }
 
-const known = "22d9ed63dbd6d0ae"
+// The fast code rounds in another way: a few bytes in ten thousand differ by 1.
+var known = map[bool]string{false: "dbd7cc3bd6529bca", true: "64dd4bb068f6d793"}
 
 func TestSeed(t *testing.T) {
 	root := t.TempDir()
@@ -97,5 +100,41 @@ func save(p string, img image.Image) {
 func BenchmarkFullScreen(b *testing.B) {
 	for b.Loop() {
 		Draw("aura", Seed{1}, light.Spectrum, image.Pt(1920, 1080))
+	}
+}
+
+func TestTone(t *testing.T) {
+	for v := 1e-7; v < 40; v *= 1.0007 {
+		if d := math.Abs(tone(v) - exactTone(v)); d > .02 {
+			t.Fatalf("tone(%v) is off by %v", v, d)
+		}
+	}
+	if tone(0) != 0 || tone(-1) != 0 {
+		t.Error("no light must be black")
+	}
+}
+
+// The fast code gives nearly the same light as the plain one.
+func TestFollow(t *testing.T) {
+	if !fast {
+		t.Skip("only the plain code runs here")
+	}
+	n := newNoise(dice{rand.NewChaCha8(Seed{3})})
+	worst, lit := 0., 0
+	for i := range 4000 {
+		up := .95 * float64(i%50) / 50
+		p := path{u: .85 * (float64(i/50)/40 - 1), near: 1 / (up*1.35 + .27), sin: math.Sin(.4), cos: math.Cos(.4), ox: 150, oz: 190, shift: float64(i%7) / 7}
+		a, wideA := p.followFast(n)
+		b, wideB := p.followPlain(n)
+		worst = max(worst, math.Abs(wideA-wideB))
+		for k := range a {
+			worst = max(worst, math.Abs(a[k]-b[k])*.17)
+		}
+		if b[0] > .1 {
+			lit++
+		}
+	}
+	if worst > 2e-3 || lit == 0 {
+		t.Errorf("differs by %v, %d points are lit", worst, lit)
 	}
 }
