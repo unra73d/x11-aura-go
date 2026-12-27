@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -142,4 +143,15 @@ func TestLoadIconBad(t *testing.T) {
 func FuzzOrientation(f *testing.F) {
 	f.Add([]byte("\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"))
 	f.Fuzz(func(t *testing.T, b []byte) { Orientation(bytes.NewReader(b)) })
+}
+
+func BenchmarkOrient(b *testing.B) {
+	src := image.NewYCbCr(image.Rect(0, 0, 4000, 3000), image.YCbCrSubsampleRatio420)
+	for _, how := range []int{1, 3, 6} {
+		b.Run(fmt.Sprint(how), func(b *testing.B) {
+			for b.Loop() {
+				Orient(src, how)
+			}
+		})
+	}
 }

@@ -118,6 +118,51 @@ func Ink(dst *image.RGBA, at image.Point, mask *image.Alpha, c color.Color) {
 	}
 }
 
+// Light puts a row of light over a row of pixels. A pixel of light is red, green, blue and alpha, up to 255 and beyond.
+func Light(dst []uint8, light [][4]float32) {
+	dst = dst[:4*len(light)]
+	i := 0
+	if fast {
+		i = lightFast(dst, light) / 4
+	}
+	for ; i < len(light); i++ {
+		l, p := &light[i], dst[4*i:][:4:4]
+		if l[3] <= 0 {
+			continue
+		}
+		keep := 1 - min(l[3], 255)/255
+		for k := range p {
+			p[k] = uint8(min(255, float32(float32(p[k])*keep)+l[k]+.5))
+		}
+	}
+}
+
+// Photo fills dst with the part of a photo that starts at sp.
+func Photo(dst *image.RGBA, src *image.YCbCr, sp image.Point) {
+	if !fast {
+		draw.Draw(dst, dst.Rect, src, sp, draw.Src)
+		return
+	}
+	by := sp.Sub(dst.Rect.Min)
+	in := src.Rect.Sub(by).Intersect(dst.Rect)
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		row := dst.Pix[dst.PixOffset(in.Min.X, y):][:4*in.Dx()]
+		x := in.Min.X + by.X
+		for i := 0; i < len(row); {
+			if (x+i/4)%2 == 0 {
+				if n := photoFast(row[i:], src, x+i/4, y+by.Y); n > 0 {
+					i += n
+					continue
+				}
+			}
+			c := src.YCbCrAt(x+i/4, y+by.Y)
+			row[i], row[i+1], row[i+2] = color.YCbCrToRGB(c.Y, c.Cb, c.Cr)
+			row[i+3] = 255
+			i += 4
+		}
+	}
+}
+
 // Half makes a row from two rows that are twice as long: each pixel is the mean of four.
 func Half(dst, a, b []uint8) {
 	a, b = a[:2*len(dst)], b[:2*len(dst)]

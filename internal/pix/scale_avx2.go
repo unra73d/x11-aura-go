@@ -17,10 +17,9 @@ import (
 // pack writes a row as bytes.
 func pack(out []uint8, row []float32) {
 	half := archsimd.BroadcastFloat32x8(.5)
-	order := archsimd.LoadUint32x8([]uint32{0, 4, 1, 5, 2, 6, 3, 7})
+	order := archsimd.LoadUint32x8Array(&halves)
 	high := archsimd.BroadcastUint16x16(0xff00)
-	even := archsimd.LoadInt8x32([]int8{0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15,
-		0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15})
+	even := archsimd.LoadInt8x32Array(&evenOdd)
 	four := func(row []float32) archsimd.Uint8x32 {
 		a := archsimd.LoadFloat32x8(row).Add(half).ConvertToInt32()
 		b := archsimd.LoadFloat32x8(row[8:]).Add(half).ConvertToInt32()
@@ -41,6 +40,7 @@ func pack(out []uint8, row []float32) {
 		four(rest[:]).Store(bytes[:])
 		copy(out[i:], bytes[:])
 	}
+	archsimd.ClearAVXUpperBits()
 }
 
 // show puts a finished row into the picture. With behind, what is there stays visible through it.
@@ -61,6 +61,7 @@ func add(sum, row []float32, share float32) {
 	for ; i+8 <= len(sum); i += 8 {
 		archsimd.LoadFloat32x8(row[i:]).MulAdd(s, archsimd.LoadFloat32x8(sum[i:])).Store(sum[i:])
 	}
+	archsimd.ClearAVXUpperBits()
 	for ; i < len(sum); i++ {
 		sum[i] += row[i] * share
 	}
@@ -114,6 +115,7 @@ func widen(out []float32, pix []uint8, xs []between) {
 		s := archsimd.BroadcastFloat32x4(b.share)
 		f.GetHi().MulAdd(s, f.GetLo().Mul(one.Sub(s))).Store(out[4*k:])
 	}
+	archsimd.ClearAVXUpperBits()
 }
 
 // reach are the source pixels that make one pixel of the result.
@@ -203,6 +205,7 @@ func limit(row []float32) {
 			row[i+k] = min(row[i+k], row[i+3])
 		}
 	}
+	archsimd.ClearAVXUpperBits()
 }
 
 func shrink(out, line []float32, xs []reach) {
@@ -215,6 +218,7 @@ func shrink(out, line []float32, xs []reach) {
 		}
 		sum.GetLo().Add(sum.GetHi()).Store(out[4*k:])
 	}
+	archsimd.ClearAVXUpperBits()
 }
 
 // load reads a row of a picture.
@@ -227,6 +231,7 @@ func load(line []float32, src image.Image, x, y int) {
 			v := archsimd.LoadUint8x16(pix[i:]).ExtendLo8ToUint32()
 			v.Or(v.ShiftAllLeft(8)).AsInt32x8().ConvertToFloat32().Store(line[i:])
 		}
+		archsimd.ClearAVXUpperBits()
 		for ; i < len(pix); i++ {
 			line[i] = float32(pix[i]) * 0x101
 		}
@@ -239,7 +244,7 @@ func load(line []float32, src image.Image, x, y int) {
 		n := len(line) / 4
 		for i := 0; i < n; {
 			if (x+i)%2 == 0 {
-				if done := photo(line[4*i:], src, x+i, y, n-i); done > 0 {
+				if done := loadPhoto(line[4*i:], src, x+i, y, n-i); done > 0 {
 					i += done
 					continue
 				}
@@ -252,41 +257,86 @@ func load(line []float32, src image.Image, x, y int) {
 	}
 }
 
-// photo reads up to n pixels, eight at once, with the numbers of color.YCbCr.RGBA. It tells how many it has read.
-func photo(line []float32, src *image.YCbCr, x, y, n int) int {
-	double := archsimd.LoadInt8x16([]int8{0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7})
-	wide := src.SubsampleRatio == image.YCbCrSubsampleRatio444 || src.SubsampleRatio == image.YCbCrSubsampleRatio440
-	if !wide && src.SubsampleRatio != image.YCbCrSubsampleRatio420 && src.SubsampleRatio != image.YCbCrSubsampleRatio422 {
+// photo gives eight pixels of a photo at once: the numbers of image/color for red, green and blue before they are
+// cut to a byte, 65536 for each step of it.
+type photo struct {
+	ys, cbs, crs []uint8
+	wide         bool // each pixel has its own colour, not each two
+}
+
+// photoAt starts at an even x. Some rare kinds of photos are not for it.
+func photoAt(src *image.YCbCr, x, y int) (p photo, ok bool) {
+	switch src.SubsampleRatio {
+	case image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio440:
+		p.wide = true
+	case image.YCbCrSubsampleRatio420, image.YCbCrSubsampleRatio422:
+	default:
+		return p, false
+	}
+	c := src.COffset(x, y)
+	p.ys, p.cbs, p.crs = src.Y[src.YOffset(x, y):], src.Cb[c:], src.Cr[c:]
+	return p, true
+}
+
+// left is how many pixels can be read, which is less than there are: reading goes over the end of the eight.
+func (p *photo) left(n int) int {
+	colors := min(len(p.cbs), len(p.crs)) - 16
+	if !p.wide {
+		colors *= 2
+	}
+	return max(0, min(n, len(p.ys)-16, colors)) &^ 7
+}
+
+func (p *photo) at(i int) (r, g, b archsimd.Int32x8) {
+	k := archsimd.BroadcastInt32x8
+	middle := k(128)
+	var u, v archsimd.Uint8x16
+	if p.wide {
+		u, v = archsimd.LoadUint8x16(p.cbs[i:]), archsimd.LoadUint8x16(p.crs[i:])
+	} else {
+		u, v = archsimd.LoadUint8x16(p.cbs[i/2:]), archsimd.LoadUint8x16(p.crs[i/2:])
+		order := archsimd.LoadInt8x16Array(&twice)
+		u, v = u.PermuteOrZero(order), v.PermuteOrZero(order)
+	}
+	l := archsimd.LoadUint8x16(p.ys[i:]).ExtendLo8ToUint32().AsInt32x8().Mul(k(0x10101))
+	cb, cr := u.ExtendLo8ToUint32().AsInt32x8().Sub(middle), v.ExtendLo8ToUint32().AsInt32x8().Sub(middle)
+	return l.Add(cr.Mul(k(91881))), l.Sub(cb.Mul(k(22554))).Sub(cr.Mul(k(46802))), l.Add(cb.Mul(k(116130)))
+}
+
+func photoFast(dst []uint8, src *image.YCbCr, x, y int) int {
+	p, ok := photoAt(src, x, y)
+	if !ok {
 		return 0
 	}
-	ys := src.Y[src.YOffset(x, y):]
-	c := src.COffset(x, y)
-	cbs, crs := src.Cb[c:], src.Cr[c:]
-	k := archsimd.BroadcastInt32x8
-	middle, bright, full, none := k(128), k(0x10101), k(0xffff), k(0)
-	rr, gb, gr, bb := k(91881), k(22554), k(46802), k(116130)
-	alpha := archsimd.BroadcastFloat32x8(0xffff)
-	i := 0
-	for ; i+16 <= n && i+16 <= len(ys); i += 8 {
-		at := i
-		if !wide {
-			at = i / 2
-		}
-		if at+16 > len(cbs) || at+16 > len(crs) {
-			break
-		}
-		u, v := archsimd.LoadUint8x16(cbs[at:]), archsimd.LoadUint8x16(crs[at:])
-		if !wide {
-			u, v = u.PermuteOrZero(double), v.PermuteOrZero(double)
-		}
-		l := archsimd.LoadUint8x16(ys[i:]).ExtendLo8ToUint32().AsInt32x8().Mul(bright)
-		cb, cr := u.ExtendLo8ToUint32().AsInt32x8().Sub(middle), v.ExtendLo8ToUint32().AsInt32x8().Sub(middle)
-		r := l.Add(cr.Mul(rr)).ShiftAllRight(8).Max(none).Min(full).ConvertToFloat32()
-		g := l.Sub(cb.Mul(gb)).Sub(cr.Mul(gr)).ShiftAllRight(8).Max(none).Min(full).ConvertToFloat32()
-		b := l.Add(cb.Mul(bb)).ShiftAllRight(8).Max(none).Min(full).ConvertToFloat32()
+	n := p.left(len(dst) / 4)
+	none, full := archsimd.BroadcastInt32x8(0), archsimd.BroadcastInt32x8(255)
+	solid := archsimd.BroadcastInt32x8(-1 << 24)
+	for i := 0; i < n; i += 8 {
+		r, g, b := p.at(i)
+		r, g, b = r.ShiftAllRight(16).Max(none).Min(full), g.ShiftAllRight(16).Max(none).Min(full), b.ShiftAllRight(16).Max(none).Min(full)
+		r.Or(g.ShiftAllLeft(8)).Or(b.ShiftAllLeft(16)).Or(solid).AsUint8x32().Store(dst[4*i:])
+	}
+	archsimd.ClearAVXUpperBits()
+	return 4 * n
+}
+
+// loadPhoto reads up to n pixels as numbers up to 0xffff. It tells how many it has read.
+func loadPhoto(line []float32, src *image.YCbCr, x, y, n int) int {
+	p, ok := photoAt(src, x, y)
+	if !ok {
+		return 0
+	}
+	n = p.left(n)
+	none, full := archsimd.BroadcastInt32x8(0), archsimd.BroadcastInt32x8(0xffff)
+	alpha := archsimd.BroadcastFloat32x8(0xffff).AsInt32x8()
+	for i := 0; i < n; i += 8 {
+		ri, gi, bi := p.at(i)
+		r := ri.ShiftAllRight(8).Max(none).Min(full).ConvertToFloat32().AsInt32x8()
+		g := gi.ShiftAllRight(8).Max(none).Min(full).ConvertToFloat32().AsInt32x8()
+		b := bi.ShiftAllRight(8).Max(none).Min(full).ConvertToFloat32().AsInt32x8()
 		// From four rows of colours to pixels.
-		rgL, rgH := r.AsInt32x8().InterleaveLoGrouped(g.AsInt32x8()).AsInt64x4(), r.AsInt32x8().InterleaveHiGrouped(g.AsInt32x8()).AsInt64x4()
-		baL, baH := b.AsInt32x8().InterleaveLoGrouped(alpha.AsInt32x8()).AsInt64x4(), b.AsInt32x8().InterleaveHiGrouped(alpha.AsInt32x8()).AsInt64x4()
+		rgL, rgH := r.InterleaveLoGrouped(g).AsInt64x4(), r.InterleaveHiGrouped(g).AsInt64x4()
+		baL, baH := b.InterleaveLoGrouped(alpha).AsInt64x4(), b.InterleaveHiGrouped(alpha).AsInt64x4()
 		p04, p15 := rgL.InterleaveLoGrouped(baL).AsFloat32x8(), rgL.InterleaveHiGrouped(baL).AsFloat32x8()
 		p26, p37 := rgH.InterleaveLoGrouped(baH).AsFloat32x8(), rgH.InterleaveHiGrouped(baH).AsFloat32x8()
 		out := line[4*i:][:32]
@@ -295,5 +345,6 @@ func photo(line []float32, src *image.YCbCr, x, y, n int) int {
 		p04.ConcatPermute128Scalars(1, 3, p15).Store(out[16:])
 		p26.ConcatPermute128Scalars(1, 3, p37).Store(out[24:])
 	}
-	return i
+	archsimd.ClearAVXUpperBits()
+	return n
 }

@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/color"
 	"math"
+
+	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
 const Bands = 7
@@ -58,11 +60,14 @@ type Ring struct {
 	row  []cell // along the edge, clockwise from the top left corner
 	fade [256]float32
 
-	beams []Beam // like row
+	beams []Beam  // like row
+	line  []cell4 // the light of one line of the picture
 	rim   []float32
 }
 
 type cell struct{ r, g, b, a, reach float32 }
+
+type cell4 = [4]float32
 
 func (l *Ring) length() int { return 2*(l.Size.X+l.Size.Y) + 4*turn }
 
@@ -237,12 +242,25 @@ func (l *Ring) Draw(img *image.RGBA, at image.Point) {
 	w, h, n := l.Size.X, l.Size.Y, len(l.row)
 	right, bottom, left := w+turn, w+h+2*turn, 2*w+h+3*turn // where the sides begin
 	rad := l.Round
+	if wide := img.Rect.Dx(); cap(l.line) < wide {
+		l.line = make([]cell4, wide)
+	}
+	line := l.line[:img.Rect.Dx()]
 	for py := img.Rect.Min.Y; py < img.Rect.Max.Y; py++ {
 		y := py - at.Y
-		pix := img.Pix[img.PixOffset(img.Rect.Min.X, py):]
+		clear(line)
 		oy := max(rad-y, y-h+1+rad) // how far it is above or below the part without round corners
+		// From dark to light nothing shines: inside, away from all sides.
+		dark, bright := max(rad, l.In[3]), w-max(rad+1, l.In[1])
+		if oy > 0 || y < l.In[0] || h-1-y < l.In[2] {
+			dark = bright
+		}
 		for px := img.Rect.Min.X; px < img.Rect.Max.X; px++ {
 			x := px - at.X
+			if x >= dark && x < bright {
+				px = at.X + bright - 1
+				continue
+			}
 			ox := max(rad-x, x-w+1+rad)
 			var sum cell
 			add := func(pos int, dist, depth float32) {
@@ -303,15 +321,10 @@ func (l *Ring) Draw(img *image.RGBA, at image.Point) {
 					add(left+h-1-y, float32(x), float32(l.In[3]))
 				}
 			}
-			if sum.a <= 0 {
-				continue
-			}
-			p := pix[(px-img.Rect.Min.X)*4:][:4]
-			keep := 1 - min(sum.a, 255)/255
-			p[0] = uint8(min(255, float32(p[0])*keep+sum.r+.5))
-			p[1] = uint8(min(255, float32(p[1])*keep+sum.g+.5))
-			p[2] = uint8(min(255, float32(p[2])*keep+sum.b+.5))
-			p[3] = uint8(min(255, float32(p[3])*keep+sum.a+.5))
+			line[px-img.Rect.Min.X] = cell4{sum.r, sum.g, sum.b, sum.a}
+		}
+		if len(line) > 0 {
+			pix.Light(img.Pix[img.PixOffset(img.Rect.Min.X, py):], line)
 		}
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"io"
 	"os"
 	"syscall"
+
+	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
 // maxPixels is for photos and wallpapers: more would take too much memory.
@@ -97,7 +99,7 @@ func Orient(src image.Image, how int) *image.RGBA {
 	if how < 2 || how > 8 {
 		if rgba == nil {
 			rgba = image.NewRGBA(image.Rect(0, 0, w, h))
-			draw.Draw(rgba, rgba.Rect, src, b.Min, draw.Src)
+			convert(rgba, src, b.Min)
 		}
 		return rgba
 	}
@@ -114,10 +116,19 @@ func Orient(src image.Image, how int) *image.RGBA {
 	const high = 64
 	band := image.NewRGBA(image.Rect(0, 0, w, min(h, high)))
 	for y := 0; y < h; y += high {
-		draw.Draw(band, band.Rect, src, b.Min.Add(image.Pt(0, y)), draw.Src)
+		convert(band, src, b.Min.Add(image.Pt(0, y)))
 		place(dst, band.Pix, band.Stride, w, h, how, y, min(h, y+high))
 	}
 	return dst
+}
+
+// convert fills dst with the part of src that starts at sp.
+func convert(dst *image.RGBA, src image.Image, sp image.Point) {
+	if photo, ok := src.(*image.YCbCr); ok {
+		pix.Photo(dst, photo, sp)
+		return
+	}
+	draw.Draw(dst, dst.Rect, src, sp, draw.Src)
 }
 
 // place puts the rows from..till of a picture of w × h where they belong in dst. pix starts with the row from.

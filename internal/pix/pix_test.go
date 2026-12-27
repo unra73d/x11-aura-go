@@ -192,6 +192,42 @@ func TestScale(t *testing.T) {
 	}
 }
 
+func TestPhoto(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 8))
+	for _, ratio := range []image.YCbCrSubsampleRatio{image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio422, image.YCbCrSubsampleRatio420,
+		image.YCbCrSubsampleRatio440, image.YCbCrSubsampleRatio411, image.YCbCrSubsampleRatio410} {
+		for range 100 {
+			src := noisy(r, image.Rect(0, 0, 1+r.IntN(90), 1+r.IntN(9)), ratio)
+			x, y := r.IntN(src.Rect.Dx()), r.IntN(src.Rect.Dy())
+			got := random(r, image.Rect(-1, 2, 1+r.IntN(90), 3+r.IntN(9)))
+			want := clone(got)
+			Photo(got, src, image.Pt(x, y))
+			draw.Draw(want, want.Rect, src, image.Pt(x, y), draw.Src)
+			same(t, fmt.Sprint(ratio, x, y), got, want)
+		}
+	}
+}
+
+func TestLight(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 10))
+	for w := range 60 {
+		img := random(r, image.Rect(0, 0, w, 1))
+		light := make([][4]float32, w)
+		want := clone(img)
+		for i := range light {
+			if a := r.Float32() * 330; r.IntN(3) > 0 {
+				light[i] = [4]float32{a * r.Float32(), a * r.Float32(), a * r.Float32(), a}
+			}
+			keep := 1 - min(light[i][3], 255)/255
+			for k := range 4 {
+				want.Pix[4*i+k] = uint8(min(255, float32(float32(img.Pix[4*i+k])*keep)+light[i][k]+.5))
+			}
+		}
+		Light(img.Pix, light)
+		same(t, "light", img, want)
+	}
+}
+
 // Each benchmark has the usual way first, for comparison.
 func compare(b *testing.B, plain, ours func()) {
 	b.Run("draw", func(b *testing.B) {

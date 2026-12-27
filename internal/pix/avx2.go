@@ -10,16 +10,32 @@ import (
 
 var fast = archsimd.X86.AVX2() && archsimd.X86.FMA()
 
+// Orders for bytes and numbers; -1 gives a zero.
+var (
+	redBlue = [32]int8{2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+		2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15}
+	lowBytes = [32]int8{0, 4, 8, 12, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, -1, 0, 4, 8, 12, -1, -1, -1, -1, -1, -1, -1, -1}
+	evenOdd = [32]int8{0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15,
+		0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15}
+	twice      = [16]int8{0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7}
+	everyOther = [8]uint32{0, 2, 4, 6, 0, 2, 4, 6}
+	halves     = [8]uint32{0, 4, 1, 5, 2, 6, 3, 7}
+)
+
+// Every function that uses wide registers ends with ClearAVXUpperBits. The compiler does not do it by itself, and
+// without it the plain code that runs next is several times slower.
+
 // A row is taken as 16-bit numbers. The even bytes of it, red and blue, are the lower halves of them, and the odd
 // ones, green and alpha, the upper halves. So nothing has to be unpacked.
 
 func swapFast(dst, src []uint8) int {
-	order := archsimd.LoadInt8x32([]int8{2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
-		2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15})
+	order := archsimd.LoadInt8x32Array(&redBlue)
 	i := 0
 	for ; i+32 <= len(src); i += 32 {
 		archsimd.LoadUint8x32(src[i:]).PermuteOrZeroGrouped(order).Store(dst[i:])
 	}
+	archsimd.ClearAVXUpperBits()
 	return i
 }
 
@@ -35,6 +51,7 @@ func fillFast(row []uint8, add *[4]uint32, keep uint32) int {
 		o := d.ShiftAllRight(8).Mul(k).Add(addO).MulHigh(div).ShiftAllRight(7)
 		e.Or(o.ShiftAllLeft(8)).AsUint8x32().Store(row[i:])
 	}
+	archsimd.ClearAVXUpperBits()
 	return i
 }
 
@@ -64,6 +81,7 @@ func overFast(dst, src []uint8) int {
 		o := part(d.ShiftAllRight(8).Mul(keep), low, div).Add(so.Or(so.ShiftAllLeft(8)))
 		e.ShiftAllRight(8).Or(o.And(high)).AsUint8x32().Store(dst[i:])
 	}
+	archsimd.ClearAVXUpperBits()
 	return i
 }
 
@@ -86,12 +104,34 @@ func inkFast(dst, mask []uint8, c color.NRGBA) int {
 		o := part(d.ShiftAllRight(8).Mul(keep).Add(co.Mul(ma)), low, div)
 		e.ShiftAllRight(8).Or(o.And(high)).AsUint8x32().Store(dst[4*i:])
 	}
+	archsimd.ClearAVXUpperBits()
+	return 4 * i
+}
+
+func lightFast(dst []uint8, light [][4]float32) int {
+	most, one, half := archsimd.BroadcastFloat32x8(255), archsimd.BroadcastFloat32x8(1), archsimd.BroadcastFloat32x8(.5)
+	first := archsimd.LoadInt8x32Array(&lowBytes)
+	i := 0
+	for ; i+2 <= len(light); i += 2 {
+		l := archsimd.LoadFloat32x4Array(&light[i]).AsInt32x4()
+		v := archsimd.Int32x8{}.SetLo(l).SetHi(archsimd.LoadFloat32x4Array(&light[i+1]).AsInt32x4())
+		if v.IsZero() {
+			continue
+		}
+		s := v.AsFloat32x8()
+		alpha := s.ConcatPermuteScalarsGrouped(3, 3, 3, 3, s)
+		keep := one.Sub(alpha.Min(most).Div(most))
+		d := archsimd.BroadcastUint64x2(binary.LittleEndian.Uint64(dst[4*i:])).AsUint8x16().ExtendLo8ToUint32().AsInt32x8().ConvertToFloat32()
+		b := d.Mul(keep).Add(s).Add(half).Min(most).ConvertToInt32().AsUint8x32().PermuteOrZeroGrouped(first)
+		binary.LittleEndian.PutUint64(dst[4*i:], b.GetLo().Or(b.GetHi()).AsUint64x2().GetElem(0))
+	}
+	archsimd.ClearAVXUpperBits()
 	return 4 * i
 }
 
 func halfFast(dst, a, b []uint8) int {
 	low, two := archsimd.BroadcastUint16x16(255), archsimd.BroadcastUint16x16(2)
-	first := archsimd.LoadUint32x8([]uint32{0, 2, 4, 6, 0, 2, 4, 6})
+	first := archsimd.LoadUint32x8Array(&everyOther)
 	i := 0
 	for ; i+16 <= len(dst); i += 16 {
 		s, t := archsimd.LoadUint8x32(a[2*i:]).AsUint16x16(), archsimd.LoadUint8x32(b[2*i:]).AsUint16x16()
@@ -101,5 +141,6 @@ func halfFast(dst, a, b []uint8) int {
 		o = o.Add(o.AsUint64x4().ShiftAllRight(32).AsUint16x16()).Add(two).ShiftAllRight(2)
 		e.Or(o.ShiftAllLeft(8)).AsUint32x8().Permute(first).GetLo().AsUint8x16().Store(dst[i:])
 	}
+	archsimd.ClearAVXUpperBits()
 	return i
 }
