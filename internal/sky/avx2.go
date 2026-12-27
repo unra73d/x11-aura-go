@@ -31,17 +31,21 @@ func easeFast(t eight) eight {
 	return t.Mul(t).Mul(t).Mul(t.MulAdd(t.MulAdd(all(6), all(-15)), all(10)))
 }
 
+// room is where atFast keeps numbers for a moment. It is made only once, since to clear it each time takes long.
+type room struct {
+	at    [8]int32
+	found [8]uint32
+}
+
 // atFast is at for eight points.
-func (n *noise) atFast(x, y eight) eight {
+func (n *noise) atFast(x, y eight, room *room) eight {
 	fx, fy := x.Floor(), y.Floor()
 	low := archsimd.BroadcastInt32x8(255)
-	var at [8]int32
-	fy.ConvertToInt32().And(low).ShiftAllLeft(8).Or(fx.ConvertToInt32().And(low)).StoreArray(&at)
-	var found [8]uint32
-	for i := range found {
-		found[i] = uint32(n.squares[uint16(at[i])])
+	fy.ConvertToInt32().And(low).ShiftAllLeft(8).Or(fx.ConvertToInt32().And(low)).StoreArray(&room.at)
+	for i, at := range &room.at {
+		room.found[i] = uint32(n.squares[uint16(at)])
 	}
-	squares := archsimd.LoadUint32x8Array(&found)
+	squares := archsimd.LoadUint32x8Array(&room.found)
 	x, y = x.Sub(fx), y.Sub(fy)
 	one := all(1)
 	gx, gy := archsimd.LoadFloat32x8Array(&toX), archsimd.LoadFloat32x8Array(&toY)
@@ -61,7 +65,7 @@ func (n *noise) atFast(x, y eight) eight {
 }
 
 func smoothFast(from, to float64, v eight) eight {
-	t := v.Sub(all(from)).Mul(all(1 / (to - from))).Max(all(0)).Min(all(1))
+	t := v.Sub(all(from)).Mul(all(1 / (to - from))).Max(eight{}).Min(all(1))
 	return t.Mul(t).Mul(all(3).Sub(t.Add(t)))
 }
 
@@ -74,19 +78,22 @@ func sum(v eight) float64 {
 
 // followFast is follow with float32, eight steps at once.
 func (p *path) followFast(n *noise) (shares [3]float64, wide float64) {
+	var room room
+	wideHere, bandHere := math.Exp(-1.5*p.shift/steps), math.Exp(-2.7*p.shift/steps)
 	var first, second, third, soft eight
-	one, none := all(1), all(0)
+	one, none := all(1), eight{}
 	sin, cos, ox, oz := all(p.sin), all(p.cos), all(p.ox), all(p.oz)
-	leftWideHere, leftBandHere := all(math.Exp(-1.5*p.shift/steps)), all(math.Exp(-2.7*p.shift/steps))
+	shift, near, slant := all(p.shift), all(p.near), all(p.u)
+	leftWideHere, leftBandHere := all(wideHere), all(bandHere)
 	for i := 0; i < steps; i += 8 {
-		f := archsimd.LoadFloat32x8(number[i:]).Add(all(p.shift)).Mul(all(1. / steps))
-		z := f.MulAdd(all(1.15), one).Mul(all(p.near))
-		x := z.Mul(all(p.u))
+		f := archsimd.LoadFloat32x8(number[i:]).Add(shift).Mul(all(1. / steps))
+		z := f.MulAdd(all(1.15), one).Mul(near)
+		x := z.Mul(slant)
 		x, z = x.Mul(cos).Sub(z.Mul(sin)).Add(ox), x.Mul(sin).Add(z.Mul(cos)).Add(oz)
 		cx, cz := x.Mul(all(.42)), z.Mul(all(.42))
-		w := n.atFast(cx, cz).Mul(all(.6))
-		w = n.atFast(cx.MulAdd(all(2.03), all(17.1)), cz.MulAdd(all(2.03), all(9.7))).MulAdd(all(.3), w)
-		band := n.atFast(x.Mul(all(.5)).Add(w.Mul(all(1.4))), z.Mul(all(.8)).Add(w.Mul(all(1.1)))).Mul(all(2.2)).Abs()
+		w := n.atFast(cx, cz, &room).Mul(all(.6))
+		w = n.atFast(cx.MulAdd(all(2.03), all(17.1)), cz.MulAdd(all(2.03), all(9.7)), &room).MulAdd(all(.3), w)
+		band := n.atFast(x.Mul(all(.5)).Add(w.Mul(all(1.4))), z.Mul(all(.8)).Add(w.Mul(all(1.1))), &room).Mul(all(2.2)).Abs()
 		edge := one.Sub(band.Mul(all(.75))).Max(none)
 		soft = edge.Mul(edge).MulAdd(archsimd.LoadFloat32x8(leftWide[i:]), soft)
 		edge = one.Sub(band).Max(none)
@@ -97,9 +104,9 @@ func (p *path) followFast(n *noise) (shares [3]float64, wide float64) {
 			continue
 		}
 		k = k.Masked(seen)
-		rays := n.atFast(x.Mul(all(3.2)), z.Mul(all(3.2))).MulAdd(all(.55), all(.62))
-		rays = n.atFast(x.Mul(all(11)), z.Mul(all(11))).MulAdd(all(.4), rays).Max(none)
-		slow := smoothFast(-.4, .4, n.atFast(x.MulAdd(all(.35), all(7)), z.Mul(all(.35)))).MulAdd(all(.75), all(.45))
+		rays := n.atFast(x.Mul(all(3.2)), z.Mul(all(3.2)), &room).MulAdd(all(.55), all(.62))
+		rays = n.atFast(x.Mul(all(11)), z.Mul(all(11)), &room).MulAdd(all(.4), rays).Max(none)
+		slow := smoothFast(-.4, .4, n.atFast(x.MulAdd(all(.35), all(7)), z.Mul(all(.35)), &room)).MulAdd(all(.75), all(.45))
 		k = k.Mul(rays).Mul(archsimd.LoadFloat32x8(leftBand[i:])).Mul(smoothFast(0, .09, f)).Mul(slow)
 		a, b := smoothFast(.02, .4, f), smoothFast(.3, .95, f)
 		third = k.MulAdd(b, third)

@@ -196,3 +196,71 @@ func TestRays(t *testing.T) {
 	small.Set(1, 1, 1)
 	small.Draw(image.NewRGBA(image.Rect(0, 0, 50, 50)), image.Pt(20, 20))
 }
+
+func BenchmarkCircle(b *testing.B) {
+	for _, rays := range []bool{false, true} {
+		b.Run(map[bool]string{false: "cloud", true: "rays"}[rays], func(b *testing.B) {
+			c := &Circle{Radius: 220, Out: 60, Colors: Spectrum, Rays: rays}
+			img := image.NewRGBA(image.Rect(0, 0, 600, 600))
+			var weight [256]float32
+			for i := range weight {
+				weight[i] = .8
+			}
+			for b.Loop() {
+				c.Set(1, 1, 1)
+				c.Draw(img, image.Pt(300, 300), &weight)
+			}
+		})
+	}
+}
+
+func BenchmarkCard(b *testing.B) {
+	for _, rays := range []bool{false, true} {
+		b.Run(map[bool]string{false: "cloud", true: "rays"}[rays], func(b *testing.B) {
+			l := &Ring{Rays: rays, Size: image.Pt(400, 110), Out: 50, Round: 12, Colors: Spectrum}
+			img := image.NewRGBA(image.Rect(0, 0, 500, 210))
+			for b.Loop() {
+				l.Set(1, 1, 1)
+				l.Draw(img, image.Pt(50, 50))
+			}
+		})
+	}
+}
+
+// The fast code gives the same light as the plain one.
+func TestFast(t *testing.T) {
+	if !fast {
+		t.Skip("only the plain code runs here")
+	}
+	near := func(name string, a, b []float32) {
+		t.Helper()
+		for i := range a {
+			if d := math.Abs(float64(a[i] - b[i])); d > .01+1e-5*math.Abs(float64(b[i])) {
+				t.Fatalf("%s: number %d is %v, want %v", name, i, a[i], b[i])
+			}
+		}
+	}
+	l := ring()
+	l.Rays = true
+	l.Set(3, 1, 1)
+	for wide := range 40 {
+		one, two := make([]cell, wide), make([]cell, wide)
+		l.spanFast(one, 700, -1, 3, 0, 50)
+		l.spanPlain(two, 700, -1, 3, 0, 50)
+		l.spanFast(one, 90, 0, 0, 1, 20)
+		l.spanPlain(two, 90, 0, 0, 1, 20)
+		for _, a := range []aim{{200, 100, 180, 100, -130, .3, 1.16}, {200, 100, 180, 100, 60, -.4, 1.16}, {30, 200, 30, 54, 230, .55, 1.4}} {
+			pos, dist, pos2, dist2 := make([]float32, wide+8), make([]float32, wide+8), make([]float32, wide+8), make([]float32, wide+8)
+			from := -45 + 11*wide
+			a.pointsFast(pos, dist, from, from+wide)
+			a.points(pos2, dist2, from, from+wide)
+			near("place", pos[:wide], pos2[:wide])
+			near("distance", dist[:wide], dist2[:wide])
+			l.raysFast(one, pos[:wide], dist[:wide], 50)
+			l.raysPlain(two, pos[:wide], dist[:wide], 50)
+		}
+		for i := range one {
+			near("light", one[i][:], two[i][:])
+		}
+	}
+}
