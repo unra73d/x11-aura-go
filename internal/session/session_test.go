@@ -157,3 +157,26 @@ func TestLayoutTitle(t *testing.T) {
 		t.Error("one layout cannot change")
 	}
 }
+
+func TestCompositorPicom(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOME", d)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "u"))
+	t.Setenv("XDG_CONFIG_DIRS", filepath.Join(d, "s"))
+	t.Setenv("PATH", d)
+	os.WriteFile(filepath.Join(d, "picom"), nil, 0o700)
+	bare := []string{"picom", "--backend", "glx", "--vsync"}
+	for _, setting := range []string{"auto", "picom"} {
+		if got := compositor(setting); !slices.Equal(got, bare) {
+			t.Errorf("%s without a config: %q", setting, got)
+		}
+	}
+	if got := compositor("picom --backend xrender"); slices.Equal(got, bare) {
+		t.Errorf("a command with options was replaced: %q", got)
+	}
+	os.MkdirAll(filepath.Join(d, "s/picom"), 0o700)
+	os.WriteFile(filepath.Join(d, "s/picom/picom.conf"), nil, 0o600)
+	if got := compositor("auto"); !slices.Equal(got, []string{"picom"}) {
+		t.Errorf("with a config: %q", got)
+	}
+}

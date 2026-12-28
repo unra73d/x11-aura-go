@@ -264,10 +264,34 @@ func (s *Session) wmJob(c *Config) *job {
 	return &job{name: keeper.LastJob, mode: keeper.Ask, args: args, maxWait: 5 * time.Second}
 }
 
+// compositor is the command of the compositor. picom 13 does not start until a backend is chosen, and not
+// every system has a config for it that does: without any, we choose.
+func compositor(setting string) []string {
+	args := find(setting, compositors)
+	if (setting == "picom" || slices.Equal(args, []string{"picom"})) && !picomConfigured() {
+		return []string{"picom", "--backend", "glx", "--vsync"}
+	}
+	return args
+}
+
+// picomConfigured reports whether picom would find a config file. Its choices are not ours to override.
+func picomConfigured() bool {
+	dirs := append([]string{conf.UserDir()}, filepath.SplitList(cmp.Or(os.Getenv("XDG_CONFIG_DIRS"), "/etc/xdg"))...)
+	for _, d := range dirs {
+		for _, name := range []string{"picom.conf", "picom/picom.conf", "compton.conf", "compton/compton.conf"} {
+			if exists(filepath.Join(d, name)) {
+				return true
+			}
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return exists(filepath.Join(home, ".compton.conf"))
+}
+
 // wanted lists the jobs for a config, without the window manager.
 func (s *Session) wanted(c *Config) (list []*job) {
 	const slow = time.Minute
-	if args := find(c.Compositor, compositors); args != nil && (s.ours("compositor") || !s.composited()) {
+	if args := compositor(c.Compositor); args != nil && (s.ours("compositor") || !s.composited()) {
 		list = append(list, &job{name: "compositor", args: args, maxWait: slow})
 	}
 	return list
