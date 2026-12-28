@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -38,6 +39,8 @@ const (
 type option struct {
 	kind            kind
 	file, key       string
+	id              string // its name for programs, if file.key is not enough
+	basic           bool   // a program with basic access may see and change it; keep it false if unsure
 	label, help     string
 	value           string   // when the file does not have it
 	choices         []string // for pick; the text to show may follow after a |
@@ -102,84 +105,84 @@ func pages(t *trial) []page {
 		{name: "Look", options: []option{
 			{kind: presets, label: "Theme"},
 			{kind: heading, label: "Colours"},
-			{kind: colour, file: "theme", key: "background", label: "Background", help: "Of the dock, the menus and the windows of Aura", value: "#181a20b0"},
-			{kind: colour, file: "theme", key: "text", label: "Text", value: "#eeeeee"},
-			{kind: colour, file: "theme", key: "accent", label: "Accent", help: "Marks and switches", value: "#8fc7ff"},
-			{kind: colour, file: "theme", key: "highlight", label: "Highlight", help: "Behind what is chosen", value: "#ffffff30"},
+			{kind: colour, file: "theme", key: "background", basic: true, label: "Background", help: "Of the dock, the menus and the windows of Aura", value: "#181a20b0"},
+			{kind: colour, file: "theme", key: "text", basic: true, label: "Text", value: "#eeeeee"},
+			{kind: colour, file: "theme", key: "accent", basic: true, label: "Accent", help: "Marks and switches", value: "#8fc7ff"},
+			{kind: colour, file: "theme", key: "highlight", basic: true, label: "Highlight", help: "Behind what is chosen", value: "#ffffff30"},
 			{kind: heading, label: "Wallpaper"},
-			{kind: chooser, file: "session", key: "wallpaper", label: "Picture", check: wallpaper, name: wallpaperName, open: chooseWallpaper},
-			{kind: colour, file: "session", key: "wallpaper_color", label: "Colour", help: "Without a picture", value: "#20242c"},
+			{kind: chooser, file: "session", key: "wallpaper", basic: true, label: "Picture", check: wallpaper, name: wallpaperName, open: chooseWallpaper},
+			{kind: colour, file: "session", key: "wallpaper_color", basic: true, label: "Colour", help: "Without a picture", value: "#20242c"},
 			{kind: heading, label: "Font and icons"},
-			{kind: chooser, file: "theme", key: "font", label: "Font", check: fileOrNothing, name: fontName, open: chooseFont},
-			{kind: pick, file: "theme", key: "icon_theme", label: "Icons", value: "hicolor", choices: iconThemes()},
+			{kind: chooser, file: "theme", key: "font", basic: true, label: "Font", check: fileOrNothing, name: fontName, open: chooseFont},
+			{kind: pick, file: "theme", key: "icon_theme", basic: true, label: "Icons", value: "hicolor", choices: iconThemes()},
 			{kind: heading, label: "Windows"},
-			{kind: pick, file: "session", key: "frames", label: "Frames of Openbox", help: "If it is the window manager", value: "auto", choices: frameThemes()},
+			{kind: pick, file: "session", key: "frames", basic: true, label: "Frames of Openbox", help: "If it is the window manager", value: "auto", choices: frameThemes()},
 			{kind: heading, label: "Other programs"},
-			{kind: toggle, file: "session", key: "dark", label: "Dark programs", help: "GTK programs and web pages", value: "true"},
-			{kind: pick, file: "session", key: "gtk_theme", label: "Theme of GTK programs", choices: gtkThemes()},
-			{kind: chooser, file: "session", key: "gtk_font", label: "Font of GTK programs", name: gtkFontName, open: chooseGTKFont},
-			{kind: number, label: "Size of their font", low: 6, high: 32, step: 1, from: 8, to: 20, value: "11", read: gtkFontSize, write: setGTKFontSize,
+			{kind: toggle, file: "session", key: "dark", basic: true, label: "Dark programs", help: "GTK programs and web pages", value: "true"},
+			{kind: pick, file: "session", key: "gtk_theme", basic: true, label: "Theme of GTK programs", choices: gtkThemes()},
+			{kind: chooser, file: "session", key: "gtk_font", basic: true, label: "Font of GTK programs", check: plainText, name: gtkFontName, open: chooseGTKFont},
+			{kind: number, id: "session.gtk_font_size", basic: true, label: "Size of their font", low: 6, high: 32, step: 1, from: 8, to: 20, value: "11", read: gtkFontSize, write: setGTKFontSize,
 				show: func(n int) string { return strconv.Itoa(n) + " pt" }},
-			{kind: number, file: "session", key: "dpi", label: "Size of everything in them", value: "96", low: 48, high: 480, step: 1,
+			{kind: number, file: "session", key: "dpi", basic: true, label: "Size of everything in them", value: "96", low: 48, high: 480, step: 1,
 				stops: []int{72, 84, 96, 108, 120, 132, 144, 168, 192, 240, 288}, show: func(n int) string { return percent((n*100 + 48) / 96) }},
 		}},
 		{name: "Dock", options: []option{
-			{kind: toggle, file: "session", key: "dock", label: "Show the dock", value: "true"},
-			{kind: pick, file: "dock", key: "position", label: "Edge", value: "left", choices: []string{"left|Left", "right|Right", "top|Top", "bottom|Bottom"}},
-			{kind: number, file: "dock", key: "icon_size", label: "Icon size", value: "48", low: 16, high: 256, step: 4, from: 24, to: 128, show: pixels},
-			{kind: toggle, file: "dock", key: "fill", label: "Fill the whole edge", value: "true"},
-			{kind: toggle, file: "dock", key: "tray", label: "Small icons at the end", help: "Widgets and programs in the background", value: "true"},
-			{kind: toggle, file: "dock", key: "tooltips", label: "Names beside the icons", help: "When the pointer is on them", value: "true"},
-			{kind: toggle, file: "dock", key: "previews", label: "Pictures of the windows", help: "When the pointer is on an icon", value: "true"},
+			{kind: toggle, file: "session", key: "dock", basic: true, label: "Show the dock", value: "true"},
+			{kind: pick, file: "dock", key: "position", basic: true, label: "Edge", value: "left", choices: []string{"left|Left", "right|Right", "top|Top", "bottom|Bottom"}},
+			{kind: number, file: "dock", key: "icon_size", basic: true, label: "Icon size", value: "48", low: 16, high: 256, step: 4, from: 24, to: 128, show: pixels},
+			{kind: toggle, file: "dock", key: "fill", basic: true, label: "Fill the whole edge", value: "true"},
+			{kind: toggle, file: "dock", key: "tray", basic: true, label: "Small icons at the end", help: "Widgets and programs in the background", value: "true"},
+			{kind: toggle, file: "dock", key: "tooltips", basic: true, label: "Names beside the icons", help: "When the pointer is on them", value: "true"},
+			{kind: toggle, file: "dock", key: "previews", basic: true, label: "Pictures of the windows", help: "When the pointer is on an icon", value: "true"},
 			{kind: heading, label: "Hiding"},
-			{kind: toggle, file: "dock", key: "autohide", label: "Hide when not in use", value: "true"},
-			{kind: number, file: "dock", key: "show_delay", label: "Wait before showing", value: "50", high: 5000, stops: delayStops, show: millis},
-			{kind: number, file: "dock", key: "hide_delay", label: "Wait before hiding", value: "600", high: 5000, stops: delayStops, show: millis},
+			{kind: toggle, file: "dock", key: "autohide", basic: true, label: "Hide when not in use", value: "true"},
+			{kind: number, file: "dock", key: "show_delay", basic: true, label: "Wait before showing", value: "50", high: 5000, stops: delayStops, show: millis},
+			{kind: number, file: "dock", key: "hide_delay", basic: true, label: "Wait before hiding", value: "600", high: 5000, stops: delayStops, show: millis},
 			{kind: heading, label: "In the dock", help: "Drag to change the order"},
 			{kind: list, file: "dock", key: "item", check: dockItem, add: []adder{{"Add a program", addDockProgram}, {"Add a widget", addWidget}}},
 		}},
 		{name: "Panel", options: []option{
-			{kind: toggle, file: "session", key: "panel", label: "Show the panel", help: "A bar with the clock, the widgets and the tray", value: "false"},
-			{kind: pick, file: "panel", key: "position", label: "Edge", value: "top", choices: []string{"top|Top", "bottom|Bottom"}},
-			{kind: number, file: "panel", key: "height", label: "Height", value: "28", low: 20, high: 80, step: 2, from: 20, to: 60, show: pixels},
-			{kind: toggle, file: "panel", key: "menu", label: "Menu button", help: "Programs, settings and ways to leave", value: "true"},
-			{kind: toggle, file: "panel", key: "title", label: "Title of the active window", value: "true"},
-			{kind: toggle, file: "panel", key: "clock_center", label: "Clock in the middle", value: "true"},
-			{kind: toggle, file: "panel", key: "autohide", label: "Hide when not in use", value: "false"},
+			{kind: toggle, file: "session", key: "panel", basic: true, label: "Show the panel", help: "A bar with the clock, the widgets and the tray", value: "false"},
+			{kind: pick, file: "panel", key: "position", basic: true, label: "Edge", value: "top", choices: []string{"top|Top", "bottom|Bottom"}},
+			{kind: number, file: "panel", key: "height", basic: true, label: "Height", value: "28", low: 20, high: 80, step: 2, from: 20, to: 60, show: pixels},
+			{kind: toggle, file: "panel", key: "menu", basic: true, label: "Menu button", help: "Programs, settings and ways to leave", value: "true"},
+			{kind: toggle, file: "panel", key: "title", basic: true, label: "Title of the active window", value: "true"},
+			{kind: toggle, file: "panel", key: "clock_center", basic: true, label: "Clock in the middle", value: "true"},
+			{kind: toggle, file: "panel", key: "autohide", basic: true, label: "Hide when not in use", value: "false"},
 			{kind: heading, label: "In the panel", help: "What is here is left out of the dock"},
-			{kind: list, file: "panel", key: "item", check: panelItem, lines: panelLines, add: []adder{{"Add a widget", addWidget}}},
+			{kind: list, file: "panel", key: "item", basic: true, check: panelItem, lines: panelLines, add: []adder{{"Add a widget", addWidget}}},
 		}},
 		{name: "Notifications", options: []option{
 			{kind: toggle, file: "session", key: "notify", label: "Show notifications", value: "true"},
-			{kind: toggle, file: "notify", key: "quiet", label: "Do not disturb", help: "Only critical ones are shown", value: "false"},
-			{kind: pick, file: "notify", key: "corner", label: "Corner", value: "top-right", choices: []string{"top-left|Top left", "top-right|Top right", "bottom-left|Bottom left", "bottom-right|Bottom right"}},
-			{kind: number, file: "notify", key: "timeout", label: "Time on the screen", value: "7", low: 1, high: 600, stops: []int{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 60}, show: seconds},
-			{kind: number, file: "notify", key: "max", label: "How many at once", value: "5", low: 1, high: 20, step: 1, from: 1, to: 10},
+			{kind: toggle, file: "notify", key: "quiet", basic: true, label: "Do not disturb", help: "Only critical ones are shown", value: "false"},
+			{kind: pick, file: "notify", key: "corner", basic: true, label: "Corner", value: "top-right", choices: []string{"top-left|Top left", "top-right|Top right", "bottom-left|Bottom left", "bottom-right|Bottom right"}},
+			{kind: number, file: "notify", key: "timeout", basic: true, label: "Time on the screen", value: "7", low: 1, high: 600, stops: []int{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 60}, show: seconds},
+			{kind: number, file: "notify", key: "max", basic: true, label: "How many at once", value: "5", low: 1, high: 20, step: 1, from: 1, to: 10},
 			{kind: button, label: "See how it looks", value: "Show one", open: testNotification},
 		}},
 		{name: "Search and windows", options: []option{
 			{kind: heading, label: "Find programs"},
-			{kind: toggle, file: "session", key: "run", label: "Search for programs", value: "true"},
+			{kind: toggle, file: "session", key: "run", basic: true, label: "Search for programs", value: "true"},
 			{kind: hotkey, file: "run", key: "key", label: "Hotkey", value: "alt+space"},
-			{kind: pick, file: "run", key: "look", label: "Look", value: "wheel", choices: []string{"wheel|Wheel", "list|List"}},
-			{kind: number, file: "run", key: "rows", label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
+			{kind: pick, file: "run", key: "look", basic: true, label: "Look", value: "wheel", choices: []string{"wheel|Wheel", "list|List"}},
+			{kind: number, file: "run", key: "rows", basic: true, label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
 			{kind: heading, label: "Switch between windows"},
-			{kind: toggle, file: "session", key: "switch", label: "Show the windows while the keys are held", value: "true"},
+			{kind: toggle, file: "session", key: "switch", basic: true, label: "Show the windows while the keys are held", value: "true"},
 			{kind: hotkey, file: "switch", key: "key", label: "Hotkey", help: "With Shift it goes back", value: "alt+tab"},
 			{kind: heading, label: "Programs in a circle"},
-			{kind: toggle, file: "session", key: "ring", label: "Show it around the pointer while the keys are held", help: "The programs of the dock, then the windows", value: "true"},
+			{kind: toggle, file: "session", key: "ring", basic: true, label: "Show it around the pointer while the keys are held", help: "The programs of the dock, then the windows", value: "true"},
 			{kind: hotkey, file: "ring", key: "key", label: "Hotkey", value: "super+a"},
 			{kind: heading, label: "Move windows", help: "In the window manager of Aura"},
-			{kind: toggle, file: "wm", key: "tile", label: "Fill a half of the screen", help: "When a window is moved to its edge", value: "true"},
-			{kind: toggle, file: "wm", key: "snap", label: "Edges pull each other", value: "true"},
-			{kind: pick, file: "wm", key: "mouse", label: "Drag windows anywhere with", help: "The left button moves, the right one changes the size", value: "alt",
+			{kind: toggle, file: "wm", key: "tile", basic: true, label: "Fill a half of the screen", help: "When a window is moved to its edge", value: "true"},
+			{kind: toggle, file: "wm", key: "snap", basic: true, label: "Edges pull each other", value: "true"},
+			{kind: pick, file: "wm", key: "mouse", basic: true, label: "Drag windows anywhere with", help: "The left button moves, the right one changes the size", value: "alt",
 				choices: []string{"alt|Alt", "super|Super", "none|Nothing"}},
-			{kind: number, file: "wm", key: "desktops", label: "Desktops", help: "Ctrl+Alt+arrows go between them", value: "1", low: 1, high: 16, step: 1, from: 1, to: 8},
+			{kind: number, file: "wm", key: "desktops", basic: true, label: "Desktops", help: "Ctrl+Alt+arrows go between them", value: "1", low: 1, high: 16, step: 1, from: 1, to: 8},
 			{kind: heading, label: "Clipboard history"},
 			{kind: toggle, file: "session", key: "clip", label: "Remember what was copied", help: "Until you log out. Passwords from password managers are left out", value: "true"},
 			{kind: hotkey, file: "clip", key: "key", label: "Hotkey", value: "super+v"},
-			{kind: number, file: "clip", key: "max", label: "How many things", value: "50", low: 1, high: 500, stops: []int{10, 20, 30, 50, 75, 100, 150, 200, 300, 500}},
-			{kind: number, file: "clip", key: "rows", label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
+			{kind: number, file: "clip", key: "max", basic: true, label: "How many things", value: "50", low: 1, high: 500, stops: []int{10, 20, 30, 50, 75, 100, 150, 200, 300, 500}},
+			{kind: number, file: "clip", key: "rows", basic: true, label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
 		}},
 		{name: "Screens", fresh: t.options},
 		{name: "Aura", fresh: glowOptions},
@@ -200,6 +203,7 @@ func pages(t *trial) []page {
 			{kind: number, file: "session", key: "screen_off", label: "Turn the screen off after", help: "Without input", value: "10", high: 480, stops: minuteStops, show: minutes},
 			{kind: toggle, file: "session", key: "battery_warning", label: "Warn when the battery is low", value: "true"},
 		}},
+		{name: "AI agents", fresh: mcpOptions},
 		{name: "Login", options: []option{
 			{kind: heading, label: "Start at login"},
 			{kind: list, file: "session", key: "autostart", add: []adder{{"Add a program", addStartProgram}, {"Add a command", addStartCommand}}},
@@ -282,6 +286,14 @@ func themesWith(folder, file string) []string {
 	}
 	slices.Sort(list)
 	return slices.Compact(list)
+}
+
+// plainText is a short line without control characters.
+func plainText(s string) error {
+	if len(s) > 200 || strings.ContainsFunc(s, unicode.IsControl) {
+		return errors.New("this is not a name")
+	}
+	return nil
 }
 
 func fileOrNothing(s string) error {
@@ -414,7 +426,7 @@ func save(file string, change func(*conf.File), quiet bool) error {
 		return err
 	}
 	switch file {
-	case "session", "theme":
+	case "session", "theme", "mcp": // the session starts the server for agents
 		if file == "theme" {
 			conf.Reload(conf.ThemeUsers()...)
 		}

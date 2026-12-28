@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"github.com/unra73d/x11-aura-go/internal/auth"
@@ -56,8 +57,15 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 		rest = append(rest, part.Spec{Name: "glow", Args: c.GlowArgs, Ready: composited,
 			Run: func(p *part.Part) error { return glow.Run(p, c.GlowArgs) }})
 	}
+	if c.MCP.Port != 0 && Agents != nil {
+		// The access is read at every call: only these need a new start.
+		rest = append(rest, part.Spec{Name: "mcp", Args: []string{strconv.Itoa(c.MCP.Port), c.MCP.Token}, Run: Agents})
+	}
 	return early, rest
 }
+
+// Agents is the server for AI agents. The program sets it: the server uses this package.
+var Agents part.Run
 
 // Desktop is the main process: it decides about the session and runs all that is always there. Aura-session
 // starts it, and starts it again if it falls.

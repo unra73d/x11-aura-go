@@ -87,6 +87,14 @@ func findWifi() wifiBackend {
 	return nil
 }
 
+// WifiName is the network that the computer is on, or "".
+func WifiName() string {
+	if b := findWifi(); b != nil {
+		return b.current()
+	}
+	return ""
+}
+
 // --- radio switch ---
 
 func readTrim(p string) string { b, _ := os.ReadFile(p); return strings.TrimSpace(string(b)) }

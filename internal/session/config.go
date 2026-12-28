@@ -14,6 +14,8 @@ import (
 )
 
 type Config struct {
+	MCP conf.MCP // the server for AI agents
+
 	WM, Compositor, Locker    string
 	Frames                    string // auto, aura or a theme of Openbox
 	Dock, Notify, Run, Glow   bool
@@ -46,6 +48,7 @@ func newConfig() *Config {
 func loadConfig() (*Config, error) {
 	c := newConfig()
 	err := conf.Load(conf.Path("session"), c.set)
+	c.MCP = conf.LoadMCP()
 	if slices.ContainsFunc(c.Autostart, speech.OldStart) && speech.Ready(speech.Listen) {
 		c.Listen = true
 		c.Autostart = slices.DeleteFunc(c.Autostart, speech.OldStart)

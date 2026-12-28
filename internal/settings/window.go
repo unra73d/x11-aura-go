@@ -39,6 +39,7 @@ type row struct {
 }
 
 type window struct {
+	clip *ui.Clipboard // what was copied from here
 	x    *ui.X
 	win  xproto.Window
 	gc   xproto.Gcontext
@@ -491,6 +492,9 @@ func (w *window) key(e xproto.KeyPressEvent) bool {
 
 // handle reports whether the window stays open.
 func (w *window) handle(ev xgb.Event) bool {
+	if w.clip != nil && w.clip.Handle(ev) {
+		return true
+	}
 	switch e := ev.(type) {
 	case xproto.ExposeEvent:
 		w.dirty = true

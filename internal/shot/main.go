@@ -117,6 +117,20 @@ func capture(x *ui.X, r image.Rectangle) (*image.RGBA, error) {
 	return img, nil
 }
 
+// Picture takes the screen, or one window of it, without asking and without the clipboard.
+func Picture(x *ui.X, window xproto.Window) (*image.RGBA, error) {
+	r := x.Whole()
+	if window != 0 {
+		if r = WindowArea(x, window).Intersect(r); r.Empty() {
+			return nil, errors.New("there is nothing to take")
+		}
+	}
+	return capture(x, r)
+}
+
+// WindowArea is the area of a window with its title bar.
+func WindowArea(x *ui.X, w xproto.Window) image.Rectangle { return windowArea(x, w) }
+
 // windowArea is the area of a window with its title bar.
 func windowArea(x *ui.X, w xproto.Window) image.Rectangle {
 	g, err := xproto.GetGeometry(x.Conn, xproto.Drawable(w)).Reply()

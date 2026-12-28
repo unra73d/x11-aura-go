@@ -211,16 +211,22 @@ func startLocker(args []string) error {
 }
 
 // runningLockers finds the lockers of this user on this display.
-func runningLockers() (pids []int) {
+func runningLockers() (pids []int) { return processes(lockers[:4]) }
+
+func processes(comms []string) (pids []int) {
+	display := func(s string) string { return strings.TrimSuffix(s, ".0") }
 	names, _ := filepath.Glob("/proc/[0-9]*/comm")
 	for _, p := range names {
 		b, err := os.ReadFile(p)
-		if err != nil || !slices.Contains(lockers[:4], strings.TrimSpace(string(b))) {
+		if err != nil || !slices.Contains(comms, strings.TrimSpace(string(b))) {
 			continue
 		}
 		dir := filepath.Dir(p)
 		env, err := os.ReadFile(filepath.Join(dir, "environ")) // only those of the user can be read
-		if err != nil || !slices.Contains(strings.Split(string(env), "\x00"), "DISPLAY="+os.Getenv("DISPLAY")) {
+		if err != nil || !slices.ContainsFunc(strings.Split(string(env), "\x00"), func(e string) bool {
+			v, ok := strings.CutPrefix(e, "DISPLAY=")
+			return ok && display(v) == display(os.Getenv("DISPLAY"))
+		}) {
 			continue
 		}
 		if pid, err := strconv.Atoi(filepath.Base(dir)); err == nil {
@@ -231,6 +237,18 @@ func runningLockers() (pids []int) {
 }
 
 func locked() bool { return len(runningLockers()) > 0 }
+
+// Locked reports whether somebody else than the user may be looking: a locker runs, also one of the user's
+// own, or this session is not on the screen.
+func Locked() bool {
+	names := slices.Clone(lockers[:4])
+	cfg, _ := loadConfig()
+	if f := strings.Fields(cfg.Locker); len(f) > 0 && f[0] != "auto" && f[0] != "none" && f[0] != greeter {
+		name := filepath.Base(f[0])
+		names = append(names, name[:min(len(name), 15)]) // as the kernel shortens it
+	}
+	return len(processes(names)) > 0 || !onScreen()
+}
 
 func (s *Session) cover() error {
 	err := coverScreen(s.config())

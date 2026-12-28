@@ -85,33 +85,33 @@ func glowOptions() []option {
 	}
 	list := append(auraColours(), []option{
 		{kind: heading, label: "At the edge of the screen"},
-		{kind: toggle, file: "session", key: "glow", label: "Glow with the sound", help: "Needs a compositor and PipeWire", value: "true"},
-		{kind: pick, label: "Follow", choices: []string{"play|Music", "mic|Microphone", "split|Both"}, read: func() string { return g.mode },
+		{kind: toggle, file: "session", key: "glow", basic: true, label: "Glow with the sound", help: "Needs a compositor and PipeWire", value: "true"},
+		{kind: pick, id: "glow.follow", label: "Follow", choices: []string{"play|Music", "mic|Microphone", "split|Both"}, read: func() string { return g.mode },
 			write: set(func(g *glowArgs, v string) { g.mode = v })},
 	}...)
 	if g.mode == "split" {
 		list[len(list)-1].help = "Music at the top, the microphone at the bottom"
 	} else {
-		list = append(list, option{kind: pick, label: "Edge", choices: []string{"top|Top", "bottom|Bottom", "both|Both"}, read: func() string { return g.edge },
+		list = append(list, option{kind: pick, id: "glow.edge", basic: true, label: "Edge", choices: []string{"top|Top", "bottom|Bottom", "both|Both"}, read: func() string { return g.edge },
 			write: set(func(g *glowArgs, v string) { g.edge = v })})
 	}
 	return append(list,
-		option{kind: number, label: "Brightness", low: 0, high: 100, step: 5, from: 5, to: 100, show: percent,
+		option{kind: number, id: "glow.brightness", basic: true, label: "Brightness", low: 0, high: 100, step: 5, from: 5, to: 100, show: percent,
 			read:  func() string { return strconv.Itoa(int(math.Round(g.strength * 100))) },
 			write: set(func(g *glowArgs, v string) { n, _ := strconv.Atoi(v); g.strength = float64(n) / 100 })},
-		option{kind: number, label: "Height", low: 8, high: 300, step: 4, from: 20, to: 300, show: pixels,
+		option{kind: number, id: "glow.height", basic: true, label: "Height", low: 8, high: 300, step: 4, from: 20, to: 300, show: pixels,
 			read:  func() string { return strconv.Itoa(g.depth) },
 			write: set(func(g *glowArgs, v string) { g.depth, _ = strconv.Atoi(v) })},
 		option{kind: heading, label: "Around notifications"},
-		option{kind: toggle, file: "notify", key: "aura", label: "Light that fades while the time runs out", help: "Critical ones are always red", value: "true"},
+		option{kind: toggle, file: "notify", key: "aura", basic: true, label: "Light that fades while the time runs out", help: "Critical ones are always red", value: "true"},
 		option{kind: button, label: "See how it looks", value: "Show one", open: testNotification})
 }
 
 // auraColours are for all lights: the edge, notifications, screenshots and the microphone.
 func auraColours() []option {
-	look := option{kind: pick, file: "theme", key: "aura_look", label: "Colours", help: "Of every light in Aura", value: "rainbow",
+	look := option{kind: pick, file: "theme", key: "aura_look", basic: true, label: "Colours", help: "Of every light in Aura", value: "rainbow",
 		choices: []string{"rainbow|Rainbow", "accent|Accent", "own|Your own"}}
-	list := []option{look, {kind: pick, file: "theme", key: "aura_shape", label: "Shape", help: "Rays shine from behind the edge", value: "cloud",
+	list := []option{look, {kind: pick, file: "theme", key: "aura_shape", basic: true, label: "Shape", help: "Rays shine from behind the edge", value: "cloud",
 		choices: []string{"cloud|Cloud", "rays|Rays"}}}
 	if look.get() != "own" {
 		return list
@@ -122,7 +122,7 @@ func auraColours() []option {
 		if i == 3 {
 			break
 		}
-		list = append(list, option{kind: colour, label: []string{"First colour", "Second colour", "Third colour"}[i],
+		list = append(list, option{kind: colour, id: "theme.aura_color_" + strconv.Itoa(i+1), basic: true, label: []string{"First colour", "Second colour", "Third colour"}[i],
 			read: func() string { return c },
 			write: func(v string) error {
 				l := splitList(all.get())
@@ -136,7 +136,7 @@ func auraColours() []option {
 				return all.set(strings.Join(l, ","))
 			}})
 	}
-	return append(list, option{kind: toggle, label: "A third colour", read: func() string { return strconv.FormatBool(len(now) > 2) },
+	return append(list, option{kind: toggle, id: "theme.aura_third_color", basic: true, label: "A third colour", read: func() string { return strconv.FormatBool(len(now) > 2) },
 		write: func(v string) error {
 			l := splitList(all.get())
 			if len(l) < 2 {
@@ -239,7 +239,7 @@ func keyboardOptions() []option {
 	isSwitch := func(o string) bool { return strings.HasPrefix(o, "grp:") }
 	return []option{
 		{kind: heading, label: "Layouts", help: "The first one is used after login. Drag to change the order"},
-		{kind: list, key: "layout", lines: func() []string { l, _ := keyboardNow(); return l },
+		{kind: list, id: "keyboard.layouts", key: "layout", lines: func() []string { l, _ := keyboardNow(); return l },
 			store: func(l []string) error {
 				if len(l) == 0 {
 					return errText("one layout has to stay")
@@ -269,8 +269,8 @@ func keyboardOptions() []option {
 				}
 				w.popup = newMenu("Add a layout", l, func(w *window, c choice) { w.save(o, append(have, c.id)...) })
 			}}}},
-		{kind: toggle, file: "session", key: "layout_note", label: "Show the layout when it changes", help: "For a second, in a notification", value: "true"},
-		{kind: pick, label: "Keys that switch the layout", choices: keys,
+		{kind: toggle, file: "session", key: "layout_note", basic: true, label: "Show the layout when it changes", help: "For a second, in a notification", value: "true"},
+		{kind: pick, id: "keyboard.switch", label: "Keys that switch the layout", choices: keys,
 			read: func() string {
 				if i := slices.IndexFunc(options, isSwitch); i >= 0 {
 					return options[i]
