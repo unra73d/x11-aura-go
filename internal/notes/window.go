@@ -181,7 +181,7 @@ func (w *window) save() {
 			w.fail(err)
 			return
 		}
-		w.say("Saved to "+tilde(t.Path), false)
+		w.say("Saved to "+conf.Tilde(t.Path), false)
 		w.later()
 	}
 }
@@ -223,7 +223,7 @@ func (w *window) saveTo(t *tab, path string) {
 		}
 	}
 	w.Folder = filepath.Dir(path)
-	w.say("Saved to "+tilde(path), false)
+	w.say("Saved to "+conf.Tilde(path), false)
 	w.later()
 }
 
@@ -496,13 +496,6 @@ func clean(b []byte) string {
 	return strings.ReplaceAll(s, "\x00", "")
 }
 
-func tilde(p string) string {
-	if r, ok := strings.CutPrefix(p, conf.Home()+"/"); ok {
-		return "~/" + r
-	}
-	return p
-}
-
 // --- input ---
 
 func (w *window) handle(ev xgb.Event) {
@@ -637,7 +630,7 @@ func (w *window) button(e xproto.ButtonPressEvent) {
 	}
 	w.bar = nil
 	d := p.Sub(image.Pt(int(w.last.EventX), int(w.last.EventY)))
-	if e.Time-w.last.Time < 400 && d.X*d.X+d.Y*d.Y < 25 && w.clicks > 0 {
+	if e.Time-w.last.Time < ui.DoubleClick && d.X*d.X+d.Y*d.Y < 25 && w.clicks > 0 {
 		w.clicks = w.clicks%3 + 1
 	} else {
 		w.clicks = 1

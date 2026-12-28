@@ -3,7 +3,6 @@ package dock
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"log"
 	"slices"
 	"time"
@@ -286,7 +285,7 @@ func (d *Dock) drawMenu() {
 			col.A = 0x90
 		}
 		if e.danger {
-			col = color.NRGBA{0xff, 0x7b, 0x72, 0xff}
+			col = ui.Red
 		}
 		d.fonts.Left(img, e.label, row.Min.X+menuIndent, cy, menuPx, col)
 		if e.hint != "" {

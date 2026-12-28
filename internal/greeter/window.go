@@ -17,6 +17,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"github.com/unra73d/x11-aura-go/internal/wheel"
@@ -39,19 +40,21 @@ var smallSize = image.Pt(960, 860)
 
 // window covers the whole screen. Everything here runs in the main loop.
 type window struct {
-	p     *part.Part
-	x     *ui.X
-	xkb   *ui.Xkb
-	cfg   *Config
-	paint *ui.Paint
-	s     *server
-	demo  bool
-	extra []user // only for the demo
-	small bool   // the demo is in a window of its own
-	quiet bool   // tests have no screen
-	win   xproto.Window
-	gc    xproto.Gcontext
-	keys  bool // the keyboard is ours
+	p        *part.Part
+	x        *ui.X
+	xkb      *ui.Xkb
+	cfg      *Config
+	paint    *ui.Paint
+	s        *server
+	demo     bool
+	extra    []user // only for the demo
+	small    bool   // the demo is in a window of its own
+	quiet    bool   // tests have no screen
+	heardPAM bool   // it has said something during this check, such as to put a finger on the reader
+	ready    bool   // the check has passed by itself; the session waits for Enter
+	win      xproto.Window
+	gc       xproto.Gcontext
+	keys     bool // the keyboard is ours
 
 	all    image.Rectangle
 	screen image.Rectangle // the monitor with the card
@@ -252,7 +255,7 @@ func (w *window) layout() {
 		}
 		for _, s := range screens {
 			if src != nil {
-				draw.CatmullRom.Scale(img, s, src, ui.Cover(src.Bounds(), s.Size()), draw.Over, nil)
+				pix.Smooth(img, s, src, ui.Cover(src.Bounds(), s.Size()), true)
 			} else if name != "" {
 				draw.Draw(img, s, sky.Draw(name, sky.Own(), light.Of(theme), s.Size()), image.Point{}, draw.Src)
 			}
@@ -280,18 +283,21 @@ func (w *window) heard(m message) {
 		w.begin()
 	case m.turn != w.s.turn: // about a user who is not chosen any more
 	case m.ended && m.good:
-		w.say("Welcome", false)
 		if w.small {
+			w.say("Welcome", false)
 			w.begin()
 			break
 		}
-		w.busy = true
-		if w.who >= 0 {
-			rememberUser(w.users[w.who].name)
+		// An account without a password passes without a word. Choosing it must not log in yet.
+		if !w.answered && !w.enter && !w.heardPAM {
+			w.ready = true
+			if w.note == "" || !w.bad { // why it came back is more to read
+				w.say("Press Enter to log in", false)
+			}
+			break
 		}
-		if err := w.s.start(w.sessions[w.what].id); err != nil {
-			w.say(err.Error(), true)
-		}
+		w.say("Welcome", false)
+		w.login()
 	case m.ended:
 		w.over = true
 		w.ask = nil
@@ -302,6 +308,7 @@ func (w *window) heard(m message) {
 		}
 	default:
 		w.replies = nil
+		w.heardPAM = w.heardPAM || len(m.questions) > 0
 		for _, q := range m.questions {
 			switch q.style {
 			case askHidden, askShown:
@@ -315,6 +322,17 @@ func (w *window) heard(m message) {
 		}
 	}
 	w.draw()
+}
+
+// login starts the session once the check has passed.
+func (w *window) login() {
+	w.ready, w.busy = false, true
+	if w.who >= 0 {
+		rememberUser(w.users[w.who].name)
+	}
+	if err := w.s.start(w.sessions[w.what].id); err != nil {
+		w.say(err.Error(), true)
+	}
 }
 
 // greet chooses who is asked first.
@@ -343,6 +361,7 @@ func (w *window) greet(hints map[string]string) {
 func (w *window) begin() {
 	w.ask, w.replies = nil, nil
 	w.answered, w.enter, w.over = false, false, false
+	w.heardPAM, w.ready = false, false
 	w.wipe()
 	name := ""
 	if w.who >= 0 {
@@ -369,6 +388,10 @@ func (w *window) choose(i int) {
 func (w *window) send() {
 	switch {
 	case w.busy:
+	case w.ready:
+		w.wipe()
+		w.say("Welcome", false)
+		w.login()
 	case w.over:
 		w.begin()
 	case len(w.ask) == 0:
@@ -407,8 +430,8 @@ func (w *window) draw() {
 		return
 	}
 	p := w.paint
-	img := p.Begin(image.Point{})
-	img = image.NewRGBA(w.all)
+	p.Begin(image.Point{}) // forgets the places that react to a click
+	img := image.NewRGBA(w.all)
 	clock := w.drawClock(img)
 	w.drawCard(img)
 	menu := w.drawMenu(img)
@@ -424,9 +447,9 @@ func (w *window) show(r image.Rectangle, over *image.RGBA) {
 	r = r.Intersect(w.all)
 	out := image.NewRGBA(image.Rectangle{Max: r.Size()})
 	draw.Draw(out, out.Rect, w.back, r.Min, draw.Src)
-	draw.Draw(out, w.around.Rect.Sub(r.Min), w.glow, image.Point{}, draw.Over)
+	pix.Draw(out, w.around.Rect.Sub(r.Min), w.glow, image.Point{})
 	if over != nil {
-		draw.Draw(out, out.Rect, over, r.Min, draw.Over)
+		pix.Draw(out, out.Rect, over, r.Min)
 	}
 	w.x.PutAt(w.win, w.gc, out, r.Min)
 }
@@ -458,8 +481,8 @@ func (w *window) shine() {
 // put draws a part of the disc and of its light, together, so that no moment without the light can be seen.
 func (w *window) put(img *image.RGBA) {
 	draw.Draw(img, img.Rect, w.back, img.Rect.Min, draw.Src)
-	draw.Draw(img, img.Rect, w.glow, img.Rect.Min.Sub(w.around.Rect.Min), draw.Over)
-	draw.Draw(img, img.Rect, w.top, img.Rect.Min, draw.Over)
+	pix.Draw(img, img.Rect, w.glow, img.Rect.Min.Sub(w.around.Rect.Min))
+	pix.Draw(img, img.Rect, w.top, img.Rect.Min)
 	out := img
 	if img.Stride != 4*img.Rect.Dx() {
 		out = image.NewRGBA(img.Rect)
@@ -553,6 +576,10 @@ func (w *window) drawCard(img *image.RGBA) {
 		if w.busy {
 			hint = "…"
 		}
+		if w.ready {
+			hint = "Log in"
+			p.Spot(field, w.send) // a click does what Enter does
+		}
 		p.Thin.Left(img, p.Thin.Clip(hint, 15, inside.Dx()-10), inside.Min.X+8, mid.Y, 15, ui.Fade(p.Text, 0x70))
 	}
 	f := ui.NewField(text)
@@ -608,7 +635,7 @@ func (w *window) drawUsers(img *image.RGBA, mid image.Point) {
 			letter = strings.ToUpper(string([]rune(name)[:1]))
 			if pic := w.picture(w.users[who].name); pic != nil {
 				at := image.Rect(c.X-facePx/2, c.Y-facePx/2-9, c.X+facePx/2, c.Y+facePx/2-9)
-				draw.CatmullRom.Scale(img, at, pic, pic.Rect, draw.Over, nil)
+				pix.Smooth(img, at, pic, pic.Rect, true)
 				letter = ""
 			}
 		}
@@ -668,7 +695,7 @@ func (w *window) picture(name string) *image.RGBA {
 	}
 	const px = 2 * facePx
 	img := image.NewRGBA(image.Rect(0, 0, px, px))
-	draw.CatmullRom.Scale(img, img.Rect, src, ui.Cover(src.Bounds(), img.Rect.Size()), draw.Src, nil)
+	pix.Smooth(img, img.Rect, src, ui.Cover(src.Bounds(), img.Rect.Size()), false)
 	mask := image.NewRGBA(img.Rect)
 	ui.RoundRect(mask, mask.Rect, px/2, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 	out := image.NewRGBA(img.Rect)
@@ -843,7 +870,7 @@ func (w *window) key(e xproto.KeyPressEvent) {
 	w.caps = e.State&xproto.ModMaskLock != 0
 	w.sure = ""
 	switch {
-	case k.Sym == 0xffe5: // Caps Lock changes with this press
+	case k.Sym == ui.KeyCapsLock: // Caps Lock changes with this press
 		w.caps = !w.caps
 	case k.Sym == ui.KeyEscape && w.menu:
 		w.menu = false

@@ -29,6 +29,17 @@ func TestDefaultsAreValid(t *testing.T) {
 	}
 }
 
+// The other files are compared in the tests of their programs.
+func TestThemeDefaults(t *testing.T) {
+	want := conf.DefaultTheme()
+	Each("theme", func(k, v string, _, _ int) {
+		got := want
+		if known, err := got.Set(k, v); !known || err != nil || got != want {
+			t.Errorf("%s: the default is not %s", k, v)
+		}
+	})
+}
+
 func TestSetList(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	o := option{kind: list, file: "nothing", key: "item"}
@@ -272,5 +283,15 @@ func TestAuraColours(t *testing.T) {
 	th, err := conf.LoadTheme()
 	if err != nil || th.Aura != "own" || th.AuraColors[1].G != 255 || th.AuraColors[2].A != 255 || len(auraColours()) != 6 {
 		t.Fatal(th, err)
+	}
+}
+
+func TestSaveLeavesTheSessionAlone(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	d := t.TempDir()
+	os.WriteFile(d+"/aura-session", []byte("#!/bin/sh\necho called; exit 1\n"), 0o700)
+	t.Setenv("PATH", d)
+	if err := (&option{file: "session", key: "dark"}).set("true"); err != nil {
+		t.Error("a test reached aura-session:", err)
 	}
 }

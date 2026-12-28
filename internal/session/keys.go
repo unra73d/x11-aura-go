@@ -16,6 +16,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -305,23 +306,6 @@ func showNote(title, text, icon string, hints map[string]dbus.Variant, stay time
 	}
 	hints["urgency"], hints["transient"] = dbus.MakeVariant(byte(1)), dbus.MakeVariant(true)
 	id := <-levelID
-	id, _ = announce(id, title, text, icon, nil, hints, stay)
+	id, _ = notice.Show(notice.Note{ID: id, Title: title, Body: text, Icon: icon, Hints: hints, Timeout: stay})
 	levelID <- id
-}
-
-func announce(replaces uint32, title, text, icon string, actions []string, hints map[string]dbus.Variant, stay time.Duration) (id uint32, err error) {
-	bus, err := dbus.SessionBus()
-	if err != nil {
-		return 0, err
-	}
-	if hints == nil {
-		hints = map[string]dbus.Variant{}
-	}
-	if actions == nil {
-		actions = []string{}
-	}
-	err = bus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call(
-		"org.freedesktop.Notifications.Notify", 0, "Aura", replaces, icon, title, text, actions, hints,
-		int32(stay.Milliseconds())).Store(&id)
-	return id, err
 }

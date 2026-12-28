@@ -11,9 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -56,6 +58,8 @@ type Job struct {
 	p      Progress
 	always map[bool]Answer // by Merge
 	moving bool
+	copied []original          // to another disk, to be removed when the copies are safe
+	disks  map[uint64]*os.File // where these copies are
 
 	Errors []error
 	Moved  []Move   // renamed or moved things, for undo
@@ -92,6 +96,9 @@ func (j *Job) stopped() bool { return j.ctx.Err() != nil }
 // Run copies or moves the sources into a folder.
 func (j *Job) Run(sources []string, folder string, move bool) {
 	j.moving = move
+	if move {
+		defer j.removeCopied() // also after a stop: what was copied has moved
+	}
 	if !move {
 		// When the job is done, the files are on the disk and not only on their way:
 		// a memory stick may be pulled out right after.
@@ -139,7 +146,10 @@ func (j *Job) Run(sources []string, folder string, move bool) {
 			if move {
 				continue // it is there already
 			}
-			to = free(to)
+			if to, err = free(to); err != nil {
+				j.fail(err)
+				continue
+			}
 		}
 		var made string
 		if move {
@@ -185,10 +195,17 @@ func (j *Job) count(sources []string) {
 	j.note(func(p *Progress) { p.Counting = false })
 }
 
+// maxName is the longest name, in bytes, that the usual file systems take.
+const maxName = 255
+
 // free finds a name that is not used, such as "a (2).txt".
-func free(path string) string {
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		return path
+func free(path string) (string, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil
+	}
+	if err != nil {
+		return "", err
 	}
 	dir, name := filepath.Split(path)
 	ext := filepath.Ext(name)
@@ -203,9 +220,24 @@ func free(path string) string {
 	}
 	base := strings.TrimSuffix(name, ext)
 	for i := 2; ; i++ {
-		p := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
-		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-			return p
+		tail := fmt.Sprintf(" (%d)%s", i, ext)
+		if len(tail) >= maxName/2 { // that is no real ending, so it is cut like the rest
+			base, ext = name, ""
+			tail = fmt.Sprintf(" (%d)", i)
+		}
+		if n := maxName - len(tail); len(base) > n {
+			for n > 0 && !utf8.RuneStart(base[n]) {
+				n--
+			}
+			base = base[:n]
+		}
+		p := filepath.Join(dir, base+tail)
+		_, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return p, nil
+		}
+		if err != nil {
+			return "", err
 		}
 	}
 }
@@ -222,6 +254,12 @@ func (j *Job) settle(src, to string, info fs.FileInfo) (path string, old fs.File
 	if os.SameFile(info, old) && info.Mode().Type() == old.Mode().Type() && !info.IsDir() {
 		return "", nil, fmt.Errorf("%s and its copy are the same file", to)
 	}
+	// A link in the place of the file that it leads to would be left pointing to itself.
+	if info.Mode()&fs.ModeSymlink != 0 && !old.IsDir() {
+		if led, err := os.Stat(src); err == nil && os.SameFile(led, old) {
+			return "", nil, fmt.Errorf("%s and its copy are the same file", to)
+		}
+	}
 	c := Conflict{From: src, To: to, FromInfo: info, ToInfo: old,
 		CanReplace: info.IsDir() == old.IsDir(), Merge: info.IsDir() && old.IsDir()}
 	a, known := j.always[c.Merge]
@@ -236,7 +274,8 @@ func (j *Job) settle(src, to string, info fs.FileInfo) (path string, old fs.File
 	case a == Replace && c.CanReplace:
 		return to, old, nil
 	case a == KeepBoth:
-		return free(to), nil, nil
+		path, err = free(to)
+		return path, nil, err
 	case a == Stop:
 		return "", nil, errStop
 	}
@@ -422,7 +461,9 @@ func (j *Job) copyData(src, to string, info fs.FileInfo, replace bool) (err erro
 		}
 	}
 	copyAttributes(in, out)
-	if j.moving { // the original will be removed
+	// The original will be removed. All is synced before that, but a large file
+	// is written at once, so that the progress does not run far ahead of the disk.
+	if j.moving && info.Size() >= chunk {
 		if err := out.Sync(); err != nil {
 			return err
 		}
@@ -503,29 +544,102 @@ func (j *Job) move(src, to string, info fs.FileInfo) (string, error) {
 	if !errors.Is(err, unix.EXDEV) {
 		return "", err
 	}
-	// To another disk: copy, then remove what was copied.
-	size := Progress{}
+	// To another disk: copy now, and remove what was copied when all of it is on the disk.
+	if err := j.target(filepath.Dir(path)); err != nil {
+		return "", err
+	}
 	if info.IsDir() {
 		if mountInside(src) {
 			return "", fmt.Errorf("another disk is mounted in %s", src)
 		}
 		j.count([]string{src})
-		whole, err := j.copyFolder(src, path, info, false, remove)
+		whole, err := j.copyFolder(src, path, info, false, func(p string, i fs.FileInfo) error {
+			j.copied = append(j.copied, original{path: p, info: i})
+			return nil
+		})
 		if err != nil {
 			return path, err
 		}
 		if !whole {
 			return path, fmt.Errorf("%s has stayed, because not all of it could be moved", src)
 		}
-		return path, os.Remove(src)
+		j.copied = append(j.copied, original{path: src, info: info})
+		return path, nil
 	}
-	size.Bytes = info.Size()
-	j.note(func(p *Progress) { p.Bytes += size.Bytes })
+	j.note(func(p *Progress) { p.Bytes += info.Size() })
 	if err := j.copyFile(src, path, info, old != nil); err != nil {
 		return "", err
 	}
 	j.note(func(p *Progress) { p.FilesDone-- }) // the caller counts it
-	return path, remove(src, info)
+	j.copied = append(j.copied, original{path: src, info: info})
+	return path, nil
+}
+
+// original is something that was copied to another disk and is still to be removed.
+type original struct {
+	path   string
+	info   fs.FileInfo
+	merged bool // a folder that was merged into another: it goes only if nothing stayed in it
+}
+
+// target remembers a folder that gets copies. It is opened before they are written,
+// so that syncing it tells about every error of writing them.
+func (j *Job) target(folder string) error {
+	d, err := os.Open(folder)
+	if err != nil {
+		return err
+	}
+	i, err := d.Stat()
+	if err != nil || j.disks[device(i)] != nil {
+		d.Close()
+		return err
+	}
+	if j.disks == nil {
+		j.disks = map[uint64]*os.File{}
+	}
+	j.disks[device(i)] = d
+	return nil
+}
+
+var syncDisk = func(d *os.File) error { return unix.Syncfs(int(d.Fd())) }
+
+// removeCopied writes the copies to their disks, once for all, and then removes the originals.
+func (j *Job) removeCopied() {
+	defer func() {
+		for _, d := range j.disks {
+			d.Close()
+		}
+		j.copied, j.disks = nil, nil
+	}()
+	if len(j.copied) == 0 {
+		return
+	}
+	j.note(func(p *Progress) { p.Current = "" })
+	for _, d := range j.disks {
+		if err := syncDisk(d); err != nil {
+			j.fail(fmt.Errorf("the originals have stayed, because the copies may not be on the disk: %w", err))
+			return
+		}
+	}
+	stayed := map[string]bool{} // folders that cannot be empty
+	for _, o := range j.copied {
+		var err error
+		switch {
+		case stayed[o.path]:
+		case o.merged:
+			if left, e := os.ReadDir(o.path); e != nil || len(left) > 0 {
+				stayed[o.path] = true
+			} else {
+				err = os.Remove(o.path)
+			}
+		default:
+			err = remove(o.path, o.info)
+		}
+		if stayed[o.path] || err != nil {
+			j.fail(err)
+			stayed[filepath.Dir(o.path)] = true
+		}
+	}
 }
 
 // moveInto merges a folder into another one.
@@ -551,7 +665,9 @@ func (j *Job) moveInto(src, to string) error {
 	if left, err := os.ReadDir(src); err == nil && len(left) == 0 {
 		return os.Remove(src)
 	}
-	return nil // what was skipped is still there
+	// What was skipped is still there, and what went to another disk is until it is safe.
+	j.copied = append(j.copied, original{path: src, merged: true})
+	return nil
 }
 
 // remove deletes an original after it was copied. Folders must be empty by now.
@@ -573,8 +689,29 @@ func device(i fs.FileInfo) uint64 {
 	return 0
 }
 
-// mountInside reports whether a folder has another disk in it, or is one itself.
+var mountInfo = "/proc/self/mountinfo"
+
+// mountPoints reads the fifth field of the lines of mountinfo.
+func mountPoints(info string) (list []string) {
+	for _, line := range strings.Split(info, "\n") {
+		if f := strings.Fields(line); len(f) > 4 {
+			list = append(list, unescapeMount.Replace(f[4]))
+		}
+	}
+	return list
+}
+
+// mountInside reports whether something is mounted in a folder, or on it.
 func mountInside(path string) bool {
+	// The list of mounts has no links in its paths. It also shows a folder of the same disk
+	// that is mounted a second time, which has the same device number.
+	if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		real := filepath.Join(parent, filepath.Base(path))
+		b, err := os.ReadFile(mountInfo)
+		if err == nil && slices.ContainsFunc(mountPoints(string(b)), func(m string) bool { return within(m, real) }) {
+			return true
+		}
+	}
 	top, err := os.Lstat(filepath.Dir(path))
 	if err != nil {
 		return true

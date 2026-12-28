@@ -29,14 +29,31 @@ const (
 	pieceSize   = 128 << 10 // X requests are limited to 256 KB
 	maxReceived = 64 << 20
 	readTimeout = 3 * time.Second
+	stalled     = time.Minute // a transfer that nobody takes is dropped after this
 )
 
 type transfer struct {
-	to   xproto.Window
-	prop xproto.Atom
-	typ  xproto.Atom
-	rest []byte
-	done bool // the empty piece at the end was sent
+	to    xproto.Window
+	prop  xproto.Atom
+	typ   xproto.Atom
+	rest  []byte
+	done  bool // the empty piece at the end was sent
+	moved time.Time
+}
+
+// without drops the transfers to one property of a window: it was asked for again.
+func without(l []*transfer, to xproto.Window, prop xproto.Atom) []*transfer {
+	return slices.DeleteFunc(l, func(t *transfer) bool { return t.to == to && t.prop == prop })
+}
+
+// withoutWindow drops all transfers to a window that is gone.
+func withoutWindow(l []*transfer, to xproto.Window) []*transfer {
+	return slices.DeleteFunc(l, func(t *transfer) bool { return t.to == to })
+}
+
+// alive drops the transfers that the receiver has given up.
+func alive(l []*transfer, now time.Time) []*transfer {
+	return slices.DeleteFunc(l, func(t *transfer) bool { return now.Sub(t.moved) > stalled })
 }
 
 type read struct {
@@ -129,6 +146,10 @@ func (c *Clipboard) Handle(ev xgb.Event) bool {
 		c.received(e.Property)
 	case xproto.PropertyNotifyEvent:
 		return c.property(e)
+	case xproto.DestroyNotifyEvent:
+		n := len(c.sending)
+		c.sending = withoutWindow(c.sending, e.Window)
+		return len(c.sending) < n
 	default:
 		return false
 	}
@@ -140,6 +161,7 @@ func (c *Clipboard) answer(e xproto.SelectionRequestEvent) {
 	if prop == 0 {
 		prop = e.Target // very old programs
 	}
+	c.sending = without(c.sending, e.Requestor, prop) // or it would get the rest of the old data first
 	ok := false
 	name := ""
 	if r, err := xproto.GetAtomName(c.x.Conn, e.Target).Reply(); err == nil {
@@ -164,7 +186,8 @@ func (c *Clipboard) answer(e xproto.SelectionRequestEvent) {
 		xproto.ChangeWindowAttributes(c.x.Conn, e.Requestor, xproto.CwEventMask,
 			[]uint32{xproto.EventMaskPropertyChange | xproto.EventMaskStructureNotify})
 		c.set32(e.Requestor, prop, c.x.Atom("INCR"), []uint32{uint32(len(b))})
-		c.sending = append(c.sending, &transfer{to: e.Requestor, prop: prop, typ: e.Target, rest: b})
+		now := time.Now()
+		c.sending = append(alive(c.sending, now), &transfer{to: e.Requestor, prop: prop, typ: e.Target, rest: b, moved: now})
 		ok = true
 	}
 	if !ok {
@@ -207,7 +230,7 @@ func (c *Clipboard) property(e xproto.PropertyNotifyEvent) bool {
 			c.sending = slices.Delete(c.sending, i, i+1) // the window is gone
 			return true
 		}
-		t.rest, t.done = t.rest[n:], n == 0
+		t.rest, t.done, t.moved = t.rest[n:], n == 0, time.Now()
 		return true
 	}
 	return false

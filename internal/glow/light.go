@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/unra73d/x11-aura-go/internal/light"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
 // zoom is how many screen pixels share one computed colour. The X server
@@ -19,7 +20,9 @@ type Light struct {
 
 	rays  bool
 	beams []light.Beam
-	img   []byte // the rays, with fine pixels for one on the screen
+	wide  [][4]float32 // the row, with a colour for each pixel of the rays
+	share []float32    // how much of it a pixel gets
+	img   []byte       // the rays, with fine pixels for one on the screen
 }
 
 const fine = 2
@@ -34,31 +37,27 @@ func (l *Light) paintRays(width, depth int, loud, t float64) (w, h int) {
 		l.img = make([]byte, 4*w*h)
 	}
 	light.Beams(l.beams, t, .65*fine) // a third fewer than pixels would give
+	if len(l.wide) != w {
+		l.wide, l.share = make([][4]float32, w), make([]float32, w)
+	}
 	cells := len(l.row) / 4
-	for x := range w {
+	for x := range l.wide {
 		at := max(0, min(float64(cells-1), float64(x*fine)/zoom-.5))
 		i := int(at)
 		j, k := min(i+1, cells-1), float32(at-float64(i))
-		var c [4]float32
-		for n := range c {
-			c[n] = float32(l.row[4*i+n])*(1-k) + float32(l.row[4*j+n])*k
+		for n := range l.wide[x] {
+			l.wide[x][n] = float32(l.row[4*i+n])*(1-k) + float32(l.row[4*j+n])*k
 		}
-		b := l.beams[x]
-		for y := range h {
-			out := float64(h - 1 - y)
-			f := 1 - out/(float64(h-1)*float64(b.Long)*(.5+.5*loud))
-			v := float32(0)
-			if f > 0 {
-				v = float32(f*f) * b.Bright
-			}
-			white := float32(light.Horizon(out * fine))
-			pale := .4 * white * c[3]
-			v += .5 * white
-			p := l.img[4*(y*w+x):][:4]
-			for n := range p {
-				p[n] = byte(min(255, c[n]*v+pale))
-			}
+	}
+	reach := float32(h-1) * float32(.5+.5*loud)
+	for y := range h {
+		out := h - 1 - y
+		white := float32(light.Horizon(float64(out * fine)))
+		for x, b := range l.beams {
+			f := max(0, 1-float32(out)/(reach*b.Long))
+			l.share[x] = f*f*b.Bright + .5*white
 		}
+		pix.Shine(l.img[4*w*y:][:4*w], l.wide, l.share, .4*white)
 	}
 	return w, h
 }

@@ -9,11 +9,54 @@ import (
 	"syscall"
 )
 
+// programs are those that read their config again on SIGHUP. Only those may be here: the signal ends the others.
+var programs = []struct {
+	name    string
+	desktop bool // is a part of "aura desktop"
+	theme   bool // reads the theme
+}{
+	{"aura-desktop", true, false}, // passes it on to its parts
+	{"aura-dock", true, true},
+	{"aura-notify", true, true},
+	{"aura-run", true, true},
+	{"aura-switch", true, true},
+	{"aura-ring", true, true},
+	{"aura-clip", true, true},
+	{"aura-glow", true, true},
+	{"aura-listen", true, false},
+	{"aura-files", false, true},
+	{"aura-view", false, true},
+	{"aura-notes", false, true},
+	{"aura-calc", false, true},
+	{"aura-wm", false, true},
+}
+
+// Programs lists the names of all that can be reloaded.
+func Programs() (list []string) {
+	for _, p := range programs {
+		list = append(list, p.name)
+	}
+	return list
+}
+
+// ThemeUsers are the programs to reload when the theme changes.
+func ThemeUsers() (list []string) {
+	for _, p := range programs {
+		if p.theme {
+			list = append(list, p.name)
+		}
+	}
+	return list
+}
+
+// InTest tells that this is a test, which must not reach the programs of the user.
+func InTest() bool { return strings.HasSuffix(os.Args[0], ".test") }
+
 // Reload makes running programs with these names, such as aura-files, read their config again.
 // Most parts of the desktop share one process, which reads all of it.
 func Reload(names ...string) {
-	if strings.HasSuffix(os.Args[0], ".test") {
-		return // a test must not reach the programs of the user
+	if InTest() {
+		return
 	}
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, d := range dirs {
@@ -42,9 +85,10 @@ func concerns(comm, cmdline string, names []string) bool {
 }
 
 func shared(name string) bool {
-	switch name {
-	case "aura-desktop", "aura-dock", "aura-notify", "aura-run", "aura-switch", "aura-ring", "aura-clip", "aura-listen":
-		return true
+	for _, p := range programs {
+		if p.name == name {
+			return p.desktop
+		}
 	}
 	return false
 }

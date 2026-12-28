@@ -64,10 +64,13 @@ func lockerCommand(c *Config) []string {
 
 // lock covers the session and shows the login screen, if there is one.
 func lock(c *Config) error {
-	if err := coverScreen(c); err != nil {
-		return err
-	}
-	return showGreeter(c)
+	return coverThenGreet(func() error { return coverScreen(c) }, func() error { return showGreeter(c) })
+}
+
+// coverThenGreet goes to the login screen even when no locker could start: it needs no keyboard grab, which a
+// game or a virtual machine may hold.
+func coverThenGreet(cover, greet func() error) error {
+	return errors.Join(cover(), greet())
 }
 
 // showGreeter does nothing in a session that is in the background: the login screen would take the screen from
@@ -99,10 +102,7 @@ func switchUser(c *Config) error {
 	if !hasGreeter() {
 		return errors.New("only LightDM can switch to another user")
 	}
-	if err := coverScreen(c); err != nil {
-		return err
-	}
-	return switchToGreeter()
+	return coverThenGreet(func() error { return coverScreen(c) }, switchToGreeter)
 }
 
 func switchToGreeter() error {
@@ -232,13 +232,12 @@ func runningLockers() (pids []int) {
 
 func locked() bool { return len(runningLockers()) > 0 }
 
-func (s *Session) cover() {
-	s.mu.Lock()
-	c := s.cfg
-	s.mu.Unlock()
-	if err := coverScreen(c); err != nil {
+func (s *Session) cover() error {
+	err := coverScreen(s.config())
+	if err != nil {
 		log.Print("lock: ", err)
 	}
+	return err
 }
 
 // watchLogin covers the session when another one takes the screen or "loginctl lock-session"

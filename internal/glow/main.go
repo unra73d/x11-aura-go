@@ -124,16 +124,18 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 	if err != nil {
 		return err
 	}
+	p.Defer(c.Close)
 	s := xproto.Setup(c).DefaultScreen(c)
 	l := newLight(int(s.WidthInPixels), strength)
-	if theme, err := conf.LoadTheme(); err == nil {
+	useTheme := func() {
+		theme := conf.Logged(conf.LoadTheme())
 		l.colors, l.rays = light.Of(theme), light.Rays(theme)
 	}
+	useTheme()
 	panes, err := openPanes(c, s, top, bottom, depth, len(l.row)/4)
 	if err != nil {
 		return err
 	}
-	p.Defer(c.Close)
 	gone := make(chan struct{})
 	p.Go(func() {
 		defer close(gone)
@@ -155,9 +157,7 @@ func show(p *part.Part, ears []*Ear, top, bottom *Ear, ended <-chan error, depth
 		case <-gone:
 			return errors.New("the X server is gone")
 		case <-p.Reload:
-			if theme, err := conf.LoadTheme(); err == nil {
-				l.colors, l.rays = light.Of(theme), light.Rays(theme)
-			}
+			useTheme()
 			continue
 		case err := <-ended:
 			return errors.Join(errors.New("the sound has ended"), err)

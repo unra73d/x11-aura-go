@@ -36,36 +36,27 @@ type Config struct {
 }
 
 func loadConfig(path string) (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
 	c := &Config{
 		Position: "left", IconSize: 48, Autohide: true, Fill: true,
 		ShowDelay: 50 * time.Millisecond, HideDelay: 600 * time.Millisecond,
-		Animation: 120 * time.Millisecond, Tooltips: true, Tray: true, Previews: true, Theme: theme,
+		Animation: 120 * time.Millisecond, Tooltips: true, Tray: true, Previews: true,
 		Icons: map[string]string{},
 		Menu:  map[string][]Command{},
 	}
-	return c, conf.Load(path, c.set)
+	return c, conf.LoadThemed(path, &c.Theme, c.set)
 }
 
-var panelItems = []string{"wifi", "volume", "keyboard", "battery", "clock"}
-
-func isWidget(id string) bool { return slices.Contains(panelItems, id) }
+// PanelItems is what a new panel holds, in its order.
+var PanelItems = []string{"wifi", "volume", "keyboard", "battery", "clock"}
 
 func loadPanel(path string) (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
 	c := &Config{Panel: true, Position: "top", Height: 28, MenuButton: true, Title: true, ClockCenter: true,
 		ShowDelay: 50 * time.Millisecond, HideDelay: 600 * time.Millisecond, Animation: 120 * time.Millisecond,
-		Fill: true, Tooltips: true, Tray: true, Theme: theme, Icons: map[string]string{}, Menu: map[string][]Command{}}
+		Fill: true, Tooltips: true, Tray: true, Icons: map[string]string{}, Menu: map[string][]Command{}}
 	if _, err := os.Stat(path); err != nil {
-		c.Items = slices.Clone(panelItems)
+		c.Items = slices.Clone(PanelItems)
 	}
-	err = conf.Load(path, c.set)
+	err := conf.LoadThemed(path, &c.Theme, c.set)
 	c.IconSize = c.Height
 	return c, err
 }
@@ -75,23 +66,20 @@ func (c *Config) setPanel(k, v string) (known bool, err error) {
 	switch k {
 	case "position":
 		if v != "top" && v != "bottom" {
-			err = fmt.Errorf("the panel can be at the top or the bottom, not %q", v)
+			return true, fmt.Errorf("the panel can be at the top or the bottom, not %q", v)
 		}
 		c.Position = v
 	case "height":
-		c.Height, err = strconv.Atoi(v)
-		if err == nil && (c.Height < 20 || c.Height > 80) {
-			err = fmt.Errorf("height must be 20..80")
-		}
+		err = conf.SetInt(&c.Height, k, v, 20, 80)
 	case "menu":
-		c.MenuButton, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.MenuButton, v)
 	case "title":
-		c.Title, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Title, v)
 	case "clock_center":
-		c.ClockCenter, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.ClockCenter, v)
 	case "item":
-		if !isWidget(v) {
-			err = fmt.Errorf("the panel has only widgets, not %q", v)
+		if FindWidget(v) == nil {
+			return true, fmt.Errorf("the panel has only widgets, not %q", v)
 		}
 		c.Items = append(c.Items, v)
 	default:
@@ -106,7 +94,9 @@ func (c *Config) set(k, v string) (err error) {
 		if err == nil && n < 0 {
 			err = fmt.Errorf("%s must not be negative", k)
 		}
-		*d = time.Duration(n) * time.Millisecond
+		if err == nil {
+			*d = time.Duration(n) * time.Millisecond
+		}
 		return err
 	}
 	if known, err := c.Theme.Set(k, v); known {
@@ -126,20 +116,17 @@ func (c *Config) set(k, v string) (err error) {
 			err = fmt.Errorf("bad position %q", v)
 		}
 	case "icon_size":
-		c.IconSize, err = strconv.Atoi(v)
-		if err == nil && (c.IconSize < 16 || c.IconSize > 256) {
-			err = fmt.Errorf("icon_size must be 16..256")
-		}
+		err = conf.SetInt(&c.IconSize, k, v, 16, 256)
 	case "autohide":
-		c.Autohide, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Autohide, v)
 	case "fill":
-		c.Fill, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Fill, v)
 	case "tooltips":
-		c.Tooltips, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Tooltips, v)
 	case "previews":
-		c.Previews, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Previews, v)
 	case "tray":
-		c.Tray, err = strconv.ParseBool(v)
+		err = conf.SetBool(&c.Tray, v)
 	case "show_delay":
 		err = ms(&c.ShowDelay)
 	case "hide_delay":

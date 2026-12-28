@@ -100,15 +100,16 @@ func newHistory(x *ui.X) (*history, error) {
 		xfixes.SelectionEventMaskSelectionWindowDestroy|xfixes.SelectionEventMaskSelectionClientClose)
 	h.box.Hint = "Find something you copied"
 	h.box.Search = h.search
-	h.box.Delete = func(c *picker.Choice) {
-		for i, t := range h.things {
-			if c.Is == t {
-				h.things = slices.Delete(h.things, i, i+1)
-				return
-			}
-		}
-	}
+	h.box.Delete = func(c *picker.Choice) { h.forget(c.Is) }
 	return h, nil
+}
+
+// forget removes one thing. It must also not come back when its program ends.
+func (h *history) forget(is any) {
+	h.things = slices.DeleteFunc(h.things, func(t *thing) bool { return is == t })
+	if is == h.holds {
+		h.holds = nil
+	}
 }
 
 func (h *history) apply(c *Config) {
@@ -169,7 +170,12 @@ func (h *history) offer(t *thing) {
 	h.clip.Own(data, 0)
 }
 
+// remember puts a thing first in the list. What has no text and no picture is kept for its
+// program's end, but it is nothing to show there.
 func (h *history) remember(t *thing) {
+	if len(t.data["UTF8_STRING"]) == 0 && t.data["image/png"] == nil {
+		return
+	}
 	h.things = slices.DeleteFunc(h.things, func(o *thing) bool { return o == t || o.same(t) })
 	h.things = slices.Insert(h.things, 0, t)
 	h.trim()
@@ -218,45 +224,46 @@ func (h *history) handle(ev xgb.Event) {
 // changed reads what another program has copied.
 func (h *history) changed() {
 	serial := h.serial
-	h.clip.Targets(func(types []string) {
-		if serial != h.serial || len(types) == 0 {
+	h.clip.Targets(func(types []string) { h.take(serial, types, h.clip.Read) })
+}
+
+// take reads the offered types one after the other, and keeps what it may.
+func (h *history) take(serial int, types []string, read func(string, func([]byte))) {
+	if serial != h.serial || len(types) == 0 {
+		return
+	}
+	h.brief = slices.Contains(types, ui.Brief)
+	h.hidden = slices.ContainsFunc(types, func(t string) bool { return slices.Contains(secret, t) })
+	if h.hidden {
+		h.holds = nil
+		return
+	}
+	t := &thing{data: map[string][]byte{}}
+	var next func(left []string)
+	next = func(left []string) {
+		for len(left) > 0 && !slices.Contains(types, left[0]) {
+			left = left[1:]
+		}
+		if len(left) > 0 {
+			read(left[0], func(b []byte) {
+				limit := maxText
+				if left[0] == "image/png" {
+					limit = maxImage
+				}
+				if len(b) > 0 && len(b) <= limit {
+					t.data[left[0]] = b
+				}
+				if serial == h.serial {
+					next(left[1:])
+				}
+			})
 			return
 		}
-		h.brief = slices.Contains(types, ui.Brief)
-		h.hidden = slices.ContainsFunc(types, func(t string) bool { return slices.Contains(secret, t) })
-		if h.hidden {
-			h.holds = nil
+		if len(t.data) == 0 {
 			return
 		}
-		t := &thing{data: map[string][]byte{}}
-		var next func(left []string)
-		next = func(left []string) {
-			for len(left) > 0 && !slices.Contains(types, left[0]) {
-				left = left[1:]
-			}
-			if len(left) > 0 {
-				h.clip.Read(left[0], func(b []byte) {
-					limit := maxText
-					if left[0] == "image/png" {
-						limit = maxImage
-					}
-					if len(b) > 0 && len(b) <= limit {
-						t.data[left[0]] = b
-					}
-					if serial == h.serial {
-						next(left[1:])
-					}
-				})
-				return
-			}
-			if len(t.data) == 0 {
-				return
-			}
-			h.holds = t
-			if len(t.data["UTF8_STRING"]) > 0 || t.data["image/png"] != nil {
-				h.remember(t)
-			}
-		}
-		next(kept)
-	})
+		h.holds = t
+		h.remember(t)
+	}
+	next(kept)
 }

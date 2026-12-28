@@ -189,7 +189,6 @@ type recorder struct {
 	was   string // the keys it has now
 	done  func(*window, string)
 	bad   string
-	held  uint16
 }
 
 func (r *recorder) start(w *window) {
@@ -204,7 +203,7 @@ func (r *recorder) close(w *window) {
 func (r *recorder) key(w *window, k ui.Key, e xproto.KeyPressEvent) {
 	const mods = xproto.ModMaskShift | xproto.ModMaskControl | xproto.ModMask1 | xproto.ModMask4
 	sym := w.x.PlainSym(e.Detail)
-	if sym >= 0xffe1 && sym <= 0xffee || sym == 0 || sym >= 0xfe00 && sym < 0xff00 {
+	if sym == 0 || ui.IsModifier(sym) {
 		return // Shift and the like: the key itself comes next
 	}
 	if sym == ui.KeyEscape && e.State&mods == 0 {

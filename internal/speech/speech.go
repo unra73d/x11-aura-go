@@ -19,9 +19,8 @@ func Dir(part string) string { return filepath.Join(conf.DataDir(), "aura", part
 
 // needed are the files that come last.
 var needed = map[string][]string{
-	Listen: {"lib/libonnxruntime.so", "lib/libsherpa-onnx-c-api.so", "model-live/tokens.txt"},
-	Frieren: {"sherpa-onnx/lib/libsherpa-onnx-c-api.so", "supertonic/voice.bin", "liltts/lib/libonnxruntime.so.1", "liltts/model.onnx",
-		"liltts/stress.bin", "liltts/english/decoder.onnx", "liltts/english/voice/laughing.wav"},
+	Listen:  {"lib/libonnxruntime.so", "lib/libsherpa-onnx-c-api.so", "model-live/tokens.txt"},
+	Frieren: {"liltts/lib/libonnxruntime.so.1", "liltts/frieren.onnx", "liltts/stress.bin"},
 }
 
 // Ready reports whether everything for a part is here.
@@ -44,7 +43,7 @@ func Program(part, name string) string {
 		self = p
 	}
 	for _, d := range []string{"../lib/aura", ".."} {
-		if p := filepath.Join(filepath.Dir(self), d, part, name); exists(p) {
+		if p := filepath.Join(filepath.Dir(self), d, part, name); conf.Exists(p) {
 			return p
 		}
 	}
@@ -55,5 +54,3 @@ func Program(part, name string) string {
 func OldStart(line string) bool {
 	return strings.HasSuffix(line, "/listen/start.sh") || strings.HasSuffix(line, "/dictate/start.sh")
 }
-
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }

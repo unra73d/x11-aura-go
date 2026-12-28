@@ -136,6 +136,9 @@ func (k *keeper) due() time.Duration {
 			next = min(next, 50*time.Millisecond)
 		default:
 			k.start(j)
+			if k.over { // it has given up: look again at once
+				return time.Millisecond
+			}
 			if !j.at.IsZero() {
 				next = min(next, j.at.Sub(now))
 			}
@@ -167,25 +170,34 @@ func (k *keeper) start(j *job) {
 		files = append(files, uintptr(other))
 		env = append(env[:len(env):len(env)], SocketEnv+"=3")
 	}
-	j.began, j.at = time.Now(), time.Time{}
+	j.at = time.Time{}
 	path, err := look(j.args[0], env)
 	if err == nil {
 		j.pid, err = syscall.ForkExec(path, j.args, &syscall.ProcAttr{Dir: j.dir, Env: env, Files: files, Sys: &syscall.SysProcAttr{Setpgid: true}})
 	}
 	if other >= 0 {
 		syscall.Close(other)
-		go k.listen(k.sock)
-		k.greet()
+		if err != nil { // nobody to talk to
+			syscall.Close(k.sock)
+			k.sock = -1
+		} else {
+			go k.listen(k.sock)
+			k.greet()
+		}
 	}
 	if err != nil {
 		j.pid = 0
 		k.log(j.name + " cannot start: " + j.args[0] + ": " + err.Error())
-		if j == k.jobs[0] { // without it there is only a black screen
+		switch {
+		case j == k.jobs[0] && j.began.IsZero(): // without it there is only a black screen
 			k.fail = "the desktop cannot start"
 			k.finish()
+		case j.mode != Once && !j.stopping: // there may be no memory just now
+			k.later(j)
 		}
 		return
 	}
+	j.began = time.Now()
 	select {
 	case k.born <- struct{}{}:
 	default:
@@ -350,10 +362,15 @@ func (k *keeper) ended(e exit) {
 			return
 		}
 		k.log(j.name + " has ended (" + describe(e.status) + "), starting it again in " + j.wait.String())
-		j.at = time.Now().Add(j.wait)
-		j.wait = min(j.wait*2, j.longest)
+		k.later(j)
 		return
 	}
+}
+
+// later plans the next start of a job, after a wait that grows.
+func (k *keeper) later(j *job) {
+	j.at = time.Now().Add(j.wait)
+	j.wait = min(j.wait*2, j.longest)
 }
 
 func describe(s syscall.WaitStatus) string {

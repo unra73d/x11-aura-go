@@ -441,7 +441,7 @@ func (w *window) button(e xproto.ButtonPressEvent) {
 			w.lastClick = 0
 			return
 		}
-		if w.lastClick != 0 && e.Time-w.lastClick < 400 {
+		if w.lastClick != 0 && e.Time-w.lastClick < ui.DoubleClick {
 			w.lastClick = 0
 			w.whole(p)
 			return

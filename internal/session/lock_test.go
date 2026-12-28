@@ -70,3 +70,26 @@ func TestComeback(t *testing.T) {
 		t.Error("greeted", greeted)
 	}
 }
+
+// A game may hold the keyboard so that no locker starts. The login screen needs no grab.
+func TestGreeterWithoutCover(t *testing.T) {
+	broken, greeted := errors.New("no keyboard"), 0
+	greet := func() error { greeted++; return nil }
+	if err := coverThenGreet(func() error { return broken }, greet); !errors.Is(err, broken) || greeted != 1 {
+		t.Error(err, greeted)
+	}
+}
+
+func TestAfterSleep(t *testing.T) {
+	for _, c := range []struct {
+		missed, locked bool
+		want           string
+	}{{true, false, "lock"}, {false, true, "greet"}, {false, false, ""}} {
+		got := ""
+		afterSleep(c.missed, func() bool { return c.locked },
+			func() error { got += "lock"; return nil }, func() error { got += "greet"; return nil })
+		if got != c.want {
+			t.Errorf("missed %v, locked %v: %q", c.missed, c.locked, got)
+		}
+	}
+}

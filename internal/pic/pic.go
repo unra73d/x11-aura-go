@@ -11,13 +11,13 @@ import (
 	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
@@ -27,6 +27,7 @@ import (
 
 const (
 	maxPixels = 120e6
+	maxMoving = 300e6 // of all frames of a GIF together, one byte each
 	svgSize   = 2048
 )
 
@@ -83,7 +84,7 @@ func open(path string, svg int) (src image.Image, g *gif.GIF, size image.Point, 
 	if float64(size.X)*float64(size.Y) > maxPixels {
 		return nil, nil, size, 0, fmt.Errorf("a picture of %d × %d is too large", size.X, size.Y)
 	}
-	if kind == "gif" {
+	if kind == "gif" && framePixels(b) <= maxMoving { // else only the first picture
 		if g, err = gif.DecodeAll(bytes.NewReader(b)); err == nil && len(g.Image) > 1 {
 			return g.Image[0], g, size, 1, nil
 		} // a broken one may still have a first picture
@@ -91,9 +92,64 @@ func open(path string, svg int) (src image.Image, g *gif.GIF, size image.Point, 
 	src, _, err = image.Decode(bytes.NewReader(b))
 	turn = 1
 	if kind == "jpeg" {
-		turn = orientation(b)
+		turn = ui.Orientation(bytes.NewReader(b))
 	}
 	return src, nil, size, turn, err
+}
+
+// framePixels adds up what gif.DecodeAll would hold, without decoding. It steps through the blocks
+// as the decoder does, and counts a little for each frame, which has its own palette.
+func framePixels(b []byte) (n int) {
+	at := 13
+	table := func(flags byte) {
+		if flags&0x80 != 0 {
+			at += 3 << (flags&7 + 1)
+		}
+	}
+	blocks := func() { // each starts with its length, an empty one ends them
+		for at < len(b) && b[at] != 0 {
+			at += 1 + int(b[at])
+		}
+		at++
+	}
+	if len(b) < at {
+		return 0
+	}
+	table(b[10])
+	for at < len(b) {
+		switch b[at] {
+		case 0x21: // extension
+			if at+2 >= len(b) {
+				return n
+			}
+			label := b[at+1]
+			at += 2
+			switch label {
+			case 0x01: // text
+				at += 13
+			case 0xf9: // how to show the next frame
+				at += 6
+				continue
+			case 0xff: // of an application
+				at += 1 + int(b[at])
+			}
+			blocks()
+		case 0x2c: // a frame
+			if at+10 > len(b) {
+				return n
+			}
+			w, h := int(binary.LittleEndian.Uint16(b[at+5:])), int(binary.LittleEndian.Uint16(b[at+7:]))
+			n += w*h + 4096
+			flags := b[at+9]
+			at += 10
+			table(flags)
+			at++ // the code size
+			blocks()
+		default: // the end, or broken
+			return n
+		}
+	}
+	return n
 }
 
 // Load reads a file and prepares it for all sizes.
@@ -108,7 +164,7 @@ func Load(path string) (*Picture, error) {
 		p.Step()
 		return p, nil
 	}
-	img := orient(toRGBA(src), turn)
+	img := ui.Orient(src, turn)
 	if turn > 4 {
 		p.Size = image.Pt(size.Y, size.X)
 	}
@@ -116,16 +172,6 @@ func Load(path string) (*Picture, error) {
 	p.levels = []*image.RGBA{img}
 	p.fill()
 	return p, nil
-}
-
-func toRGBA(src image.Image) *image.RGBA {
-	b := src.Bounds()
-	if img, ok := src.(*image.RGBA); ok && b.Min == (image.Point{}) {
-		return img
-	}
-	img := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	stddraw.Draw(img, img.Rect, src, b.Min, stddraw.Src)
-	return img
 }
 
 // fill makes the smaller sizes.
@@ -146,12 +192,7 @@ func half(src *image.RGBA) *image.RGBA {
 		a := src.Pix[2*y*src.Stride:][:8*w]
 		b := src.Pix[(2*y+1)*src.Stride:][:8*w]
 		d := dst.Pix[y*dst.Stride:][:4*w]
-		for i := 0; i < len(d); i += 4 {
-			s, t := a[2*i:2*i+8], b[2*i:2*i+8]
-			for c := range 4 {
-				d[i+c] = uint8((int(s[c]) + int(s[c+4]) + int(t[c]) + int(t[c+4]) + 2) / 4)
-			}
-		}
+		pix.Half(d, a, b)
 	}
 	return dst
 }
@@ -197,7 +238,7 @@ func (p *Picture) Step() time.Duration {
 	}
 	m.next = (m.next + 1) % len(m.gif.Image)
 	p.Opaque = shown.Opaque()
-	p.levels = []*image.RGBA{orient(shown, []int{1, 6, 3, 8}[p.turns])}
+	p.levels = []*image.RGBA{ui.Orient(shown, []int{1, 6, 3, 8}[p.turns])}
 	p.fill()
 	return time.Duration(wait) * 10 * time.Millisecond
 }
@@ -210,7 +251,7 @@ func (p *Picture) Turn(right bool) {
 	}
 	p.turns = (p.turns + by) % 4
 	for i, l := range p.levels {
-		p.levels[i] = orient(l, how)
+		p.levels[i] = ui.Orient(l, how)
 	}
 	p.Size = image.Pt(p.Size.Y, p.Size.X)
 }
@@ -224,12 +265,10 @@ func (p *Picture) Draw(dst *image.RGBA, at image.Rectangle) {
 		op = draw.Src
 	}
 	switch {
-	case l.Rect.Size() == at.Size():
-		draw.Draw(dst, at, l, image.Point{}, op)
 	case scale >= 4 && !p.Vector: // show the pixels
 		draw.NearestNeighbor.Scale(dst, at, l, l.Rect, op, nil)
 	default:
-		draw.ApproxBiLinear.Scale(dst, at, l, l.Rect, op, nil)
+		pix.Scale(dst, at, l, l.Rect, !p.Opaque)
 	}
 }
 
@@ -253,102 +292,12 @@ func Thumb(path string, size int) (*image.RGBA, error) {
 	} else {
 		draw.BiLinear.Scale(dst, at, src, sr, draw.Src, nil)
 	}
-	return orient(dst, turn), nil
+	return ui.Orient(dst, turn), nil
 }
 
 // shrink takes single points, which is quick for large pictures.
 func shrink(src image.Image, sr image.Rectangle, size int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
-	draw.ApproxBiLinear.Scale(dst, dst.Rect, src, sr, draw.Src, nil)
+	pix.Scale(dst, dst.Rect, src, sr, false)
 	return dst
-}
-
-// orient turns and mirrors like the EXIF number says, 1 to 8.
-func orient(src *image.RGBA, how int) *image.RGBA {
-	if how < 2 || how > 8 {
-		return src
-	}
-	w, h := src.Rect.Dx(), src.Rect.Dy()
-	dw, dh := w, h
-	if how > 4 {
-		dw, dh = h, w
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
-	for y := range dh {
-		// where the row starts, and the step from one pixel to the next
-		var sx, sy, dx, dy int
-		switch how {
-		case 2:
-			sx, sy, dx = w-1, y, -1
-		case 3:
-			sx, sy, dx = w-1, h-1-y, -1
-		case 4:
-			sx, sy, dx = 0, h-1-y, 1
-		case 5:
-			sx, sy, dy = y, 0, 1
-		case 6:
-			sx, sy, dy = y, h-1, -1
-		case 7:
-			sx, sy, dy = w-1-y, h-1, -1
-		case 8:
-			sx, sy, dy = w-1-y, 0, 1
-		}
-		from, step := sy*src.Stride+sx*4, dy*src.Stride+dx*4
-		row := dst.Pix[y*dst.Stride:][:4*dw]
-		for x := 0; x < len(row); x += 4 {
-			copy(row[x:x+4], src.Pix[from:from+4])
-			from += step
-		}
-	}
-	return dst
-}
-
-// orientation finds in a JPEG file how the camera was held.
-func orientation(b []byte) int {
-	r := bytes.NewReader(b)
-	r.Seek(2, io.SeekStart)
-	for {
-		var h [4]byte
-		if _, err := io.ReadFull(r, h[:]); err != nil || h[0] != 0xff || h[1] == 0xda {
-			return 1
-		}
-		n := int(binary.BigEndian.Uint16(h[2:])) - 2
-		if n < 0 {
-			return 1
-		}
-		if h[1] != 0xe1 {
-			r.Seek(int64(n), io.SeekCurrent)
-			continue
-		}
-		d := make([]byte, n)
-		if _, err := io.ReadFull(r, d); err != nil {
-			return 1
-		}
-		if len(d) < 14 || string(d[:6]) != "Exif\x00\x00" {
-			continue
-		}
-		d = d[6:]
-		var o binary.ByteOrder = binary.BigEndian
-		if d[0] == 'I' {
-			o = binary.LittleEndian
-		}
-		at := int64(o.Uint32(d[4:]))
-		if at+2 > int64(len(d)) {
-			return 1
-		}
-		d = d[at:]
-		for range o.Uint16(d) {
-			if len(d) < 14 {
-				return 1
-			}
-			if o.Uint16(d[2:]) == 0x0112 {
-				if v := int(o.Uint16(d[10:])); v >= 1 && v <= 8 {
-					return v
-				}
-				return 1
-			}
-			d = d[12:]
-		}
-		return 1
-	}
 }

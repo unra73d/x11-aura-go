@@ -149,7 +149,7 @@ func (w *window) pressed(e xproto.ButtonPressEvent) {
 	onName := w.onName(p, row)
 	switch e.Detail {
 	case 1:
-		double := row >= 0 && row == w.lastRow && e.Time-w.lastClick < 400
+		double := row >= 0 && row == w.lastRow && e.Time-w.lastClick < ui.DoubleClick
 		w.lastRow, w.lastClick = row, e.Time
 		if double && !ctrl && !shift && !w.oneClick {
 			w.lastRow = -1
@@ -294,7 +294,7 @@ func (w *window) release(e xproto.ButtonReleaseEvent) {
 	}
 	// Somebody who clicks twice by habit must not open a second thing.
 	plain := e.State&(xproto.ModMaskControl|xproto.ModMaskShift) == 0
-	if w.oneClick && plain && k != nil && k.onName && !k.band && e.Time-w.opened > 400 {
+	if w.oneClick && plain && k != nil && k.onName && !k.band && e.Time-w.opened > ui.DoubleClick {
 		w.opened = e.Time
 		w.open(k.row)
 	}
@@ -348,7 +348,7 @@ const (
 func (w *window) key(e xproto.KeyPressEvent) {
 	k := w.x.Key(e)
 	alt := e.State&xproto.ModMask1 != 0
-	if k.Sym >= 0xffe1 && k.Sym <= 0xffee || k.Sym >= 0xfe00 && k.Sym < 0xff00 {
+	if ui.IsModifier(k.Sym) {
 		return // Shift and the like
 	}
 	switch {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -383,8 +384,8 @@ func (w *window) segments(o *option) (widths []int) {
 func (w *window) item(o *option, v string) (label, icon, keys string) {
 	switch o.key {
 	case "item":
-		if name, icon, ok := widget(v); ok {
-			return name, icon, ""
+		if w := dock.FindWidget(v); w != nil {
+			return w.Name, w.Icon, ""
 		}
 		if a := apps.Find(v); a != nil {
 			return a.Local, a.Icon, ""

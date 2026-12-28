@@ -13,6 +13,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -214,6 +215,17 @@ func pages(t *trial) []page {
 	}
 }
 
+// Each tells what the page of a file takes for granted, so that the tests of the programs can compare.
+func Each(file string, check func(key, value string, low, high int)) {
+	for _, p := range pages(&trial{}) {
+		for _, o := range p.options {
+			if o.file == file && o.value != "" {
+				check(o.key, o.value, o.low, o.high)
+			}
+		}
+	}
+}
+
 // greeter offers the login screen, if LightDM can show it.
 func greeter() []string {
 	if _, err := exec.LookPath("dm-tool"); err != nil {
@@ -308,21 +320,8 @@ func fileName(s string) string {
 	return filepath.Base(s)
 }
 
-// widgets and how to call them.
-var widgets = [][3]string{{"clock", "Clock", "preferences-system-time"}, {"battery", "Battery", "battery"},
-	{"keyboard", "Keyboard layout", "input-keyboard"}, {"wifi", "Wi-Fi", "network-wireless"}, {"volume", "Volume", "audio-volume-high"}}
-
-func widget(id string) (name, icon string, ok bool) {
-	for _, w := range widgets {
-		if w[0] == id {
-			return w[1], w[2], true
-		}
-	}
-	return "", "", false
-}
-
 func panelItem(s string) error {
-	if _, _, ok := widget(s); !ok {
+	if dock.FindWidget(s) == nil {
 		return errors.New("no such widget")
 	}
 	return nil
@@ -332,7 +331,7 @@ func panelItem(s string) error {
 func panelLines() []string {
 	p := conf.Path("panel")
 	if _, err := os.Stat(p); err != nil {
-		return []string{"wifi", "volume", "keyboard", "battery", "clock"}
+		return slices.Clone(dock.PanelItems)
 	}
 	f, err := conf.Open(p)
 	if err != nil {
@@ -342,7 +341,7 @@ func panelLines() []string {
 }
 
 func dockItem(s string) error {
-	if _, _, ok := widget(s); !ok && apps.Find(s) == nil {
+	if dock.FindWidget(s) == nil && apps.Find(s) == nil {
 		return errors.New("no such program")
 	}
 	return nil
@@ -417,18 +416,27 @@ func save(file string, change func(*conf.File), quiet bool) error {
 	switch file {
 	case "session", "theme":
 		if file == "theme" {
-			conf.Reload("aura-dock", "aura-notify", "aura-run", "aura-clip", "aura-switch", "aura-ring", "aura-files", "aura-view", "aura-wm")
+			conf.Reload(conf.ThemeUsers()...)
 		}
-		out, err := exec.Command("aura-session", "reload").CombinedOutput()
-		if err != nil && !strings.Contains(string(out), "not running") {
-			return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
-		}
+		return reloadSession()
 	case "panel":
 		conf.Reload("aura-dock")
 	case "listen":
 		conf.Reload("aura-listen")
 	default:
 		conf.Reload("aura-" + file)
+	}
+	return nil
+}
+
+// reloadSession asks the session to apply its config and the theme.
+func reloadSession() error {
+	if conf.InTest() {
+		return nil // a test must not reach the session of the user
+	}
+	out, err := exec.Command("aura-session", "reload").CombinedOutput()
+	if err != nil && !strings.Contains(string(out), "not running") {
+		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 	}
 	return nil
 }

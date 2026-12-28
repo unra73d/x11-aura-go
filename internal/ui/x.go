@@ -9,6 +9,7 @@ import (
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/res"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/pix"
 )
 
 // X wraps the connection with the EWMH helpers the dock needs.
@@ -168,9 +169,7 @@ func (x *X) upload(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, at imag
 		n := min(rows, b.Dy()-y)
 		src := img.Pix[y*img.Stride : (y+n)*img.Stride]
 		buf := make([]byte, len(src))
-		for i := 0; i < len(src); i += 4 {
-			buf[i], buf[i+1], buf[i+2], buf[i+3] = src[i+2], src[i+1], src[i], src[i+3]
-		}
+		pix.Swap(buf, src)
 		xproto.PutImage(x.Conn, xproto.ImageFormatZPixmap, xproto.Drawable(w), gc,
 			uint16(b.Dx()), uint16(n), int16(at.X), int16(at.Y+y), 0, depth, buf)
 	}

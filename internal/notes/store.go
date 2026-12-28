@@ -283,11 +283,17 @@ func (t *tab) read() error {
 	if bytes.IndexByte(b, 0) >= 0 {
 		return fmt.Errorf("%s is not a text", name)
 	}
-	b, t.BOM = bytes.CutPrefix(b, []byte("\ufeff"))
-	t.Old = !utf8.Valid(b)
-	if t.Old {
+	b, bom := bytes.CutPrefix(b, []byte("\ufeff"))
+	old := !utf8.Valid(b)
+	if old {
+		if damaged(b) {
+			return fmt.Errorf("%s has broken UTF-8 letters, so saving would spoil it", name)
+		}
 		if b, err = charmap.Windows1251.NewDecoder().Bytes(b); err != nil {
 			return err
+		}
+		if bytes.ContainsRune(b, utf8.RuneError) { // it could not be written back
+			return fmt.Errorf("%s has a byte that Windows-1251 does not have, so saving would spoil it", name)
 		}
 	}
 	s := string(b)
@@ -301,9 +307,26 @@ func (t *tab) read() error {
 		changes = t.changes + 1
 	}
 	t.text = newText(s)
+	t.BOM, t.Old = bom, old
 	t.changes, t.Changed, t.warned = changes, false, false
 	t.Time, t.Size = st.ModTime(), st.Size()
 	return nil
+}
+
+// damaged reports whether a text that is not valid UTF-8 is still meant to be it. Windows-1251
+// can look like UTF-8 here and there by accident, so it depends on what there is more of.
+func damaged(b []byte) bool {
+	good, bad := 0, 0
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			bad++
+		} else if n > 1 {
+			good++
+		}
+		b = b[n:]
+	}
+	return good > bad
 }
 
 var errOther = errors.New("the file has changed on the disk. Save again to replace it, or press Ctrl+R to take it")

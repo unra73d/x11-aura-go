@@ -4,9 +4,7 @@ package clip
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"log"
-	"strconv"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
@@ -23,38 +21,20 @@ type Config struct {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme, Key: "super+v", Rows: 8, Max: 50}
-	return c, conf.Load(conf.Path("clip"), c.set)
+	c := &Config{Key: "super+v", Rows: 8, Max: 50}
+	return c, conf.LoadThemed(conf.Path("clip"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
-	number := func(n *int, low, high int) error {
-		i, err := strconv.Atoi(v)
-		if err == nil && (i < low || i > high) {
-			err = fmt.Errorf("%s must be %d..%d", k, low, high)
-		}
-		*n = i
-		return err
-	}
 	switch k {
 	case "key":
-		if v != "none" {
-			_, _, err = ui.ParseHotkey(v)
-		}
-		c.Key = v
+		err = ui.SetHotkey(&c.Key, v)
 	case "rows":
-		err = number(&c.Rows, 1, 20)
+		err = conf.SetInt(&c.Rows, k, v, 1, 20)
 	case "max":
-		err = number(&c.Max, 1, 500)
+		err = conf.SetInt(&c.Max, k, v, 1, 500)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
@@ -83,10 +63,7 @@ func Run(p *part.Part) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
+	cfg := conf.Logged(loadConfig())
 	h, err := newHistory(x)
 	if err != nil {
 		return err
@@ -114,12 +91,7 @@ func Run(p *part.Part) error {
 		case <-h.settle.C:
 			h.changed()
 		case <-p.Reload:
-			cfg, err := loadConfig()
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
-			}
-			h.apply(cfg)
+			h.apply(conf.Logged(loadConfig()))
 		}
 	}
 }

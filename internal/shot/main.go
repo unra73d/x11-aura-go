@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -19,6 +18,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -143,20 +143,15 @@ func tell(path string) <-chan struct{} {
 		close(gone)
 		return gone
 	}
-	hints, body := map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(0))}, "Copied"
-	var actions []string
+	n := notice.Note{App: "Screenshot", Title: "Screenshot", Body: "Copied", Hints: map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(0))}, Timeout: notice.Default}
 	if path != "-" {
 		path, _ = filepath.Abs(path)
-		hints["image-path"] = dbus.MakeVariant(path)
-		body = "Copied, and saved as " + strings.Replace(path, conf.Home(), "~", 1)
-		actions = []string{"default", "Open"}
+		n.Hints["image-path"] = dbus.MakeVariant(path)
+		n.Body = "Copied, and saved as " + conf.Tilde(path)
+		n.Actions = []string{"default", "Open"}
 	}
-	const name, place = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
-	signals := make(chan *dbus.Signal, 16)
-	bus.Signal(signals)
-	bus.AddMatchSignal(dbus.WithMatchInterface(name), dbus.WithMatchObjectPath(place))
-	id := uint32(0)
-	err = bus.Object(name, place).Call(name+".Notify", 0, "Screenshot", uint32(0), "", "Screenshot", body, actions, hints, int32(-1)).Store(&id)
+	signals := notice.Watch(bus)
+	id, err := notice.Send(bus, n)
 	if err != nil || path == "-" {
 		bus.Close()
 		close(gone)
@@ -165,16 +160,8 @@ func tell(path string) <-chan struct{} {
 	go func() {
 		defer close(gone)
 		defer bus.Close()
-		for s := range signals {
-			if len(s.Body) < 2 || s.Body[0] != id {
-				continue
-			}
-			switch s.Name {
-			case name + ".ActionInvoked":
-				open(path)
-			case name + ".NotificationClosed":
-				return
-			}
+		for notice.Answer(signals, id) != "" {
+			open(path)
 		}
 	}()
 	return gone

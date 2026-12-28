@@ -205,8 +205,7 @@ const (
 
 	gripWidth  = 6  // around the frame, where the mouse changes the size
 	corner     = 18 // how far the corners reach
-	twice      = 400
-	dragAfter  = 4 // pixels, or it is only a click
+	dragAfter  = 4  // pixels, or it is only a click
 	dragEvents = xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskPointerMotion
 )
 
@@ -335,7 +334,7 @@ func (w *wm) press(e xproto.ButtonPressEvent) {
 	}
 	last := w.lastClick
 	w.lastClick = e
-	if last.Event == e.Event && e.Time-last.Time < twice && abs(int(e.RootX-last.RootX)) < dragAfter && abs(int(e.RootY-last.RootY)) < dragAfter {
+	if last.Event == e.Event && e.Time-last.Time < ui.DoubleClick && abs(int(e.RootX-last.RootX)) < dragAfter && abs(int(e.RootY-last.RootY)) < dragAfter {
 		w.lastClick = xproto.ButtonPressEvent{}
 		w.maximize(c, !c.maximized(), !c.maximized())
 		return

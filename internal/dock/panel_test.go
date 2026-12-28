@@ -78,11 +78,11 @@ func TestMonthDays(t *testing.T) {
 
 func TestPanelConfig(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if c, err := loadPanel("panel.default"); err != nil || !slices.Equal(c.Items, panelItems) || c.IconSize != 28 {
+	if c, err := loadPanel("panel.default"); err != nil || !slices.Equal(c.Items, PanelItems) || c.IconSize != 28 {
 		t.Error(c, err)
 	}
 	p := filepath.Join(t.TempDir(), "panel")
-	if c, err := loadPanel(p); err != nil || len(c.Items) != len(panelItems) {
+	if c, err := loadPanel(p); err != nil || len(c.Items) != len(PanelItems) {
 		t.Error("without a file:", err)
 	}
 	for _, bad := range []string{"position = left", "height = 5", "item = firefox"} {

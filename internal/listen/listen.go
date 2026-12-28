@@ -29,8 +29,7 @@ const shortcut = 150 * time.Millisecond
 func Run(p *part.Part) error {
 	cfg, err := ReadConfig(conf.Path("listen"))
 	if err != nil {
-		log.Print("listen: the usual settings are used: ", err)
-		cfg = NewConfig()
+		log.Print("listen: ", err) // what could be read is used
 	}
 	x, err := p.Open()
 	if err != nil {
@@ -69,10 +68,8 @@ func Run(p *part.Part) error {
 			if child != nil {
 				child.Process.Signal(syscall.SIGHUP) // it ends, and starts with the new config
 			}
-			if c, err := ReadConfig(conf.Path("listen")); err != nil {
-				log.Print("listen: config not reloaded: ", err)
-			} else {
-				cfg = c
+			if cfg, err = ReadConfig(conf.Path("listen")); err != nil {
+				log.Print("listen: ", err)
 			}
 		case err := <-ended:
 			if err != nil {

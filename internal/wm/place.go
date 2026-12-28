@@ -1,6 +1,9 @@
 package wm
 
-import "image"
+import (
+	"image"
+	"math"
+)
 
 // This file only computes, so that it can be tested without a screen.
 
@@ -15,6 +18,16 @@ func (i inset) inside(r image.Rectangle) image.Rectangle {
 	in := image.Rectangle{Min: r.Min.Add(image.Pt(i.left, i.top)), Max: r.Max.Sub(image.Pt(i.right, i.bottom))}
 	in.Max.X, in.Max.Y = max(in.Max.X, in.Min.X+1), max(in.Max.Y, in.Min.Y+1)
 	return in
+}
+
+// maxSide is the largest width or height of a window: X has 16 bits for sizes, also for that of the frame.
+const maxSide = math.MaxInt16 - titleH - 2
+
+// bounded keeps what a program asks for within what X can say. The frame and the grip begin before the window.
+func bounded(r image.Rectangle) image.Rectangle {
+	const least = math.MinInt16 + titleH + 1 + gripWidth
+	at := image.Pt(max(least, min(r.Min.X, math.MaxInt16)), max(least, min(r.Min.Y, math.MaxInt16)))
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(max(1, min(r.Dx(), maxSide)), max(1, min(r.Dy(), maxSide))))}
 }
 
 // tile is a part of a monitor that a window fills.
@@ -188,12 +201,13 @@ const (
 )
 
 func readSizes(v []uint32) sizes {
-	s := sizes{gravity: 1, least: image.Pt(1, 1), most: image.Pt(1<<15, 1<<15), step: image.Pt(1, 1)}
+	s := sizes{gravity: 1, least: image.Pt(1, 1), most: image.Pt(maxSide, maxSide), step: image.Pt(1, 1)}
 	if len(v) < 15 {
 		return s
 	}
 	v = append(v, 0, 0, 0)
-	pt := func(i int) image.Point { return image.Pt(int(int32(v[i])), int(int32(v[i+1]))) }
+	n := func(i int) int { return min(int(int32(v[i])), maxSide) }
+	pt := func(i int) image.Point { return image.Pt(n(i), n(i+1)) }
 	s.flags = v[0]
 	if s.flags&hasBase != 0 {
 		s.base = pt(15)
@@ -233,6 +247,7 @@ func (s sizes) fit(p image.Point) image.Point {
 		} else if r > s.wide {
 			p.X = max(1, int(float64(p.Y)*s.wide+.5))
 		}
+		p = image.Pt(min(p.X, maxSide), min(p.Y, maxSide)) // an extreme ratio
 	}
 	if s.step.X > 1 && p.X > s.base.X {
 		p.X -= (p.X - s.base.X) % s.step.X

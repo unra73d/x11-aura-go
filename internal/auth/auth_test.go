@@ -92,3 +92,37 @@ func TestTurns(t *testing.T) {
 		}
 	})
 }
+
+func TestPolkitRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := part.New()
+		a := newAgent(p, nil, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		a.waiting["old"] = cancel
+		signals, tries := make(chan *dbus.Signal), 0
+		go a.follow(signals, func() error {
+			if tries++; tries < 3 {
+				return errCancelled
+			}
+			return nil
+		})
+		owner := func(sender, was, is string) {
+			signals <- &dbus.Signal{Sender: sender, Name: busDriver + ".NameOwnerChanged", Body: []any{polkit, was, is}}
+			time.Sleep(time.Hour)
+			synctest.Wait()
+		}
+		owner(":1.66", ":1.5", ":1.66") // anybody can send such a signal
+		if tries != 0 || ctx.Err() != nil {
+			t.Fatal("listened to a stranger")
+		}
+		owner(busDriver, ":1.5", "")
+		if tries != 0 || ctx.Err() == nil {
+			t.Error("the old questions stay", tries)
+		}
+		owner(busDriver, "", ":1.9")
+		if tries != 3 {
+			t.Error("tries", tries)
+		}
+		close(signals)
+	})
+}

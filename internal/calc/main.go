@@ -66,10 +66,7 @@ func Main() {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	part.Frugal(1)
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		theme = conf.DefaultTheme()
-	}
+	theme := conf.Logged(conf.LoadTheme())
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)
@@ -97,9 +94,7 @@ func Main() {
 			}
 			w.handle(ev)
 		case <-hup:
-			if t, err := conf.LoadTheme(); err == nil {
-				w.setTheme(t)
-			}
+			w.setTheme(conf.Logged(conf.LoadTheme()))
 		}
 		if len(events) == 0 {
 			w.draw()

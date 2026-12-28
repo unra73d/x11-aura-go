@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/jezek/xgb/xproto"
@@ -45,6 +46,17 @@ func ParseHotkey(s string) (mods uint16, sym uint32, err error) {
 		return 0, 0, fmt.Errorf("%q needs ctrl, alt or super, or it could not be typed any more", s)
 	}
 	return mods, sym, nil
+}
+
+// SetHotkey takes a combination, or none; a bad one leaves what was there.
+func SetHotkey(to *string, v string) (err error) {
+	if v != "none" {
+		_, _, err = ParseHotkey(v)
+	}
+	if err == nil {
+		*to = v
+	}
+	return err
 }
 
 // HotkeyName is the opposite of ParseHotkey, or "" for a key that has no name.
@@ -115,3 +127,35 @@ func (x *X) Grab(mods uint16, code xproto.Keycode) error {
 }
 
 func (x *X) UngrabAll() { xproto.UngrabKey(x.Conn, 0, x.Root, xproto.ModMaskAny) }
+
+// Hotkey is the one combination that a program holds.
+type Hotkey struct {
+	Mods uint16
+	Code xproto.Keycode
+}
+
+// Hold grabs name, such as super+v or none, in place of what was held. With back it works with Shift too.
+func (h *Hotkey) Hold(x *X, name string, back bool) {
+	var now Hotkey
+	if name != "none" {
+		mods, sym, _ := ParseHotkey(name)
+		now = Hotkey{mods, x.Code(sym)}
+	}
+	if now == *h && now.Code != 0 {
+		return // letting go for a moment would give the key to another program
+	}
+	x.UngrabAll()
+	*h = now
+	if name == "none" {
+		return
+	}
+	if err := x.Grab(now.Mods, now.Code); err != nil {
+		log.Printf("key %s: %v", name, err)
+	}
+	if back && now.Mods&xproto.ModMaskShift == 0 {
+		if err := x.Grab(now.Mods|xproto.ModMaskShift, now.Code); err != nil {
+			log.Printf("key shift+%s: %v", name, err)
+		}
+	}
+	x.Sync()
+}

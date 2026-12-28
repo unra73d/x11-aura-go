@@ -18,6 +18,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/part"
 )
 
@@ -99,7 +100,6 @@ func explain(err error) string {
 
 // ask shows which site wants a finger, and waits for it.
 func ask(ctx context.Context, site string, create bool) error {
-	const name, place = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
 	title := "Sign in to " + site
 	if create {
 		title = "New passkey for " + site
@@ -111,13 +111,14 @@ func ask(ctx context.Context, site string, create bool) error {
 	defer bus.Close()
 	var id uint32
 	show := func(body string) error { // critical, so it stays, also with "do not disturb"
-		return bus.Object(name, place).Call(name+".Notify", 0, "Aura", id, "fingerprint", title, body, []string{},
-			map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(2)), "transient": dbus.MakeVariant(true)}, int32(0)).Store(&id)
+		id, err = notice.Send(bus, notice.Note{ID: id, Icon: "fingerprint", Title: title, Body: body,
+			Hints: map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(2)), "transient": dbus.MakeVariant(true)}})
+		return err
 	}
 	if err := show("Touch the fingerprint reader"); err != nil {
 		return fmt.Errorf("the user would not see which site asks: %w", err)
 	}
-	defer func() { bus.Object(name, place).Call(name+".CloseNotification", 0, id) }()
+	defer func() { notice.Close(bus, id) }()
 	return finger(ctx, func() { show("Not recognised. Touch the reader again") })
 }
 

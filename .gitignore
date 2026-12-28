@@ -4,17 +4,14 @@
 # Built programs
 /listen/aura-listen
 /frieren/liltts/liltts
-/frieren/tempo/tempo
 
 # Downloaded by setup.sh
 /listen/include/
 /listen/lib/
 /listen/model-after/
 /listen/model-live/
-/frieren/liltts/english/
-/frieren/liltts/include/sherpa-onnx.h
 /frieren/liltts/lib/
-/frieren/liltts/model.onnx
+/frieren/liltts/frieren.onnx
 /frieren/liltts/stress.bin
 /frieren/sherpa-onnx/
 /frieren/supertonic/

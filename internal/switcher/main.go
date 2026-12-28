@@ -4,7 +4,6 @@ package switcher
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -20,26 +19,16 @@ type Config struct {
 }
 
 func loadConfig() (*Config, error) {
-	theme, err := conf.LoadTheme()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{Theme: theme, Key: "alt+tab"}
-	return c, conf.Load(conf.Path("switch"), c.set)
+	c := &Config{Key: "alt+tab"}
+	return c, conf.LoadThemed(conf.Path("switch"), &c.Theme, c.set)
 }
 
 func (c *Config) set(k, v string) (err error) {
 	switch k {
 	case "key":
-		if v != "none" {
-			_, _, err = ui.ParseHotkey(v)
-		}
-		c.Key = v
+		err = ui.SetHotkey(&c.Key, v)
 	default:
-		if known, e := c.Theme.Set(k, v); known {
-			return e
-		}
-		err = fmt.Errorf("unknown key %q", k)
+		err = c.Theme.Key(k, v)
 	}
 	return err
 }
@@ -68,10 +57,7 @@ func Run(p *part.Part) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
+	cfg := conf.Logged(loadConfig())
 	if x.Owner(selection) != 0 {
 		return errors.New("it is already running")
 	}
@@ -97,12 +83,7 @@ func Run(p *part.Part) error {
 				s.handle(ev)
 			}
 		case <-p.Reload:
-			cfg, err := loadConfig()
-			if err != nil {
-				log.Print("config not reloaded: ", err)
-				continue
-			}
-			s.apply(cfg)
+			s.apply(conf.Logged(loadConfig()))
 		}
 	}
 }

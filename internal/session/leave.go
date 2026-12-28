@@ -9,6 +9,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/notice"
 )
 
 // leave ends the session in one of these ways, after the programs had a chance to ask about unsaved files.
@@ -44,7 +45,7 @@ func (s *Session) leave(way string, now bool) {
 	if w.logind != "" {
 		if err := logind(w.logind); err != nil {
 			log.Print(err)
-			announce(0, "Aura", err.Error(), "dialog-error", nil, nil, 0)
+			notice.Show(notice.Note{Title: "Aura", Body: err.Error(), Icon: "dialog-error"})
 			return
 		}
 	}
@@ -83,25 +84,12 @@ func (s *Session) askAnyway(question, button string) bool {
 		return false
 	}
 	defer bus.Close()
-	signals := make(chan *dbus.Signal, 16)
-	bus.Signal(signals)
-	bus.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"))
-	id, err := announce(0, question, fmt.Sprintf("Still open: %s. Unsaved work there will be lost.", s.windowNames()), "dialog-warning",
-		[]string{"now", button, "stay", "Stay"}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(2))}, 0)
+	signals := notice.Watch(bus)
+	id, err := notice.Send(bus, notice.Note{Title: question, Body: fmt.Sprintf("Still open: %s. Unsaved work there will be lost.", s.windowNames()),
+		Icon: "dialog-warning", Actions: []string{"now", button, "stay", "Stay"}, Hints: map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(2))}})
 	if err != nil {
 		log.Print("nobody can be asked about the open programs: ", err)
 		return false
 	}
-	for sig := range signals {
-		if n, _ := sig.Body[0].(uint32); len(sig.Body) < 2 || n != id {
-			continue
-		}
-		switch sig.Name {
-		case "org.freedesktop.Notifications.ActionInvoked":
-			return sig.Body[1] == "now"
-		case "org.freedesktop.Notifications.NotificationClosed":
-			return false
-		}
-	}
-	return false
+	return notice.Answer(signals, id) == "now"
 }

@@ -23,3 +23,14 @@ func TestConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestBadLineKeepsTheOthers(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "listen")
+	os.WriteFile(p, []byte("junk\ntag = said\nidle = 0\n"), 0o600)
+	if c, err := ReadConfig(p); err == nil || c == nil || c.Tag != "said" || c.Idle != NewConfig().Idle {
+		t.Error(c, err)
+	}
+	if c, err := ReadConfig(filepath.Join(p, "under a file")); err == nil || c == nil || c.Key != "Control_R" {
+		t.Error("the usual settings are missing:", c, err)
+	}
+}

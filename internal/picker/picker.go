@@ -55,8 +55,7 @@ type Box struct {
 	gc         xproto.Gcontext
 	bold, thin *ui.Fonts
 
-	mods     uint16 // of the hotkey
-	code     xproto.Keycode
+	held     ui.Hotkey // the hotkey that is grabbed
 	open     bool
 	rect     image.Rectangle
 	field    ui.Field
@@ -78,8 +77,6 @@ func New(x *ui.X, name string) *Box {
 
 func (b *Box) Window() xproto.Window { return b.win }
 
-func (b *Box) Open() bool { return b.open }
-
 // Apply uses the changed settings.
 func (b *Box) Apply() {
 	b.Close()
@@ -88,25 +85,7 @@ func (b *Box) Apply() {
 	b.grab()
 }
 
-func (b *Box) grab() {
-	var mods uint16
-	var code xproto.Keycode
-	if b.Key != "none" {
-		m, sym, _ := ui.ParseHotkey(b.Key)
-		mods, code = m, b.x.Code(sym)
-	}
-	if mods == b.mods && code == b.code && code != 0 {
-		return // letting go for a moment would give the key to another program
-	}
-	b.x.UngrabAll()
-	b.mods, b.code = mods, code
-	if b.Key == "none" {
-		return
-	}
-	if err := b.x.Grab(mods, code); err != nil {
-		log.Printf("key %s: %v", b.Key, err)
-	}
-}
+func (b *Box) grab() { b.held.Hold(b.x, b.Key, false) }
 
 // Show opens the window. t is the time of the key press, or 0.
 func (b *Box) Show(t xproto.Timestamp) {
@@ -380,7 +359,7 @@ func (b *Box) Handle(ev xgb.Event) {
 	switch e := ev.(type) {
 	case xproto.KeyPressEvent:
 		if b.open {
-			if e.Detail == b.code && e.State&(xproto.ModMaskShift|xproto.ModMaskControl|xproto.ModMask1|xproto.ModMask4) == b.mods {
+			if e.Detail == b.held.Code && e.State&(xproto.ModMaskShift|xproto.ModMaskControl|xproto.ModMask1|xproto.ModMask4) == b.held.Mods {
 				b.Close() // the hotkey again
 				return
 			}

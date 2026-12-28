@@ -12,6 +12,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -306,7 +307,7 @@ func addDockProgram(w *window, o *option) {
 func inFrontOfWidgets(have []string, id string) []string {
 	at := len(have)
 	for at > 0 {
-		if _, _, ok := widget(have[at-1]); !ok {
+		if dock.FindWidget(have[at-1]) == nil {
 			break
 		}
 		at--
@@ -317,9 +318,9 @@ func inFrontOfWidgets(have []string, id string) []string {
 func addWidget(w *window, o *option) {
 	have := o.all()
 	var list []choice
-	for _, v := range widgets {
-		if !slices.Contains(have, v[0]) {
-			list = append(list, choice{id: v[0], label: v[1], icon: v[2]})
+	for _, v := range dock.Widgets {
+		if !slices.Contains(have, v.ID) {
+			list = append(list, choice{id: v.ID, label: v.Name, icon: v.Icon})
 		}
 	}
 	if len(list) == 0 {
@@ -403,7 +404,6 @@ type palette struct {
 	h, s, v float64 // 0 to 1
 	a       uint8
 	field   ui.Field
-	typing  bool
 	square  *image.RGBA // the picture of the hue squareH
 	squareH float64
 	was     string
@@ -722,7 +722,7 @@ func (g *gallery) draw(w *window, img *image.RGBA) {
 				w.folder(part, b, c.kind == "up")
 			}
 		}
-		w.Thin.Center(part, w.Thin.Clip(printable(c.name), 12, thumbW-6), (b.Min.X+b.Max.X)/2, b.Max.Y+13, 12, thumbW, ui.Fade(w.Text, 0xc0))
+		w.Thin.Center(part, w.Thin.Clip(ui.Printable(c.name), 12, thumbW-6), (b.Min.X+b.Max.X)/2, b.Max.Y+13, 12, thumbW, ui.Fade(w.Text, 0xc0))
 	}
 	if len(g.pictures) == 0 {
 		w.Thin.Left(part, "No pictures in this folder", v.Min.X+4, v.Max.Y-12, 13, ui.Fade(w.Text, 0x90))

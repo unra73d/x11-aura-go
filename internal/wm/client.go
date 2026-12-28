@@ -50,6 +50,8 @@ type client struct {
 	hasStrut                     bool
 	userTime                     uint32
 	hideSeq                      uint16 // the number of our last request to unmap it
+	reparentSeq                  uint16 // the number of the request that put it into the frame
+	wasMapped                    bool   // then, so that request has unmapped it for a moment
 
 	over    button
 	pressed button
@@ -205,9 +207,21 @@ func (w *wm) makeFrame(c *client, attrs *xproto.GetWindowAttributesReply) {
 		xproto.CwOverrideRedirect|xproto.CwEventMask, []uint32{1, xproto.EventMaskButtonPress | xproto.EventMaskPointerMotion})
 	w.frames[c.frame], w.frames[c.grip] = c, c
 	xproto.ConfigureWindow(x.Conn, c.win, xproto.ConfigWindowBorderWidth, []uint32{0})
-	xproto.ReparentWindow(x.Conn, c.win, c.frame, 0, 0)
+	c.wasMapped = attrs.MapState != xproto.MapStateUnmapped
+	c.reparentSeq = xproto.ReparentWindow(x.Conn, c.win, c.frame, 0, 0).Sequence
 	w.grabMouse(c)
 	w.grabClick(c, true)
+}
+
+// withdrawn reports whether an UnmapNotify means that the program has taken its window back. at is the window
+// that the event was told to.
+func (c *client) withdrawn(at, root xproto.Window, seq uint16) bool {
+	// A window that we have hidden is unmapped already, so its program can only tell the root (ICCCM 4.1.4).
+	// The first change of the parent is told there too, and must not count.
+	if at == root {
+		return !c.shown && !(c.wasMapped && seq == c.reparentSeq)
+	}
+	return at == c.frame && seq != c.hideSeq // our own requests are known by their number
 }
 
 // unmanage lets a window go. A gone one does not exist any more, or has a new parent.
@@ -322,7 +336,7 @@ func (w *wm) layout(c *client) {
 			c.rect = c.in.inside(r)
 		}
 	}
-	c.rect.Max = c.rect.Min.Add(image.Pt(max(1, c.rect.Dx()), max(1, c.rect.Dy())))
+	c.rect = bounded(c.rect)
 	o := c.outer()
 	if c.framed() { // new parts show the colour of the title until they are drawn
 		xproto.ChangeWindowAttributes(x.Conn, c.frame, xproto.CwBackPixel, []uint32{pixel(w.titleColor(c))})

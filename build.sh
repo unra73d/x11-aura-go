@@ -4,9 +4,16 @@
 #
 #   ./build.sh          the programs, into bin/
 #   ./build.sh deb      also a package for Debian and Ubuntu, into dist/
+#
+# GOAMD64=v3 ./build.sh deb makes a package only for processors with AVX2, and adds +v3 to its version.
 set -euo pipefail
+umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.19.9
+VERSION=0.20.0
+case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
+
+# With this, drawing and sound are quicker on processors with AVX2. Others use the plain code.
+export GOEXPERIMENT=simd
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
@@ -24,10 +31,9 @@ install -Dm755 -t "$root/usr/bin" bin/aura
 cp -P bin/aura-* "$root/usr/bin/"
 if [ -e listen/lib/libonnxruntime.so ] && [ -e frieren/liltts/lib/libonnxruntime.so ]; then
 	lib="$root/usr/lib/aura"
-	mkdir -p "$lib/listen" "$lib/frieren/liltts" "$lib/frieren/tempo"
+	mkdir -p "$lib/listen" "$lib/frieren/liltts"
 	(cd listen && go build -trimpath -ldflags='-s -w' -o "$lib/listen/aura-listen" .)
 	(cd frieren/liltts && go build -trimpath -ldflags='-s -w' -o "$lib/frieren/liltts/liltts" .)
-	(cd frieren/tempo && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$lib/frieren/tempo/tempo" .)
 	install -m755 frieren/aura-frieren "$lib/frieren/"
 	install -m644 frieren/liltts/{NOTICE,LICENSE.code,LICENSE.model} "$lib/frieren/liltts/"
 	ln -s ../lib/aura/frieren/aura-frieren "$root/usr/bin/aura-frieren"
@@ -38,6 +44,7 @@ install -Dm644 packaging/copyright "$root/usr/share/doc/aura-desktop/copyright"
 install -Dm644 -t "$root/usr/share/doc/aura-desktop/licenses" licenses/*.txt
 install -m644 internal/key/LICENSE "$root/usr/share/doc/aura-desktop/licenses/linux-id.txt"
 [ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/include/LICENSE.onnxruntime "$root/usr/share/doc/aura-desktop/licenses/onnxruntime.txt"
+[ ! -d "$root/usr/lib/aura" ] || install -m644 frieren/liltts/lang/data/LICENSE "$root/usr/share/doc/aura-desktop/licenses/cmudict.txt"
 install -Dm644 packaging/aura.desktop "$root/usr/share/xsessions/aura.desktop"
 install -Dm644 packaging/aura-greeter.desktop "$root/usr/share/xgreeters/aura-greeter.desktop"
 install -Dm644 packaging/lightdm.conf "$root/usr/share/lightdm/lightdm.conf.d/00-aura-greeter.conf"

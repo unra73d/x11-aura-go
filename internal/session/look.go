@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"errors"
+	"log"
 	"slices"
 	"sync"
 
@@ -46,7 +47,7 @@ func newLook(bus *dbus.Conn) (*look, error) {
 func (l *look) set(c *Config) {
 	t, err := conf.LoadTheme()
 	if err != nil {
-		t = conf.DefaultTheme()
+		log.Print("theme: ", err) // what could be read is used
 	}
 	s := map[string]any{
 		"Net/IconThemeName":              cmp.Or(t.IconTheme, "hicolor"),

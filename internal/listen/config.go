@@ -31,14 +31,14 @@ func NewConfig() *Config {
 	return &Config{Key: "Control_R", Model: "live", Language: "auto", Idle: 3 * time.Minute}
 }
 
-// ReadConfig reads the file, which it makes at the first start.
+// ReadConfig reads the file, which it makes at the first start. The settings can be used also with an error.
 func ReadConfig(path string) (*Config, error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return nil, err
+			return NewConfig(), err
 		}
 		if err := conf.WriteFile(path, defaultConfig); err != nil {
-			return nil, err
+			return NewConfig(), err
 		}
 	}
 	c := NewConfig()

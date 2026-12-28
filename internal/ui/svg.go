@@ -48,12 +48,19 @@ func (m matrix) inverse() (matrix, bool) {
 	return matrix{m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2]*m[5] - m[3]*m[4]) / d, (m[1]*m[4] - m[0]*m[5]) / d}, true
 }
 
+// What a file can make us hold in memory is limited.
+const (
+	maxApart  = 8
+	maxPoints = 1 << 18 // of one shape; a stroke takes hundreds of bytes for each
+)
+
 type svg struct {
 	ids   map[string]*node
 	rules []cssRule
 	img   *image.RGBA
 	depth int
 	left  int // shapes that may still be drawn, so that a bad file ends
+	apart int // layers that are held at once, each as large as the picture
 }
 
 type cssRule struct {
@@ -160,8 +167,9 @@ func (s *svg) index(n *node) {
 	}
 	if n.name == "style" {
 		for _, m := range cssBlock.FindAllStringSubmatch(cssComment.ReplaceAllString(n.text, ""), -1) {
+			p := properties(m[2]) // once: the list of selectors can be long, and so can this
 			for _, sel := range strings.Split(m[1], ",") {
-				s.rules = append(s.rules, cssRule{strings.TrimSpace(sel), properties(m[2])})
+				s.rules = append(s.rules, cssRule{strings.TrimSpace(sel), p})
 			}
 		}
 	}
@@ -255,9 +263,11 @@ func (s *svg) element(n *node, m matrix, parent style, to *image.RGBA) {
 		}
 	}
 	// What is half transparent or cut out is drawn apart and then mixed in.
-	if alpha < 1 || clip != nil {
+	if (alpha < 1 || clip != nil) && s.apart < maxApart {
 		target = image.NewRGBA(to.Rect)
+		s.apart++
 		defer func() {
+			s.apart--
 			mask := image.NewAlpha(to.Rect)
 			if clip != nil {
 				shape := image.NewRGBA(to.Rect)
@@ -351,6 +361,7 @@ func outline(n *node) []line {
 		return []line{{[]pt{{f("x1"), f("y1")}, {f("x2"), f("y2")}}, false}}
 	case "polyline", "polygon":
 		v := numbers(n.attr["points"])
+		v = v[:min(len(v), 2*maxPoints)]
 		l := line{closed: n.name == "polygon"}
 		for i := 0; i+1 < len(v); i += 2 {
 			l.pts = append(l.pts, pt{v[i], v[i+1]})
@@ -418,6 +429,7 @@ func parsePath(d string) (all []line) {
 	var cur line
 	var at, start, ctrl pt
 	var cmd, last byte
+	points := 0
 	flush := func() {
 		if len(cur.pts) > 0 {
 			all = append(all, cur)
@@ -430,6 +442,7 @@ func parsePath(d string) (all []line) {
 		}
 		cur.pts = append(cur.pts, p)
 		at = p
+		points++
 	}
 	cubic := func(a, b, e pt) {
 		p := at
@@ -442,7 +455,7 @@ func parsePath(d string) (all []line) {
 	}
 	for range 200000 {
 		c.space()
-		if c.i >= len(c.s) {
+		if c.i >= len(c.s) || points >= maxPoints {
 			break
 		}
 		if b := c.s[c.i]; b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' {

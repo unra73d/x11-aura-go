@@ -118,3 +118,49 @@ func TestUsersAndSessions(t *testing.T) {
 		t.Error(c, err)
 	}
 }
+
+// An account without a password passes the check at once, so choosing it must not be enough.
+func TestNoPassword(t *testing.T) {
+	passed := message{event: event{ended: true, good: true}}
+	w, said, _ := follow(t)
+	w.users = []user{{"ann", ""}, {"bob", ""}}
+	w.who = 0
+	w.begin()
+	if got := said(); got != "user ann" {
+		t.Fatal(got)
+	}
+	w.s.next() // pretend asks all the same; a real account without a password does not
+	passed.turn = w.s.turn
+	w.heard(passed)
+	if w.busy || !w.ready {
+		t.Fatal("logged in without a confirmation")
+	}
+	w.send()
+	if got := said(); !w.busy || got != "start " {
+		t.Error("Enter does not log in:", got)
+	}
+
+	// Why the session did not start stays to be read.
+	w, _, _ = follow(t)
+	w.users, w.who = []user{{"ann", ""}}, 0
+	w.say("The session does not start", true)
+	w.begin()
+	w.s.next()
+	passed.turn = w.s.turn
+	w.heard(passed)
+	if !w.ready || w.note != "The session does not start" {
+		t.Error("the reason is gone:", w.note)
+	}
+
+	// A fingerprint is a confirmation: the reader is asked for with a message.
+	w, _, _ = follow(t)
+	w.users, w.who = []user{{"ann", ""}}, 0
+	w.begin()
+	w.s.next()
+	w.heard(message{event: event{questions: []question{{sayInfo, "Place your finger on the reader"}}}, turn: w.s.turn})
+	passed.turn = w.s.turn
+	w.heard(passed)
+	if !w.busy || w.ready {
+		t.Error("a fingerprint does not log in")
+	}
+}

@@ -43,13 +43,13 @@ fail:
 #define INPUTS 9
 
 // speak runs the model. The samples are for the caller to free.
-static char *speak(int64_t *ids, int64_t *stress, int64_t n, int64_t voice, float speed,
+static char *speak(int64_t *ids, int64_t *stress, int64_t n, int64_t voice, float speed, float shift,
 		float *weights, int64_t styles, float **samples, size_t *count) {
 	static const char *names[INPUTS] = {"tokens", "stress", "voice", "speed", "pitch_shift", "pitch_range",
 		"style", "style_strength", "style_weights"};
 	static const char *outputs[] = {"audio"};
 	int64_t style = 0, text[] = {1, n}, one[] = {1}, mix[] = {1, styles};
-	float shift = 0, range = 1, strength = 1;
+	float range = 1, strength = 1;
 	struct { void *data; size_t size; int64_t *shape; int dims; int real; } in[INPUTS] = {
 		{ids, n * 8, text, 2, 0}, {stress, n * 8, text, 2, 0}, {&voice, 8, one, 1, 0}, {&speed, 4, one, 1, 1},
 		{&shift, 4, one, 1, 1}, {&range, 4, one, 1, 1}, {&style, 8, one, 1, 0}, {&strength, 4, one, 1, 1},
@@ -78,6 +78,7 @@ import "C"
 
 import (
 	"errors"
+	"math"
 	"unsafe"
 )
 
@@ -96,15 +97,15 @@ func loadModel(path string, threads int) error {
 }
 
 // synthesize returns 16-bit samples.
-func synthesize(ids, stress []int64, voice int, speed float64, weights []float32) ([]byte, error) {
+func synthesize(ids, stress []int64, voice int, speed float64, f filter, weights []float32) ([]byte, error) {
 	var samples *C.float
 	var count C.size_t
 	if err := goError(C.speak((*C.int64_t)(&ids[0]), (*C.int64_t)(&stress[0]), C.int64_t(len(ids)), C.int64_t(voice),
-		C.float(speed), (*C.float)(&weights[0]), C.int64_t(len(weights)), &samples, &count)); err != nil {
+		C.float(min(max(speed/f.formant, 0.25), 4)), C.float(math.Log(f.pitch/f.formant)), (*C.float)(&weights[0]), C.int64_t(len(weights)), &samples, &count)); err != nil {
 		return nil, err
 	}
 	defer C.free(unsafe.Pointer(samples))
-	return pcm(unsafe.Slice((*float32)(samples), int(count))), nil
+	return pcm(resample(unsafe.Slice((*float32)(samples), int(count)), f.formant)), nil
 }
 
 // pcm turns samples into 16-bit ones, and makes them quieter if they are too loud.

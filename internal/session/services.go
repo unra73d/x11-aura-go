@@ -133,6 +133,7 @@ func (s *Session) watchSleep() {
 		log.Print("the screen will not lock on sleep: ", err)
 		return
 	}
+	missed := false // the screen could not be covered before the sleep
 	for sig := range signals {
 		if sig.Name != loginFace+".PrepareForSleep" || len(sig.Body) == 0 {
 			continue
@@ -143,26 +144,31 @@ func (s *Session) watchSleep() {
 				fd = -1
 			}
 			// Not before the sleep: the login screen would start while everything stops.
-			s.mu.Lock()
-			c := s.cfg
-			s.mu.Unlock()
-			if c.LockOnSleep && locked() {
-				if err := showGreeter(c); err != nil {
-					log.Print("login screen: ", err)
+			c := s.config()
+			if c.LockOnSleep {
+				err := afterSleep(missed, locked, func() error { return lock(c) }, func() error { return showGreeter(c) })
+				if err != nil {
+					log.Print("lock: ", err)
 				}
 			}
 			continue
 		}
-		s.mu.Lock()
-		on := s.cfg.LockOnSleep
-		s.mu.Unlock()
-		if on {
-			s.cover()
-		}
+		missed = s.config().LockOnSleep && s.cover() != nil
 		if fd >= 0 {
 			syscall.Close(int(fd))
 		}
 	}
+}
+
+// afterSleep shows the login screen over the locked session, or tries to lock again if that failed before.
+func afterSleep(missed bool, locked func() bool, lock, greet func() error) error {
+	switch {
+	case missed:
+		return lock()
+	case locked():
+		return greet()
+	}
+	return nil
 }
 
 // watchScreen draws the wallpaper again when the size of the screen changes, and ends with the X server.

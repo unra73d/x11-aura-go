@@ -81,3 +81,9 @@ func TestBoldOf(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintable(t *testing.T) {
+	if got := Printable("a\x1b\xffb"); got != "a??b" {
+		t.Errorf("printable = %q", got)
+	}
+}

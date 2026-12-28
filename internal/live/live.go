@@ -40,7 +40,6 @@ type scene struct {
 	rgb, a8  render.Pictformat
 	hasDpms  bool
 	patterns [2]render.Picture
-	sky      []uint32
 
 	win                     xproto.Window
 	dim, bright, out, front render.Picture

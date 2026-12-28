@@ -78,11 +78,7 @@ func Desktop() {
 			log.Print("no config written: ", err)
 		}
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Print(err, "; using the default settings") // a typo must not lock anyone out
-		cfg = newConfig()
-	}
+	cfg := conf.Logged(loadConfig()) // a typo must not lock anyone out
 	s, err := newSession(cfg, k)
 	if err != nil {
 		log.Print(err)

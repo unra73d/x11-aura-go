@@ -158,7 +158,7 @@ func (w *window) drawPrograms(img *image.RGBA, p *programs, r image.Rectangle, o
 		a := p.found[i]
 		row := image.Rect(r.Min.X, r.Min.Y+(i-p.top)*programH, r.Max.X-10, r.Min.Y+(i-p.top+1)*programH)
 		hover := w.Spot(row, func() {
-			double := p.clicked == a && time.Since(p.clickedAt) < 400*time.Millisecond
+			double := p.clicked == a && time.Since(p.clickedAt) < ui.DoubleClick*time.Millisecond
 			p.at, p.clicked, p.clickedAt = i, a, time.Now()
 			if double {
 				open()

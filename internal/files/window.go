@@ -199,12 +199,7 @@ func (w *window) pulse() {
 
 // --- where we are ---
 
-func short(p string) string {
-	if h := conf.Home(); p == h || strings.HasPrefix(p, h+"/") {
-		return "~" + p[len(h):]
-	}
-	return p
-}
+func short(p string) string { return conf.Tilde(p) }
 
 // visit opens a folder and remembers the old one.
 func (w *window) visit(dir string) {

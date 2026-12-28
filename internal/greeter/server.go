@@ -27,8 +27,6 @@ const (
 	hearEnd         = 2
 	hearStarted     = 3
 	hearConnectedV2 = 7
-
-	maxMessage = 1024 // what LightDM can write; it reads more
 )
 
 // What a prompt asks, as PAM numbers it.
@@ -51,7 +49,6 @@ type event struct {
 	ended     bool // the check
 	good      bool // with the right password
 	refused   bool // the session does not start
-	err       error
 }
 
 func openServer() (*server, error) {

@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
-	"github.com/unra73d/x11-aura-go/internal/apps"
+	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 // Paths are variables so that tests can replace them.
@@ -42,20 +42,10 @@ type network struct {
 	signal  int
 }
 
-func (n network) label() string { return printable(n.ssid) }
+func (n network) label() string { return ui.Printable(n.ssid) }
 
 func (n network) needsPassword() bool {
 	return !n.known && (n.sec == secPSK || n.sec == secSAE || n.sec == secPSKSAE)
-}
-
-// printable makes a name from the air safe to draw.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return '?'
-		}
-		return r
-	}, strings.ToValidUTF8(s, "?"))
 }
 
 var (
@@ -91,7 +81,7 @@ func findWifi() wifiBackend {
 	if nm := (nmcli{iface}); nm.running() {
 		return nm
 	}
-	if p := filepath.Join(wpaDir, iface); apps.Exists(p) {
+	if p := filepath.Join(wpaDir, iface); conf.Exists(p) {
 		return wpa{p}
 	}
 	return nil
@@ -187,7 +177,7 @@ func nmResult(b []byte, err error) (string, error) {
 			return out, errPassword
 		}
 		if out != "" {
-			return out, errors.New(printable(out[strings.LastIndexByte(out, '\n')+1:]))
+			return out, errors.New(ui.Printable(out[strings.LastIndexByte(out, '\n')+1:]))
 		}
 	}
 	return out, err
@@ -402,12 +392,12 @@ func (d *Dock) wifiEntries(it *Item) (actions, nets []entry) {
 		actions = append(actions, entry{label: st.err, danger: true})
 	}
 	if st.busy != "" {
-		actions = append(actions, entry{label: "Connecting to " + printable(st.busy) + "…", dim: true})
+		actions = append(actions, entry{label: "Connecting to " + ui.Printable(st.busy) + "…", dim: true})
 	}
 	if radio.on && wifiConnected() {
 		label := "Disconnect"
 		if st.ssid != "" {
-			label += " from " + printable(st.ssid)
+			label += " from " + ui.Printable(st.ssid)
 		}
 		actions = append(actions, entry{label: label, run: func(uint32) {
 			d.wifiDo(func(b wifiBackend) error {

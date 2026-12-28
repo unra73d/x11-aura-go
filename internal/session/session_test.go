@@ -146,20 +146,6 @@ func TestXSettings(t *testing.T) {
 	}
 }
 
-func TestBattery(t *testing.T) {
-	d := t.TempDir()
-	if _, _, ok := battery(d); ok {
-		t.Error("found a battery in an empty folder")
-	}
-	for f, s := range map[string]string{"BAT0/capacity": "40\n", "BAT0/status": "Discharging\n", "BAT1/capacity": "20\n", "BAT1/status": "Unknown\n"} {
-		os.MkdirAll(filepath.Join(d, filepath.Dir(f)), 0o700)
-		os.WriteFile(filepath.Join(d, f), []byte(s), 0o600)
-	}
-	if p, down, ok := battery(d); p != 30 || !down || !ok {
-		t.Error(p, down, ok)
-	}
-}
-
 func TestLayoutTitle(t *testing.T) {
 	l := []string{"us", "ua", "xx"}
 	for i, want := range []string{"English", "Українська", "XX", ""} {

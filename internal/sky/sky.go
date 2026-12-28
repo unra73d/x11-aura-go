@@ -18,18 +18,28 @@ func (d dice) in(from, to float64) float64 { return from + (to-from)*d.unit() }
 func (d dice) n(n int) int                 { return int(d.unit() * float64(n)) }
 
 // noise is a smooth random surface with values from about -1 to 1.
-type noise struct{ perm [512]uint8 }
+type noise struct {
+	// For each point of a grid that repeats after 256, the directions, 0 to 7, at the four corners of the square that
+	// starts there. Each takes three bits.
+	squares [1 << 16]uint16
+}
 
 func newNoise(d dice) *noise {
-	n := &noise{}
-	for i := range 256 {
-		n.perm[i] = uint8(i)
+	var perm [256]uint8
+	for i := range perm {
+		perm[i] = uint8(i)
 	}
 	for i := 255; i > 0; i-- {
 		j := d.n(i + 1)
-		n.perm[i], n.perm[j] = n.perm[j], n.perm[i]
+		perm[i], perm[j] = perm[j], perm[i]
 	}
-	copy(n.perm[256:], n.perm[:256])
+	n := &noise{}
+	for i := range n.squares {
+		corner := func(right, down int) uint16 {
+			return uint16(perm[(int(perm[(i+right)&255])+i>>8+down)&255] & 7)
+		}
+		n.squares[i] = corner(0, 0) | corner(1, 0)<<3 | corner(0, 1)<<6 | corner(1, 1)<<9
+	}
 	return n
 }
 
@@ -37,8 +47,9 @@ func (n *noise) at(x, y float64) float64 {
 	fx, fy := math.Floor(x), math.Floor(y)
 	xi, yi := int(fx)&255, int(fy)&255
 	x, y = x-fx, y-fy
+	square := n.squares[yi<<8|xi]
 	corner := func(i, j int, dx, dy float64) float64 {
-		switch n.perm[int(n.perm[(xi+i)&255])+(yi+j)&255] & 7 {
+		switch square >> (3*i + 6*j) & 7 {
 		case 0:
 			return dx + dy
 		case 1:
@@ -89,16 +100,12 @@ func Draw(name string, seed Seed, colors light.Palette, size image.Point) *image
 	return paint(name, seed, colors, size, 1)
 }
 
-// How strong the light is in the two pictures of a sky that moves. In a still one it is 1.
+// How strong the light is in the two pictures of a sky that moves. It goes from one to the other in some places.
+// In a still one it is 1.
 const (
 	Dim    = .42
 	Bright = 1.55
 )
-
-// Pair is the same sky with weak and with strong light. A moving sky goes from one to the other in some places.
-func Pair(name string, seed Seed, colors light.Palette, size image.Point) (dim, bright *image.RGBA) {
-	return paint(name, seed, colors, size, Dim), paint(name, seed, colors, size, Bright)
-}
 
 func paint(name string, seed Seed, colors light.Palette, size image.Point, strong float64) *image.RGBA {
 	d := dice{rand.NewChaCha8(seed)}
@@ -133,18 +140,51 @@ func paint(name string, seed Seed, colors light.Palette, size image.Point, stron
 		}
 		for x, c := range line {
 			for i, m := range s.ridges {
-				c = mix(c, m.color, max(0, min(1, float64(y)+1-tops[i][x])))
+				if k := float64(y) + 1 - tops[i][x]; k > 0 {
+					c = mix(c, m.color, min(1, k))
+				}
 			}
 			p := img.Pix[y*img.Stride+4*x:][:4]
 			grain := dither(x, y)
 			for i, v := range c {
-				v = 1 - math.Exp(-v) // nothing is ever cut off
-				p[i] = uint8(max(0, min(255, 255*math.Pow(v, 1/1.6)+grain)))
+				p[i] = uint8(max(0, min(255, tone(v)+grain)))
 			}
 			p[3] = 255
 		}
 	})
 	return img
+}
+
+// The table of tone has toneSteps entries for each doubling of the light, from 2^toneLow to 2^toneHigh.
+const (
+	toneBits  = 6
+	toneSteps = 1 << toneBits
+	toneLow   = -16
+	toneHigh  = 4
+)
+
+var toneTable = sync.OnceValue(func() *[(toneHigh-toneLow)*toneSteps + 1]float64 {
+	var t [(toneHigh-toneLow)*toneSteps + 1]float64
+	for i := range t {
+		t[i] = exactTone(math.Ldexp(1+float64(i%toneSteps)/toneSteps, toneLow+i/toneSteps))
+	}
+	return &t
+})
+
+// exactTone is how bright a light looks in the picture, up to 255. Nothing is ever cut off.
+func exactTone(v float64) float64 { return 255 * math.Pow(1-math.Exp(-v), 1/1.6) }
+
+// tone is exactTone from a table, for the millions of points of a picture.
+func tone(v float64) float64 {
+	const first = (1023 + toneLow) << toneBits
+	if !(v > 1./(1<<-toneLow)) || v >= 1<<toneHigh {
+		return exactTone(max(0, v))
+	}
+	bits := math.Float64bits(v) // the exponent and the first bits after it are the place in the table
+	i := bits>>(52-toneBits) - first
+	part := float64(bits&(1<<(52-toneBits)-1)) / (1 << (52 - toneBits))
+	t := toneTable()
+	return t[i] + (t[i+1]-t[i])*part
 }
 
 // dither hides the steps between dark colours.
