@@ -33,7 +33,11 @@ var speechLanguages = []string{"auto|Any", "uk-UA|Ukrainian", "en-US|English", "
 func partSwitch(part, label, help string) option {
 	key, lines := option{file: "session", key: part}, option{file: "session", key: "autostart"}
 	if !speech.Ready(part) {
-		help += ". Downloads 0.5 GB when it is turned on"
+		size := "0.5 GB"
+		if part == speech.Frieren {
+			size = "0.1 GB"
+		}
+		help += ". Downloads " + size + " when it is turned on"
 		if key.get() == "true" {
 			help = "It is being downloaded. A notification comes when it is ready"
 		}

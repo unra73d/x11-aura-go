@@ -9,7 +9,7 @@
 set -euo pipefail
 umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.19.11
+VERSION=0.20.0
 case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
 
 # With this, drawing and sound are quicker on processors with AVX2. Others use the plain code.
@@ -31,10 +31,9 @@ install -Dm755 -t "$root/usr/bin" bin/aura
 cp -P bin/aura-* "$root/usr/bin/"
 if [ -e listen/lib/libonnxruntime.so ] && [ -e frieren/liltts/lib/libonnxruntime.so ]; then
 	lib="$root/usr/lib/aura"
-	mkdir -p "$lib/listen" "$lib/frieren/liltts" "$lib/frieren/tempo"
+	mkdir -p "$lib/listen" "$lib/frieren/liltts"
 	(cd listen && go build -trimpath -ldflags='-s -w' -o "$lib/listen/aura-listen" .)
 	(cd frieren/liltts && go build -trimpath -ldflags='-s -w' -o "$lib/frieren/liltts/liltts" .)
-	(cd frieren/tempo && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$lib/frieren/tempo/tempo" .)
 	install -m755 frieren/aura-frieren "$lib/frieren/"
 	install -m644 frieren/liltts/{NOTICE,LICENSE.code,LICENSE.model} "$lib/frieren/liltts/"
 	ln -s ../lib/aura/frieren/aura-frieren "$root/usr/bin/aura-frieren"

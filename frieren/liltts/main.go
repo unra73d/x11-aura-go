@@ -1,7 +1,8 @@
 // Frieren reads Ukrainian, Czech and English text aloud with one liltts model. The first call starts a server,
 // which keeps the model in memory, so that the next calls answer at once.
 //
-//	frieren VOICE SPEED EMOTION [OUT.wav] < text      VOICE: frieren or boyd, for Czech and English with -cs and -en
+//	frieren VOICE SPEED EMOTION [OUT.wav] < text      VOICE: frieren or taliesin, then -alternative for
+//	the filtered voice, then -cs or -en for Czech or English
 //	frieren serve
 //
 // It comes from https://github.com/unra73d/frieren-tts, folder go.
@@ -44,7 +45,7 @@ const (
 )
 
 var (
-	voices = []string{"frieren", "boyd"} // also with "-cs" and "-en"
+	voices = []string{"frieren", "taliesin"} // also with "-alternative", then "-cs" and "-en"
 	styles = []string{"excited", "angry", "happy", "annoyed", "sad", "surprised", "thoughtful", "curious",
 		"whispers", "shouting", "sarcastic", "laughing"}
 )
@@ -341,12 +342,17 @@ var (
 
 // speak sends the sound of the text, sentence by sentence.
 func (s *server) speak(w io.Writer, req request) error {
-	voice := slices.Index(voices, strings.ToLower(req.Voice))
+	name := strings.ToLower(req.Voice)
 	read, laugh := s.words.phonemize, " Ха-ха-ха! "
-	if name, ok := strings.CutSuffix(strings.ToLower(req.Voice), "-cs"); ok {
-		voice, read, laugh = slices.Index(voices, name), czechPhonemes, " Cha cha cha! "
-	} else if name, ok := strings.CutSuffix(strings.ToLower(req.Voice), "-en"); ok {
-		voice, read, laugh = slices.Index(voices, name), englishPhonemes, " Ha ha ha! "
+	if base, ok := strings.CutSuffix(name, "-cs"); ok {
+		name, read, laugh = base, czechPhonemes, " Cha cha cha! "
+	} else if base, ok := strings.CutSuffix(name, "-en"); ok {
+		name, read, laugh = base, englishPhonemes, " Ha ha ha! "
+	}
+	name, alternative := strings.CutSuffix(name, "-alternative")
+	voice, f := slices.Index(voices, name), filter{1, 1}
+	if alternative {
+		f = filters[name]
 	}
 	if voice < 0 {
 		return fmt.Errorf("unknown voice %q", req.Voice)
@@ -364,7 +370,7 @@ func (s *server) speak(w io.Writer, req request) error {
 		for _, sentence := range sentences(text) {
 			for _, p := range utterances(sentence, read) {
 				s.busy.Lock()
-				audio, err := synthesize(p.ids, p.stress, voice, req.Speed, weights)
+				audio, err := synthesize(p.ids, p.stress, voice, req.Speed, f, weights)
 				s.busy.Unlock()
 				if err != nil {
 					return err

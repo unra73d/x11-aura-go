@@ -5,7 +5,6 @@ import (
 	"compress/bzip2"
 	"compress/gzip"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -28,7 +27,6 @@ type file struct {
 	url, sum string
 	size     int64
 	take     [][2]string
-	fix      func(dir string) error // the last touch
 }
 
 type part struct {
@@ -44,11 +42,11 @@ const (
 	voice  = "https://github.com/unra73d/frieren-tts/releases/download/v1.0"
 )
 
-func engine(lib string, more ...[2]string) file {
+func engine(lib string) file {
 	return file{url: sherpa + "/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-shared.tar.bz2", size: 45551496,
 		sum: "941e4d2617bd6cc7a57c0b5db13d1066cecaf1972c500e885bbfd754d441f4d0",
-		take: append(more, [2]string{"lib/libonnxruntime.so", lib + "/libonnxruntime.so"},
-			[2]string{"lib/libsherpa-onnx-c-api.so", lib + "/libsherpa-onnx-c-api.so"})}
+		take: [][2]string{{"lib/libonnxruntime.so", lib + "/libonnxruntime.so"},
+			{"lib/libsherpa-onnx-c-api.so", lib + "/libsherpa-onnx-c-api.so"}}}
 }
 
 var parts = map[string]part{
@@ -59,13 +57,9 @@ var parts = map[string]part{
 			take: [][2]string{{"encoder.int8.onnx", "model-live/encoder.int8.onnx"}, {"decoder.int8.onnx", "model-live/decoder.int8.onnx"}, {"joiner.int8.onnx", "model-live/joiner.int8.onnx"}, {"README.md", "model-live/README.md"}, {"tokens.txt", "model-live/tokens.txt"}}},
 	}},
 	speech.Frieren: {name: "The voice", ready: `Try it: aura-frieren "Привіт"`, end: dropOld, files: []file{
-		engine("sherpa-onnx/lib", [2]string{"bin/sherpa-onnx-offline-tts", "sherpa-onnx/bin/sherpa-onnx-offline-tts"}),
 		{url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz", size: 13e6,
 			sum:  "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503",
 			take: [][2]string{{"lib/libonnxruntime.so.1.32.0", "liltts/lib/libonnxruntime.so.1"}, {"LICENSE", "liltts/lib/LICENSE"}}},
-		{url: sherpa + "/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2", size: 129e6,
-			sum:  "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
-			take: [][2]string{{"/", "supertonic/"}}, fix: addVoice},
 		{url: voice + "/frieren.onnx", size: 73955523, sum: "ac2335deb5265d266f38ce8b4a27f0961a0ac64bc9b924c4d8da8ee60c96b340",
 			take: [][2]string{{"", "liltts/frieren.onnx"}}},
 		{url: liltts + "/stress.bin.gz", size: 5e6, sum: "49c4f452e063183c12859caf546d447ddd9268a83146a974c0f2205858cd3e39",
@@ -154,11 +148,6 @@ func (g *getter) one(f file) error {
 	out := filepath.Join(g.tmp, "out")
 	if err := errors.Join(os.RemoveAll(out), g.unpack(f, name, out)); err != nil {
 		return err
-	}
-	if f.fix != nil {
-		if err := f.fix(out); err != nil {
-			return err
-		}
 	}
 	for _, t := range f.take {
 		from, to := filepath.Join(out, t[1]), filepath.Join(g.dir, t[1])
@@ -325,36 +314,11 @@ func (g *getter) write(to string, r io.Reader, mode fs.FileMode) error {
 	}
 }
 
-// addVoice adds voice 10 to the ten of Supertonic: a mix of the voices 0 and 2, at the pace of voice 0.
-func addVoice(out string) error {
-	name := filepath.Join(out, "supertonic/voice.bin")
-	b, err := os.ReadFile(name)
-	if err != nil {
-		return err
-	}
-	const tone, pace = 50 * 256, 8 * 16
-	head := [6]int64{10, 50, 256, 10, 8, 16}
-	var got [6]int64
-	if _, err := binary.Decode(b, binary.LittleEndian, &got); err != nil || got != head || len(b) != 48+4*10*(tone+pace) {
-		return errors.New("voice.bin has an unknown format")
-	}
-	a := make([]float32, 10*(tone+pace))
-	binary.Decode(b[48:], binary.LittleEndian, a)
-	mix := make([]float32, tone)
-	for i := range mix {
-		mix[i] = .5*a[i] + .5*a[2*tone+i]
-	}
-	head[0], head[3] = 11, 11
-	b = b[:0:0]
-	for _, v := range []any{head, a[:10*tone], mix, a[10*tone:], a[10*tone:][:pace]} {
-		if b, err = binary.Append(b, binary.LittleEndian, v); err != nil {
-			return err
-		}
-	}
-	return os.WriteFile(name, b, 0o644)
-}
-
 // dropOld deletes what the voice needed before one model learned three languages.
 func dropOld(g *getter) error {
-	return errors.Join(os.RemoveAll(filepath.Join(g.dir, "liltts/model.onnx")), os.RemoveAll(filepath.Join(g.dir, "liltts/english")))
+	var err error
+	for _, old := range []string{"liltts/model.onnx", "liltts/english", "supertonic", "sherpa-onnx"} {
+		err = errors.Join(err, os.RemoveAll(filepath.Join(g.dir, old)))
+	}
+	return err
 }

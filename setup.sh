@@ -5,7 +5,7 @@
 #   ./setup.sh aura listen    only these
 #
 # Files that are already here are not downloaded again. listen downloads 1 GB and
-# frieren 0.3 GB. It needs Go, and also gcc, curl, bzip2, Python and PipeWire for
+# frieren 0.1 GB. It needs Go, and also gcc, curl, bzip2, Python and PipeWire for
 # listen and frieren.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -47,23 +47,6 @@ model() {
 	mv "$dir" "$1"
 }
 
-# add_voice FILE: adds voice 10 to the ten of Supertonic, a mix of the voices 0
-# and 2 that speaks at the pace of voice 0
-add_voice() {
-	python3 -I - "$1" <<'E'
-import array, struct, sys
-
-b = open(sys.argv[1], "rb").read()
-assert struct.unpack("<6q", b[:48]) == (10, 50, 256, 10, 8, 16), "unknown format of voice.bin"
-a = array.array("f", b[48:])
-A, B = 50 * 256, 8 * 16
-tone, pace = a[: 10 * A], a[10 * A :]
-new = array.array("f", (0.5 * a[i] + 0.5 * a[2 * A + i] for i in range(A)))
-out = struct.pack("<6q", 11, 50, 256, 11, 8, 16) + (tone + new + pace + pace[:B]).tobytes()
-open(sys.argv[1], "wb").write(out)
-E
-}
-
 build() { (cd "$1" && GOEXPERIMENT=simd go build -trimpath -ldflags='-s -w' -o "$2" .); }
 
 setup_aura() { ./build.sh; }
@@ -84,24 +67,12 @@ setup_dictate() {
 
 setup_frieren() {
 	local l=frieren/liltts
-	if [ ! -e frieren/sherpa-onnx/lib/libonnxruntime.so ]; then
-		engine
-		mkdir -p frieren/sherpa-onnx/{bin,lib}
-		cp "$dir/bin/sherpa-onnx-offline-tts" frieren/sherpa-onnx/bin/
-		cp "$dir"/lib/{libsherpa-onnx-c-api,libonnxruntime}.so frieren/sherpa-onnx/lib/
-	fi
 	if [ ! -e $l/lib/libonnxruntime.so ]; then
 		unpack https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz \
 			bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
 		mkdir -p $l/lib
 		cp -L "$dir/lib/libonnxruntime.so.1" "$dir/LICENSE" $l/lib/
 		ln -s libonnxruntime.so.1 $l/lib/libonnxruntime.so
-	fi
-	if [ ! -d frieren/supertonic ]; then
-		unpack "$SHERPA/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2" \
-			82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427
-		add_voice "$dir/voice.bin"
-		mv "$dir" frieren/supertonic
 	fi
 	if [ ! -e $l/frieren.onnx ]; then
 		fetch "$VOICE/frieren.onnx" ac2335deb5265d266f38ce8b4a27f0961a0ac64bc9b924c4d8da8ee60c96b340
@@ -112,7 +83,6 @@ setup_frieren() {
 		gunzip "$tmp/stress.bin.gz"
 		mv "$tmp/stress.bin" $l/
 	fi
-	build frieren/tempo tempo
 	build $l liltts
 }
 
