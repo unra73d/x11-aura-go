@@ -1,4 +1,4 @@
-package main
+package typist
 
 import (
 	"os"
@@ -17,23 +17,31 @@ func TestType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := newKeys(c)
+	k, err := New(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := k.shareLayouts(7); err != nil {
+	if err := k.ShareLayouts(7); err != nil {
 		t.Fatal(err)
 	}
 	k.lockGroup(1)
 	k.lockCaps(true)
-	if err := k.typeText(0, "Ґанок, з'їзд — €5 «Go» 100% @home; Test?? ы"); err != nil {
+	if err := k.Type(0, "Ґанок, з'їзд — €5 «Go» 100% @home; Test?? ы"); err != nil {
 		t.Error(err)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if err := k.typeText(3, "Їжак!"); err != nil {
+	if err := k.Type(3, "Їжак!"); err != nil {
 		t.Error(err)
 	}
 	if g, l := k.group(); g != 1 || l&2 == 0 {
 		t.Errorf("layout %d and locks %d were not restored", g, l)
+	}
+}
+
+func TestSymOf(t *testing.T) {
+	for r, want := range map[rune]uint32{'a': 'a', 'ї': 0x6a7, 'Щ': 0x6fd, 'ь': 0x6d8, 'Я': 0x6f1, '—': 0x1002014} {
+		if got := uint32(symOf(r)); got != want {
+			t.Errorf("symOf(%q) = %#x, want %#x", r, got, want)
+		}
 	}
 }

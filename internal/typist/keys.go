@@ -1,4 +1,5 @@
-package main
+// Package typist types into the focused window as if on a keyboard.
+package typist
 
 import (
 	"bytes"
@@ -56,7 +57,7 @@ type Keys struct {
 	shared  byte // the keyboard whose layouts were copied
 }
 
-func newKeys(c *xgb.Conn) (*Keys, error) {
+func New(c *xgb.Conn) (*Keys, error) {
 	k := &Keys{c: c, root: xproto.Setup(c).DefaultScreen(c).Root}
 	if err := ui.Extension(c, "XTEST"); err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func (k *Keys) readMap() error {
 	return nil
 }
 
-func (k *Keys) codesOf(sym xproto.Keysym) (codes []xproto.Keycode) {
+func (k *Keys) CodesOf(sym xproto.Keysym) (codes []xproto.Keycode) {
 	for i := range len(k.syms) / k.per {
 		if k.syms[i*k.per] == sym {
 			codes = append(codes, k.min+xproto.Keycode(i))
@@ -144,9 +145,9 @@ func (k *Keys) codesOf(sym xproto.Keysym) (codes []xproto.Keycode) {
 	return
 }
 
-// heldOn finds the physical keyboard on which the key is down. Typing goes
+// HeldOn finds the physical keyboard on which the key is down. Typing goes
 // through a separate virtual keyboard, so it does not disturb this state.
-func (k *Keys) heldOn(code xproto.Keycode) (dev byte, ok bool) {
+func (k *Keys) HeldOn(code xproto.Keycode) (dev byte, ok bool) {
 	b, err := k.xi.send(2, true) // ListInputDevices
 	if err != nil || len(b) < 32 {
 		return 0, false
@@ -166,9 +167,9 @@ func (k *Keys) heldOn(code xproto.Keycode) (dev byte, ok bool) {
 	return 0, false
 }
 
-// shareLayouts gives the virtual keyboard, which typing goes through, the
+// ShareLayouts gives the virtual keyboard, which typing goes through, the
 // layouts of a real one. X sets it up with a single default layout.
-func (k *Keys) shareLayouts(from byte) error {
+func (k *Keys) ShareLayouts(from byte) error {
 	if k.shared == from {
 		return nil
 	}
@@ -225,9 +226,9 @@ func (k *Keys) state(dev byte) (keys [32]byte) {
 	return
 }
 
-// hold reports whether the key is down on the device, and whether it is the
+// Hold reports whether the key is down on the device, and whether it is the
 // only one.
-func (k *Keys) hold(dev byte, code xproto.Keycode) (down, alone bool) {
+func (k *Keys) Hold(dev byte, code xproto.Keycode) (down, alone bool) {
 	s := k.state(dev)
 	n := 0
 	for _, b := range s {
@@ -257,18 +258,18 @@ func (k *Keys) lockCaps(on bool) {
 	k.xkb.send(5, false, 0, 1, xproto.ModMaskLock, v, 0, 0, 0, 0, 0, 0, 0, 0)
 }
 
-func (k *Keys) fake(typ byte, code xproto.Keycode) {
+func (k *Keys) Fake(typ byte, code xproto.Keycode) {
 	xtest.FakeInput(k.c, typ, byte(code), 0, k.root, 0, 0, 0)
 }
 
 func (k *Keys) tap(code xproto.Keycode, shift bool) {
 	if shift {
-		k.fake(xproto.KeyPress, k.shift)
+		k.Fake(xproto.KeyPress, k.shift)
 	}
-	k.fake(xproto.KeyPress, code)
-	k.fake(xproto.KeyRelease, code)
+	k.Fake(xproto.KeyPress, code)
+	k.Fake(xproto.KeyRelease, code)
 	if shift {
-		k.fake(xproto.KeyRelease, k.shift)
+		k.Fake(xproto.KeyRelease, k.shift)
 	}
 }
 
@@ -295,9 +296,9 @@ var cyrillic = func() map[rune]xproto.Keysym {
 	return m
 }()
 
-// typeText deletes the last back characters and types s into the focused
+// Type deletes the last back characters and types s into the focused
 // window, as if on a keyboard.
-func (k *Keys) typeText(back int, s string) error {
+func (k *Keys) Type(back int, s string) error {
 	if back == 0 && s == "" {
 		return nil
 	}
@@ -311,7 +312,7 @@ func (k *Keys) typeText(back int, s string) error {
 	}
 	for _, code := range k.mods {
 		if q.Keys[code/8]&(1<<(code%8)) != 0 {
-			k.fake(xproto.KeyRelease, code)
+			k.Fake(xproto.KeyRelease, code)
 		}
 	}
 	start, locked := k.group()
@@ -322,7 +323,7 @@ func (k *Keys) typeText(back int, s string) error {
 	cur := start
 	k.lockGroup(cur) // every keyboard has its own state, so line them up
 	defer func() { k.lockGroup(start) }()
-	if codes := k.codesOf(0xff08); len(codes) > 0 { // BackSpace
+	if codes := k.CodesOf(0xff08); len(codes) > 0 { // BackSpace
 		for range back {
 			k.tap(codes[0], false)
 		}
