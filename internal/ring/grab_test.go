@@ -13,7 +13,10 @@ import (
 
 // keyboard is an X server that has one key, and notes what is grabbed and let go.
 func keyboard(c net.Conn, asked chan<- byte) {
-	io.ReadFull(c, make([]byte, 12))
+	hello := make([]byte, 12)
+	io.ReadFull(c, hello)
+	// In a real session the client also sends the cookie of the display: a name and data, both padded.
+	io.ReadFull(c, make([]byte, (int(xgb.Get16(hello[6:]))+3)&^3+(int(xgb.Get16(hello[8:]))+3)&^3))
 	setup := xproto.SetupInfo{Status: 1, ProtocolMajorVersion: 11, MinKeycode: 8, MaxKeycode: 8, RootsLen: 1,
 		Roots: []xproto.ScreenInfo{{Root: 1}}}
 	b := setup.Bytes()

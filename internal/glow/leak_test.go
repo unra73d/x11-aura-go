@@ -15,7 +15,10 @@ import (
 // flat is an X server without extensions and without transparency. It tells when a client has gone.
 func flat(c net.Conn, gone chan<- struct{}) {
 	defer func() { gone <- struct{}{} }()
-	io.ReadFull(c, make([]byte, 12))
+	hello := make([]byte, 12)
+	io.ReadFull(c, hello)
+	// In a real session the client also sends the cookie of the display: a name and data, both padded.
+	io.ReadFull(c, make([]byte, (int(xgb.Get16(hello[6:]))+3)&^3+(int(xgb.Get16(hello[8:]))+3)&^3))
 	setup := xproto.SetupInfo{Status: 1, ProtocolMajorVersion: 11, RootsLen: 1,
 		Roots: []xproto.ScreenInfo{{Root: 1, WidthInPixels: 800, HeightInPixels: 600}}}
 	b := setup.Bytes()
