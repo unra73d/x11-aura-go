@@ -20,6 +20,7 @@ var pageWords = map[string][]string{
 	"Keyboard":           {"клавіатура", "розкладка", "layout"},
 	"Power and lock":     {"живлення", "блокування", "сон"},
 	"Login":              {"вхід", "автозапуск", "autostart"},
+	"AI agents":          {"mcp", "агенти", "ші", "claude"},
 }
 
 var labelWords = map[string][]string{

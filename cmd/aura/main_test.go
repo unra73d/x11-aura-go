@@ -11,7 +11,7 @@ import (
 )
 
 // These end soon, ignore SIGHUP or have a config of their own, so they are not reloaded.
-var once = []string{"auth", "get", "greeter", "key", "menu", "session", "settings", "shot"}
+var once = []string{"auth", "get", "greeter", "key", "mcp", "menu", "session", "settings", "shot"}
 
 func TestProgramLists(t *testing.T) {
 	b, err := os.ReadFile("../../build.sh")

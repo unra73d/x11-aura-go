@@ -166,7 +166,9 @@ func runKey(cmd string) {
 	case ":darker":
 		err = brightness(-1)
 	default:
-		err = player(cmd[1:])
+		if err = player(cmd[1:]); errors.Is(err, errNoPlayer) {
+			err = nil // the key has nothing to do
+		}
 	}
 	if err != nil {
 		log.Printf("key %s: %v", cmd[1:], err)
@@ -228,35 +230,67 @@ func brighterBy(now, top, dir int) int {
 }
 
 func brightness(dir int) error {
+	pct, err := setBrightness(func(now, top int) int { return brighterBy(now, top, dir) })
+	if err == nil {
+		showLevel("Brightness", fmt.Sprintf("%d%%", pct), "display-brightness", pct)
+	}
+	return err
+}
+
+// Brightness reads the backlight, in percent.
+func Brightness() (int, error) {
+	_, now, top, err := backlight()
+	if err != nil {
+		return 0, err
+	}
+	return (now*100 + top/2) / top, nil
+}
+
+// SetBrightness sets the backlight. It never turns the screen quite dark.
+func SetBrightness(percent int) error {
+	_, err := setBrightness(func(_, top int) int { return max(max(1, top/100), min(top, (percent*top+50)/100)) })
+	return err
+}
+
+func backlight() (name string, now, top int, err error) {
 	dirs, _ := filepath.Glob("/sys/class/backlight/*")
 	if len(dirs) == 0 {
-		return fmt.Errorf("this screen has no backlight")
+		return "", 0, 0, fmt.Errorf("this screen has no backlight")
 	}
-	now, err := readNumber(filepath.Join(dirs[0], "brightness"))
+	if now, err = readNumber(filepath.Join(dirs[0], "brightness")); err != nil {
+		return "", 0, 0, err
+	}
+	if top, err = readNumber(filepath.Join(dirs[0], "max_brightness")); err != nil || top < 1 {
+		return "", 0, 0, fmt.Errorf("max_brightness: %v", err)
+	}
+	return filepath.Base(dirs[0]), now, top, nil
+}
+
+func setBrightness(to func(now, top int) int) (percent int, err error) {
+	name, now, top, err := backlight()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	top, err := readNumber(filepath.Join(dirs[0], "max_brightness"))
-	if err != nil || top < 1 {
-		return fmt.Errorf("max_brightness: %v", err)
-	}
-	next := brighterBy(now, top, dir)
+	next := to(now, top)
 	bus, err := dbus.ConnectSystemBus()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer bus.Close()
 	// logind lets the user of the screen do it without root.
 	if err := bus.Object(loginName, "/org/freedesktop/login1/session/auto").Call(
-		"org.freedesktop.login1.Session.SetBrightness", 0, "backlight", filepath.Base(dirs[0]), uint32(next)).Err; err != nil {
-		return err
+		"org.freedesktop.login1.Session.SetBrightness", 0, "backlight", name, uint32(next)).Err; err != nil {
+		return 0, err
 	}
-	pct := next * 100 / top
-	showLevel("Brightness", fmt.Sprintf("%d%%", pct), "display-brightness", pct)
-	return nil
+	return next * 100 / top, nil
 }
 
 // --- players ---
+
+var errNoPlayer = errors.New("no music player runs")
+
+// Player sends PlayPause, Next, Previous or Stop to the music player.
+func Player(method string) error { return player(method) }
 
 // player sends a command to the music player: to the one that plays, or else to the first one.
 func player(method string) error {
@@ -272,7 +306,7 @@ func player(method string) error {
 	}
 	names = slices.DeleteFunc(names, func(n string) bool { return !strings.HasPrefix(n, "org.mpris.MediaPlayer2.") })
 	if len(names) == 0 {
-		return nil
+		return errNoPlayer
 	}
 	slices.Sort(names)
 	best := names[0]

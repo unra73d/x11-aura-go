@@ -44,14 +44,6 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-func TestSymOf(t *testing.T) {
-	for r, want := range map[rune]uint32{'a': 'a', 'ї': 0x6a7, 'Щ': 0x6fd, 'ь': 0x6d8, 'Я': 0x6f1, '—': 0x1002014} {
-		if got := uint32(symOf(r)); got != want {
-			t.Errorf("symOf(%q) = %#x, want %#x", r, got, want)
-		}
-	}
-}
-
 func TestClean(t *testing.T) {
 	if got := clean(" a\n b\t"); got != "a b" {
 		t.Errorf("clean = %q", got)

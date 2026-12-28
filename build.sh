@@ -9,7 +9,7 @@
 set -euo pipefail
 umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.20.0
+VERSION=0.21.0
 case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
 
 # With this, drawing and sound are quicker on processors with AVX2. Others use the plain code.
@@ -18,7 +18,7 @@ export GOEXPERIMENT=simd
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
-for p in auth dock notify run switch clip glow shot menu settings files view get key notes calc wm greeter ring; do
+for p in auth dock notify run switch clip glow shot menu settings files view get key notes calc wm greeter ring mcp; do
 	ln -sfn aura "bin/aura-$p"
 done
 [ "${1:-}" = deb ] || exit 0

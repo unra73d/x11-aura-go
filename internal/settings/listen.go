@@ -42,7 +42,7 @@ func partSwitch(part, label, help string) option {
 			help = "It is being downloaded. A notification comes when it is ready"
 		}
 	}
-	return option{kind: toggle, label: label, help: help, value: "false",
+	return option{kind: toggle, id: "session." + part, label: label, help: help, value: "false",
 		read: func() string {
 			return strconv.FormatBool(key.get() == "true" || part == speech.Listen && slices.ContainsFunc(lines.all(), speech.OldStart))
 		},
@@ -80,7 +80,7 @@ func listenOptions() []option {
 	tag := option{file: "listen", key: "tag"}
 	level := option{file: "listen", key: "level"}
 	return append(list,
-		option{kind: toggle, label: "Mark as dictated", help: "Puts the text between <dictated> and </dictated>, for a chat with an AI", value: "false",
+		option{kind: toggle, id: "listen.tag", label: "Mark as dictated", help: "Puts the text between <dictated> and </dictated>, for a chat with an AI", value: "false",
 			read: func() string { return strconv.FormatBool(tag.get() != "") },
 			write: func(v string) error {
 				if v == "true" {
@@ -88,7 +88,7 @@ func listenOptions() []option {
 				}
 				return tag.set("")
 			}},
-		option{kind: number, label: "Microphone level", help: "Set again before every recording", value: "0", low: 0, high: 1000, step: 5, from: 0, to: 400,
+		option{kind: number, id: "listen.level", label: "Microphone level", help: "Set again before every recording", value: "0", low: 0, high: 1000, step: 5, from: 0, to: 400,
 			show: func(n int) string {
 				if n == 0 {
 					return "Leave alone"

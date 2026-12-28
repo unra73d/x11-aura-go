@@ -25,6 +25,7 @@ other system libraries, and talks to the X server directly. Most names below are
 | [aura-settings](#aura-settings) | a window for the settings |
 | [aura-menu](#aura-menu) | the menus of the desktop and of the windows |
 | [aura-glow](#aura-glow) | a glow at the edge of the screen that follows the sound |
+| [aura-mcp](#aura-mcp) | lets AI agents use the desktop |
 
 Two processes are always there. `aura-session` only starts programs and starts them again when they fall.
 The login screen takes it for the session, so it is as small and simple as it can be. All else is in
@@ -509,6 +510,36 @@ the microphone. It takes a few seconds of playing to learn how loud that is.
 To see the glow without playing anything, feed it a made-up tune:
 
     aura-glow -record "python3 internal/glow/test/music.py"
+
+## aura-mcp
+
+Lets an AI agent use the desktop through the Model Context Protocol. It works only over its standard input
+and output, so nothing listens on the network. The agent starts it itself, for example:
+
+    claude mcp add aura -- aura mcp
+
+The page **AI agents** of `aura-settings` says what an agent may do. It is read at every call, and no tool
+can change it.
+
+| Basic, the usual | Full adds |
+|---|---|
+| list, move and switch windows and desktops | close windows, take screenshots |
+| start installed programs | move the mouse, type and press keys |
+| speakers, brightness, keyboard layout, music player, lock | microphone, restart of the desktop, log out, sleep, reboot, power off |
+| notify, ask a question with buttons, say a text aloud | |
+| status of the computer, settings that change the look and the dock | all settings but the monitors, also hotkeys and autostart |
+
+The settings are those of `aura-settings`, so a new one there is here too. It needs full access unless its
+option says `basic: true`. Screenshots, the mouse and the keyboard are refused while the screen is locked.
+
+For an agent that cannot start programs, choose a port on the same page. Aura then listens on
+`127.0.0.1` only, at `/mcp` (Streamable HTTP), and wants the key in `Authorization: Bearer`. The button
+**Connect Claude Code** copies the whole command. Requests from web pages are refused.
+
+This limits what the server does. It is not a sandbox: an agent that can write files or run commands of its
+own can change `~/.config/aura/mcp`, where all this is kept. Full access is as much as you can do yourself, and a hotkey or an autostart
+line that was set with it stays after you go back to basic. What the agent reads, such as titles of windows
+and screenshots, goes to the model that it uses.
 
 # aura-listen
 

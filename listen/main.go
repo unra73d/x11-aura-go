@@ -24,6 +24,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/listen"
 	"github.com/unra73d/x11-aura-go/internal/sound"
+	"github.com/unra73d/x11-aura-go/internal/typist"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -35,7 +36,7 @@ const (
 )
 
 type App struct {
-	keys  *Keys
+	keys  *typist.Keys
 	badge *Badge
 	exe   string
 	dir   string
@@ -144,7 +145,7 @@ func (a *App) run(binds []bind) error {
 	if err != nil {
 		return err
 	}
-	if a.keys, err = newKeys(c); err != nil {
+	if a.keys, err = typist.New(c); err != nil {
 		return err
 	}
 	bound := map[xproto.Keycode]string{} // the folders of the models
@@ -156,7 +157,7 @@ func (a *App) run(binds []bind) error {
 		if !ok {
 			return fmt.Errorf("unknown key %q", b.key)
 		}
-		codes := a.keys.codesOf(sym)
+		codes := a.keys.CodesOf(sym)
 		if len(codes) == 0 {
 			return fmt.Errorf("the keyboard has no %s", b.key)
 		}
@@ -214,7 +215,7 @@ func (a *App) run(binds []bind) error {
 			if !a.since.IsZero() {
 				since, a.since = a.since, time.Time{}
 			}
-			dev, ok := a.keys.heldOn(ev.Key)
+			dev, ok := a.keys.HeldOn(ev.Key)
 			if !ok || !a.heldAlone(dev, ev.Key, since) {
 				if a.held != 0 && a.model == nil && len(events) == 0 {
 					return nil // it was only a shortcut
@@ -246,7 +247,7 @@ const again = "AURA_DICTATE_AGAIN"
 
 func (a *App) heldAlone(dev byte, code xproto.Keycode, since time.Time) bool {
 	for end := since.Add(holdTime); time.Now().Before(end); time.Sleep(pollTime) {
-		if _, alone := a.keys.hold(dev, code); !alone {
+		if _, alone := a.keys.Hold(dev, code); !alone {
 			return false
 		}
 	}
@@ -290,7 +291,7 @@ func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	if err := a.keys.shareLayouts(dev); err != nil {
+	if err := a.keys.ShareLayouts(dev); err != nil {
 		log.Print(err)
 	}
 	audio := make(chan []float32, 20*60*10) // enough for maxTime
@@ -311,7 +312,7 @@ func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
 	write := func(text string, final bool) {
 		text = wrap(text, a.tag, final)
 		back, add := change(typed, text)
-		if err := a.keys.typeText(back, add); err != nil {
+		if err := a.keys.Type(back, add); err != nil {
 			typeErr = err
 		}
 		typed = text
@@ -343,7 +344,7 @@ func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
 		case <-limit:
 			held = false
 		case <-tick.C:
-			down, alone := a.keys.hold(dev, code)
+			down, alone := a.keys.Hold(dev, code)
 			canceled = down && !alone
 			held = alone
 		}
