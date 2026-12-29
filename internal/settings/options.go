@@ -70,9 +70,17 @@ type page struct {
 	name    string
 	options []option
 	fresh   func() []option // makes the options again every time
+	listed  bool            // the search and Each see these fresh options too
 }
 
 func percent(n int) string { return strconv.Itoa(n) + "%" }
+
+func pointerSpeed(n int) string {
+	if n == 0 {
+		return "Normal"
+	}
+	return fmt.Sprintf("%+d%%", n)
+}
 func pixels(n int) string  { return strconv.Itoa(n) + " px" }
 func seconds(n int) string { return strconv.Itoa(n) + " s" }
 
@@ -193,6 +201,7 @@ func pages(t *trial) []page {
 			hotkeyList(),
 		}},
 		{name: "Keyboard", fresh: keyboardOptions},
+		{name: "Mouse and touchpad", listed: true, fresh: func() []option { return pointerOptions(t) }},
 		{name: "Power and lock", options: []option{
 			{kind: heading, label: "Lock"},
 			{kind: number, file: "session", key: "lock_after", label: "Lock after", help: "Without input", value: "15", high: 480, stops: minuteStops, show: minutes},
@@ -222,7 +231,11 @@ func pages(t *trial) []page {
 // Each tells what the page of a file takes for granted, so that the tests of the programs can compare.
 func Each(file string, check func(key, value string, low, high int)) {
 	for _, p := range pages(&trial{}) {
-		for _, o := range p.options {
+		options := p.options
+		if p.listed {
+			options = p.fresh()
+		}
+		for _, o := range options {
 			if o.file == file && o.value != "" {
 				check(o.key, o.value, o.low, o.high)
 			}

@@ -72,16 +72,17 @@ func newTimer() *time.Timer { t := time.NewTimer(time.Hour); t.Stop(); return t 
 func TestSlider(t *testing.T) {
 	size := option{kind: number, low: 16, high: 256, step: 4, from: 24, to: 128}
 	lock := option{kind: number, high: 480, stops: minuteStops}
+	speed := option{kind: number, low: -100, high: 100, step: 5}
 	for _, c := range []struct {
 		o     option
 		share float64
 		want  int
-	}{{size, 0, 24}, {size, 1, 128}, {size, 0.5, 76}, {size, -3, 24}, {lock, 0, 0}, {lock, 1, 480}} {
+	}{{size, 0, 24}, {size, 1, 128}, {size, 0.5, 76}, {size, -3, 24}, {lock, 0, 0}, {lock, 1, 480}, {speed, 0, -100}, {speed, 0.5, 0}, {speed, 1, 100}} {
 		if got := c.o.at(c.share); got != c.want {
 			t.Errorf("at %v: %d, want %d", c.share, got, c.want)
 		}
 	}
-	for _, o := range []option{size, lock} {
+	for _, o := range []option{size, lock, speed} {
 		for i := range 101 {
 			n := o.at(float64(i) / 100)
 			if back := o.at(o.share(n)); back != n {

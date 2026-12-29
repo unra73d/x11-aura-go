@@ -43,10 +43,11 @@ type Session struct {
 	paint   sync.Mutex // one wallpaper after the other
 
 	// These may be nil: without them only a part of the comfort is missing.
-	keys    *keyboard
-	idle    *idle
-	look    *look
-	battery chan struct{} // closed to stop the warnings
+	keys     *keyboard
+	pointers *pointers
+	idle     *idle
+	look     *look
+	battery  chan struct{} // closed to stop the warnings
 }
 
 func newSession(cfg *Config, k *keeper.Client) (*Session, error) {
@@ -126,6 +127,11 @@ func (s *Session) start() {
 	if s.look, err = newLook(s.bus); err != nil {
 		log.Print("themes: ", err)
 	}
+	if s.pointers, err = newPointers(); err != nil {
+		log.Print("the settings of the pointer stay: ", err)
+	} else {
+		go s.pointers.loop()
+	}
 	s.apply(s.cfg)
 	s.setup.Unlock()
 
@@ -188,6 +194,9 @@ func (s *Session) waitForKeys() {
 // apply uses the settings that are not about jobs.
 func (s *Session) apply(c *Config) {
 	setKeyboard(c)
+	if s.pointers != nil {
+		s.pointers.set <- c.pointerWants()
+	}
 	if s.keys != nil {
 		s.keys.tellLayout.Store(c.LayoutNote)
 		s.keys.set <- c.hotkeys()

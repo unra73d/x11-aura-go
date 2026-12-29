@@ -41,15 +41,20 @@ type Xkb struct {
 	op byte
 }
 
-func (x *Xkb) send(minor byte, reply bool, body ...byte) ([]byte, error) {
-	buf := append([]byte{x.op, minor, 0, 0}, body...)
+// request sends a request of an extension that xgb does not know.
+func request(c *xgb.Conn, op, minor byte, reply bool, body ...byte) ([]byte, error) {
+	buf := append([]byte{op, minor, 0, 0}, body...)
 	xgb.Put16(buf[2:], uint16(len(buf)/4))
-	ck := x.c.NewCookie(true, reply)
-	x.c.NewRequest(buf, ck)
+	ck := c.NewCookie(true, reply)
+	c.NewRequest(buf, ck)
 	if !reply {
 		return nil, ck.Check()
 	}
 	return ck.Reply()
+}
+
+func (x *Xkb) send(minor byte, reply bool, body ...byte) ([]byte, error) {
+	return request(x.c, x.op, minor, reply, body...)
 }
 
 func NewXkb(c *xgb.Conn) (*Xkb, error) { return watch(c, xkbGroupState) }

@@ -56,6 +56,15 @@ keyboard =
 keyboard_options =
 # Show the layout for a second when a key changes it
 layout_note = true
+# The speed of the pointer, from -100 to 100. Empty: leave it as it is
+mouse_speed =
+touchpad_speed =
+# Natural scrolling, left-handed buttons and touchpad gestures. true or false; empty: leave them as they are
+mouse_natural_scroll =
+mouse_left_handed =
+touchpad_tap =
+touchpad_natural_scroll =
+touchpad_typing_off =
 
 # Volume, brightness and player keys
 media_keys = true

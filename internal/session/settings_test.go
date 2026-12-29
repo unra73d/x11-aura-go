@@ -12,7 +12,8 @@ import (
 func TestSettingsPage(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	settings.Each("session", func(k, v string, low, high int) {
-		if k == "dpi" { // unset in the program: programs then take 96 themselves
+		if k == "dpi" || k == "mouse_speed" || k == "touchpad_speed" || k == "mouse_natural_scroll" || k == "mouse_left_handed" ||
+			k == "touchpad_tap" || k == "touchpad_natural_scroll" || k == "touchpad_typing_off" { // unset means the device stays as it is
 			return
 		}
 		c, _ := loadConfig()

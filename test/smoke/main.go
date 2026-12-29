@@ -202,7 +202,7 @@ func (t *tester) all() {
 			})
 		})
 	})
-	for _, p := range []string{"Look", "Dock", "Panel", "Notifications", "Search and windows", "Screens", "Aura", "Voice", "Hotkeys", "Keyboard", "Power and lock", "Login"} {
+	for _, p := range []string{"Look", "Dock", "Panel", "Notifications", "Search and windows", "Screens", "Aura", "Voice", "Hotkeys", "Keyboard", "Mouse and touchpad", "Power and lock", "Login"} {
 		t.check("settings, "+p, func() error {
 			return t.with("aura-settings", []string{"-page", p}, func() error { return nil })
 		})

@@ -26,6 +26,12 @@ type Config struct {
 	Color                     color.NRGBA
 	LockOnSleep, XDGAutostart bool
 	Keyboard, KeyboardOptions string
+	MouseSpeed, TouchpadSpeed speed
+	MouseNaturalScroll        onOff
+	MouseLeftHanded           onOff
+	TouchpadTap               onOff
+	TouchpadNaturalScroll     onOff
+	TouchpadTypingOff         onOff
 	Autostart                 []string
 
 	Auth, Clip, MediaKeys, BatteryWarning bool
@@ -136,6 +142,20 @@ func (c *Config) set(k, v string) (err error) {
 		c.Keyboard = v
 	case "keyboard_options":
 		c.KeyboardOptions = v
+	case "mouse_speed":
+		err = c.MouseSpeed.set(k, v)
+	case "touchpad_speed":
+		err = c.TouchpadSpeed.set(k, v)
+	case "mouse_natural_scroll":
+		err = c.MouseNaturalScroll.set(k, v)
+	case "mouse_left_handed":
+		err = c.MouseLeftHanded.set(k, v)
+	case "touchpad_tap":
+		err = c.TouchpadTap.set(k, v)
+	case "touchpad_natural_scroll":
+		err = c.TouchpadNaturalScroll.set(k, v)
+	case "touchpad_typing_off":
+		err = c.TouchpadTypingOff.set(k, v)
 	case "autostart":
 		if v != "" {
 			c.Autostart = append(c.Autostart, v)
