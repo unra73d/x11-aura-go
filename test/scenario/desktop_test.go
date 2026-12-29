@@ -1,0 +1,295 @@
+// Package scenario holds the only tests of Aura: they use the built programs like a person would and look at what
+// comes out of it. Each covers requirements of spec/, which the comment "spec:" above it names.
+// test/run.sh runs them on an invisible screen in a container.
+package scenario
+
+import (
+	"bufio"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/test/desk"
+)
+
+// desktop is an empty home and an X server, only for one test.
+type desktop struct {
+	*testing.T
+	*desk.Screen
+	home    string
+	session *exec.Cmd
+	started bool
+}
+
+// newDesktop starts no program of Aura yet.
+func newDesktop(t *testing.T) *desktop {
+	t.Helper()
+	if os.Getenv("AURA_SCENARIOS") == "" {
+		t.Skip("run it with test/run.sh")
+	}
+	home := t.TempDir()
+	run := filepath.Join(home, "run")
+	os.Mkdir(run, 0o700)
+	for k, v := range map[string]string{"HOME": home, "XDG_RUNTIME_DIR": run, "XDG_CONFIG_HOME": "", "XDG_DATA_HOME": "",
+		"XDG_CACHE_HOME": "", "XDG_STATE_HOME": "", "LANG": "C.UTF-8"} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("DISPLAY", ":"+firstLine(t, exec.Command("Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24", "-noreset")))
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", firstLine(t, exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")))
+	s, err := desk.Open(filepath.Join(os.Getenv("AURA_OUT"), t.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(s.Out, 0o755)
+	d := &desktop{T: t, Screen: s, home: home}
+	t.Cleanup(func() {
+		if t.Failed() {
+			s.Picture("failed")
+		}
+		s.X.Close()
+	})
+	return d
+}
+
+// firstLine starts a server that tells where it is, and ends it after the test.
+func firstLine(t *testing.T, c *exec.Cmd) string {
+	t.Helper()
+	out, err := c.StdoutPipe()
+	if err == nil {
+		err = c.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatalf("%s: %v", c.Path, err)
+	}
+	return strings.TrimSpace(line)
+}
+
+// start is a login: it runs the whole session of Aura, and waits until it can be used. One that runs already ends.
+func (d *desktop) start() {
+	d.Helper()
+	d.stop()
+	log, err := os.OpenFile(filepath.Join(d.Out, "session.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		d.Fatal(err)
+	}
+	defer log.Close()
+	c := exec.Command("aura-session")
+	c.Stderr = log
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := c.Start(); err != nil {
+		d.Fatal(err)
+	}
+	if d.session = c; !d.started {
+		d.started = true
+		d.Cleanup(d.stop)
+	}
+	d.until("the session answers", func() bool { return exec.Command("aura-session", "reload").Run() == nil && d.X.WindowManager() })
+}
+
+// stop ends the session. Its files stay, so start is like the next login.
+func (d *desktop) stop() {
+	if d.session == nil {
+		return
+	}
+	syscall.Kill(-d.session.Process.Pid, syscall.SIGTERM)
+	ended := make(chan bool)
+	go func(c *exec.Cmd) { c.Wait(); close(ended) }(d.session)
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		syscall.Kill(-d.session.Process.Pid, syscall.SIGKILL)
+		<-ended
+	}
+	d.session = nil
+}
+
+// until waits for something that a person would see happen. The test goes no further without it.
+func (d *desktop) until(what string, ok func() bool) {
+	d.Helper()
+	if desk.Until("", ok) != nil {
+		d.Fatal("it never happened: " + what)
+	}
+}
+
+// must ends the test after an error.
+func (d *desktop) must(err error) {
+	d.Helper()
+	if err != nil {
+		d.Fatal(err)
+	}
+}
+
+// config is a file of ~/.config/aura, such as session.
+func (d *desktop) config(name string) string {
+	b, _ := os.ReadFile(filepath.Join(d.home, ".config/aura", name))
+	return string(b)
+}
+
+// setConfig changes one line of a config file, like a person with an editor, and makes Aura read it.
+func (d *desktop) setConfig(name, key, value string) {
+	d.Helper()
+	line := key + " = " + value
+	text := d.config(name)
+	if old := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + ` *=.*$`); old.MatchString(text) {
+		text = old.ReplaceAllLiteralString(text, line)
+	} else {
+		text += "\n" + line + "\n"
+	}
+	p := filepath.Join(d.home, ".config/aura", name)
+	d.must(os.MkdirAll(filepath.Dir(p), 0o755))
+	d.must(os.WriteFile(p, []byte(text), 0o644))
+	if d.session != nil {
+		exec.Command("aura-session", "reload").Run() // it fails after a wrong value, but takes the others
+	}
+}
+
+// setting is what aura-mcp tells an agent about one option of the settings window.
+type setting struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Value any    `json:"value"`
+}
+
+// settings lists the options that the settings window has now, with their values.
+func (d *desktop) settings(search string) (list []setting) {
+	d.Helper()
+	p := filepath.Join(d.home, ".config/aura/mcp")
+	d.must(os.MkdirAll(filepath.Dir(p), 0o755))
+	d.must(os.WriteFile(p, []byte("access = full\n"), 0o644))
+	d.must(json.Unmarshal([]byte(d.mcp("settings_list", map[string]any{"search": search})), &list))
+	return list
+}
+
+// mcp calls one tool of aura-mcp and returns its text.
+func (d *desktop) mcp(tool string, args map[string]any) string {
+	d.Helper()
+	c := exec.Command("aura-mcp")
+	in, err := c.StdinPipe()
+	d.must(err)
+	out, err := c.StdoutPipe()
+	d.must(err)
+	d.must(c.Start())
+	defer func() { in.Close(); c.Wait() }()
+	send := json.NewEncoder(in)
+	send.Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
+		"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "scenario", "version": "1"}}})
+	send.Encode(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+	for r := json.NewDecoder(out); ; {
+		var a struct {
+			ID     int
+			Error  *struct{ Message string }
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if err := r.Decode(&a); err != nil {
+			d.Fatalf("aura-mcp %s: %v", tool, err)
+		}
+		if a.ID != 2 {
+			continue
+		}
+		if a.Error != nil || a.Result.IsError || len(a.Result.Content) == 0 {
+			d.Fatalf("aura-mcp %s: %+v", tool, a)
+		}
+		return a.Result.Content[0].Text
+	}
+}
+
+// device is a real one of the X server. The server of the tests has no driver, so give adds the properties that
+// the libinput driver would have made, and enable is like plugging it in.
+type device struct {
+	d  *desktop
+	op byte
+	id byte
+}
+
+// mouse is the only pointer that is not of the server itself.
+func (d *desktop) mouse() device {
+	d.Helper()
+	r, err := xproto.QueryExtension(d.X.Conn, 15, "XInputExtension").Reply()
+	d.must(err)
+	out, err := exec.Command("xinput", "list", "--id-only", "Xvfb mouse").Output()
+	d.must(err)
+	id, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	d.must(err)
+	return device{d, r.MajorOpcode, byte(id)}
+}
+
+func (v device) request(minor byte, reply bool, body []byte) ([]byte, error) {
+	buf := append([]byte{v.op, minor, 0, 0}, body...)
+	xgb.Put16(buf[2:], uint16(len(buf)/4))
+	ck := v.d.X.Conn.NewCookie(true, reply)
+	v.d.X.Conn.NewRequest(buf, ck)
+	if !reply {
+		return nil, ck.Check()
+	}
+	return ck.Reply()
+}
+
+// give sets a property: a float32, or a bool.
+func (v device) give(property string, value any) {
+	v.d.Helper()
+	b := make([]byte, 20)
+	xgb.Put32(b, uint32(v.d.X.Atom(property)))
+	xgb.Put32(b[4:], uint32(xproto.AtomInteger))
+	b[8], b[9] = v.id, 8
+	xgb.Put32(b[12:], 1)
+	switch x := value.(type) {
+	case float32:
+		xgb.Put32(b[4:], uint32(v.d.X.Atom("FLOAT")))
+		b[9] = 32
+		xgb.Put32(b[16:], math.Float32bits(x))
+	case bool:
+		if x {
+			b[16] = 1
+		}
+	default:
+		v.d.Fatalf("a property cannot be %T", value)
+	}
+	_, err := v.request(37, false, b)
+	v.d.must(err)
+}
+
+// has reads a property: a float32, a bool, or nil if there is none.
+func (v device) has(property string) any {
+	v.d.Helper()
+	b := make([]byte, 20)
+	xgb.Put32(b, uint32(v.d.X.Atom(property)))
+	xgb.Put32(b[12:], 1)
+	b[16] = v.id
+	r, err := v.request(39, true, b)
+	v.d.must(err)
+	switch {
+	case len(r) < 36 || xgb.Get32(r[16:]) != 1:
+		return nil
+	case r[20] == 32:
+		return math.Float32frombits(binary.LittleEndian.Uint32(r[32:]))
+	default:
+		return r[32] != 0
+	}
+}
+
+// plug takes the device out and puts it in again.
+func (v device) plug() {
+	v.d.Helper()
+	id := strconv.Itoa(int(v.id))
+	v.d.must(errors.Join(desk.Run("xinput", "disable", id), desk.Run("xinput", "enable", id)))
+}

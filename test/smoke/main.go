@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"flag"
@@ -20,20 +19,14 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb/xproto"
-	"github.com/jezek/xgb/xtest"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/notice"
-	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/test/desk"
 )
 
 type tester struct {
-	x      *ui.X
-	out    string
+	*desk.Screen
 	failed int
-	shots  int
-	first  xproto.Keycode
-	keys   []xproto.Keysym
-	per    int
 }
 
 func main() {
@@ -45,22 +38,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "smoke types and clicks on the screen of DISPLAY. Use -yes on a test screen.")
 		os.Exit(2)
 	}
-	x, err := ui.Open()
+	d, err := desk.Open(*out)
 	if err != nil {
 		fmt.Println("FAIL the screen:", err)
 		os.Exit(1)
 	}
-	xtest.Init(x.Conn)
-	x.Events()
-	t := &tester{x: x, out: *out}
-	s := xproto.Setup(x.Conn)
-	t.first = s.MinKeycode
-	m, err := xproto.GetKeyboardMapping(x.Conn, s.MinKeycode, byte(s.MaxKeycode-s.MinKeycode+1)).Reply()
-	if err != nil {
-		fmt.Println("FAIL the keyboard:", err)
-		os.Exit(1)
-	}
-	t.keys, t.per = m.Keysyms, int(m.KeysymsPerKeycode)
+	t := &tester{Screen: d}
 	if *login != "" {
 		t.login(*login)
 	} else {
@@ -74,21 +57,21 @@ func main() {
 
 // login goes through the login window into a session.
 func (t *tester) login(password string) {
-	t.check("login window", func() error { return t.shows("aura-greeter", "login") })
+	t.check("login window", func() error { return t.Shows("aura-greeter", "login") })
 	t.check("login with a wrong password", func() error {
-		t.typeText("no-" + password)
-		t.key("Return")
+		t.Type("no-" + password)
+		t.Key("Return")
 		time.Sleep(4 * time.Second) // PAM lets everybody wait
-		if len(t.windows("aura-greeter")) == 0 {
+		if len(t.Windows("aura-greeter")) == 0 {
 			return errors.New("the login window is gone")
 		}
-		t.picture("login wrong")
+		t.Picture("login wrong")
 		return nil
 	})
 	t.check("login", func() error {
-		t.typeText(password)
-		t.key("Return")
-		if err := t.gone("aura-greeter"); err != nil {
+		t.Type(password)
+		t.Key("Return")
+		if err := t.Gone("aura-greeter"); err != nil {
 			return err
 		}
 		return t.dock()
@@ -97,14 +80,14 @@ func (t *tester) login(password string) {
 
 // dock shows it: it hides at the left edge.
 func (t *tester) dock() error {
-	g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(t.x.Root)).Reply()
+	g, err := xproto.GetGeometry(t.X.Conn, xproto.Drawable(t.X.Root)).Reply()
 	if err != nil {
 		return err
 	}
-	t.fake(xproto.MotionNotify, 0, 200, int(g.Height)/2)
-	t.fake(xproto.MotionNotify, 0, 0, int(g.Height)/2)
-	defer t.fake(xproto.MotionNotify, 0, int(g.Width)/2, int(g.Height)/2)
-	return t.shows("aura-dock", "")
+	t.Move(200, int(g.Height)/2)
+	t.Move(0, int(g.Height)/2)
+	defer t.Move(int(g.Width)/2, int(g.Height)/2)
+	return t.Shows("aura-dock", "")
 }
 
 func (t *tester) all() {
@@ -117,32 +100,32 @@ func (t *tester) all() {
 	t.check("dock", t.dock)
 	t.check("light with sound", t.light)
 	t.check("desktop menu", func() error {
-		t.click(300, 300, 3) // away from the dock
-		defer t.key("Escape")
-		return t.shows("aura-menu", "")
+		t.Click(300, 300, 3) // away from the dock
+		defer t.Key("Escape")
+		return t.Shows("aura-menu", "")
 	})
 	t.check("search by hotkey", func() error {
-		t.key("Alt", "space")
-		defer t.key("Escape")
-		return t.shows("aura-run", "")
+		t.Key("Alt", "space")
+		defer t.Key("Escape")
+		return t.Shows("aura-run", "")
 	})
 	t.check("search starts a program", func() error {
-		if err := run("aura-run", "-show"); err != nil {
+		if err := desk.Run("aura-run", "-show"); err != nil {
 			return err
 		}
-		if err := t.shows("aura-run", ""); err != nil {
+		if err := t.Shows("aura-run", ""); err != nil {
 			return err
 		}
-		t.typeText("calculator")
+		t.Type("calculator")
 		time.Sleep(300 * time.Millisecond)
-		t.key("Return")
-		if err := t.shows("aura-calc", ""); err != nil {
+		t.Key("Return")
+		if err := t.Shows("aura-calc", ""); err != nil {
 			return err
 		}
-		t.typeText("6*7")
-		t.key("Return")
-		t.key("Control", "q")
-		return t.gone("aura-calc")
+		t.Type("6*7")
+		t.Key("Return")
+		t.Key("Control", "q")
+		return t.Gone("aura-calc")
 	})
 	t.check("calculator without a window", func() error {
 		b, err := exec.Command("aura-calc", "2(3+4)+10%").CombinedOutput()
@@ -152,59 +135,59 @@ func (t *tester) all() {
 		return nil
 	})
 	t.check("notepad saves a file", func() error {
-		return t.with("aura-notes", nil, func() error {
-			t.typeText("hello server")
-			t.key("Control", "s")
-			if err := t.shows("aura-files", ""); err != nil {
+		return t.With("aura-notes", nil, func() error {
+			t.Type("hello server")
+			t.Key("Control", "s")
+			if err := t.Shows("aura-files", ""); err != nil {
 				return err
 			}
-			t.typeText("smoke")
-			t.key("Return")
-			return until("the file was not written", func() bool {
+			t.Type("smoke")
+			t.Key("Return")
+			return desk.Until("the file was not written", func() bool {
 				b, _ := os.ReadFile(filepath.Join(docs, "smoke.txt"))
 				return string(b) == "hello server"
 			})
 		})
 	})
 	t.check("notepad remembers", func() error {
-		return t.with("aura-notes", nil, func() error {
-			return until("the tab is lost", func() bool { return strings.Contains(t.title("aura-notes"), "smoke.txt") })
+		return t.With("aura-notes", nil, func() error {
+			return desk.Until("the tab is lost", func() bool { return strings.Contains(t.Title("aura-notes"), "smoke.txt") })
 		})
 	})
 	t.check("files, and a second window", func() error {
-		return t.with("aura-files", []string{docs}, func() error {
-			t.key("Control", "n")
-			defer run("pkill", "-f", "aura-files|aura files")
-			return until("no second window", func() bool { return len(t.windows("aura-files")) == 2 })
+		return t.With("aura-files", []string{docs}, func() error {
+			t.Key("Control", "n")
+			defer desk.Run("pkill", "-f", "aura-files|aura files")
+			return desk.Until("no second window", func() bool { return len(t.Windows("aura-files")) == 2 })
 		})
 	})
 	t.check("pictures", func() error {
-		return t.with("aura-view", []string{picture}, func() error {
-			return until("the picture is not shown", func() bool { return strings.Contains(t.title("aura-view"), "picture.png") })
+		return t.With("aura-view", []string{picture}, func() error {
+			return desk.Until("the picture is not shown", func() bool { return strings.Contains(t.Title("aura-view"), "picture.png") })
 		})
 	})
 	t.check("settings, only once", func() error {
-		return t.with("aura-settings", nil, func() error {
-			first := t.windows("aura-settings")[0]
-			t.x.Ask(first, "WM_CHANGE_STATE", 3) // minimize
-			if err := until("it is not minimized", func() bool { return t.x.HasAtom(first, "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN") }); err != nil {
+		return t.With("aura-settings", nil, func() error {
+			first := t.Windows("aura-settings")[0]
+			t.X.Ask(first, "WM_CHANGE_STATE", 3) // minimize
+			if err := desk.Until("it is not minimized", func() bool { return t.X.HasAtom(first, "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN") }); err != nil {
 				return err
 			}
-			if err := run("aura-settings", "-page", "Dock"); err != nil {
+			if err := desk.Run("aura-settings", "-page", "Dock"); err != nil {
 				return err
 			}
-			if n := len(t.windows("aura-settings")); n != 1 {
+			if n := len(t.Windows("aura-settings")); n != 1 {
 				return fmt.Errorf("%d windows", n)
 			}
-			return until("it is not in front", func() bool {
-				v := t.x.Prop32(t.x.Root, "_NET_ACTIVE_WINDOW")
+			return desk.Until("it is not in front", func() bool {
+				v := t.X.Prop32(t.X.Root, "_NET_ACTIVE_WINDOW")
 				return len(v) > 0 && v[0] == uint32(first)
 			})
 		})
 	})
 	for _, p := range []string{"Look", "Dock", "Panel", "Notifications", "Search and windows", "Screens", "Aura", "Voice", "Hotkeys", "Keyboard", "Mouse and touchpad", "Power and lock", "Login"} {
 		t.check("settings, "+p, func() error {
-			return t.with("aura-settings", []string{"-page", p}, func() error { return nil })
+			return t.With("aura-settings", []string{"-page", p}, func() error { return nil })
 		})
 	}
 	t.check("notification", func() error {
@@ -218,30 +201,30 @@ func (t *tester) all() {
 		if err != nil {
 			return err
 		}
-		return t.shows("aura-notify", "")
+		return t.Shows("aura-notify", "")
 	})
 	t.check("ring", func() error {
-		if err := run("aura-ring", "-show"); err != nil {
+		if err := desk.Run("aura-ring", "-show"); err != nil {
 			return err
 		}
-		defer t.key("Escape")
-		return t.shows("aura-ring", "")
+		defer t.Key("Escape")
+		return t.Shows("aura-ring", "")
 	})
 	t.check("clipboard history", func() error {
-		if err := run("aura-clip", "-show"); err != nil {
+		if err := desk.Run("aura-clip", "-show"); err != nil {
 			return err
 		}
-		defer t.key("Escape")
-		return t.shows("aura-clip", "")
+		defer t.Key("Escape")
+		return t.Shows("aura-clip", "")
 	})
 	t.check("window switcher", func() error {
-		return t.with("aura-calc", nil, func() error {
-			return t.with("aura-view", []string{picture}, func() error {
-				if err := run("aura-switch", "-show"); err != nil {
+		return t.With("aura-calc", nil, func() error {
+			return t.With("aura-view", []string{picture}, func() error {
+				if err := desk.Run("aura-switch", "-show"); err != nil {
 					return err
 				}
-				defer t.key("Escape")
-				return t.shows("aura-switch", "")
+				defer t.Key("Escape")
+				return t.Shows("aura-switch", "")
 			})
 		})
 	})
@@ -253,7 +236,7 @@ func (t *tester) all() {
 		}
 		defer cmd.Wait()
 		defer cmd.Process.Kill() // it stays for a minute, to have the picture in the clipboard
-		if err := until("no picture was written", func() bool { i, err := os.Stat(p); return err == nil && i.Size() > 0 }); err != nil {
+		if err := desk.Until("no picture was written", func() bool { i, err := os.Stat(p); return err == nil && i.Size() > 0 }); err != nil {
 			return err
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -263,7 +246,7 @@ func (t *tester) all() {
 		}
 		defer f.Close()
 		c, err := png.DecodeConfig(f)
-		if g, _ := xproto.GetGeometry(t.x.Conn, xproto.Drawable(t.x.Root)).Reply(); err == nil && g != nil && (c.Width != int(g.Width) || c.Height != int(g.Height)) {
+		if g, _ := xproto.GetGeometry(t.X.Conn, xproto.Drawable(t.X.Root)).Reply(); err == nil && g != nil && (c.Width != int(g.Width) || c.Height != int(g.Height)) {
 			err = fmt.Errorf("it is %dx%d", c.Width, c.Height)
 		}
 		return err
@@ -287,12 +270,12 @@ func (t *tester) light() error {
 	}
 	defer cmd.Wait()
 	defer cmd.Process.Kill()
-	g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(t.x.Root)).Reply()
+	g, err := xproto.GetGeometry(t.X.Conn, xproto.Drawable(t.X.Root)).Reply()
 	if err != nil {
 		return err
 	}
-	err = until("no light at the edge", func() bool {
-		img, n := t.grab(image.Rect(0, int(g.Height)-6, int(g.Width), int(g.Height))), 0
+	err = desk.Until("no light at the edge", func() bool {
+		img, n := t.Grab(image.Rect(0, int(g.Height)-6, int(g.Width), int(g.Height))), 0
 		for i := 0; i < len(img.Pix); i += 4 {
 			if a, b, c := int(img.Pix[i]), int(img.Pix[i+1]), int(img.Pix[i+2]); max(a, b, c)-min(a, b, c) > 50 {
 				n++
@@ -300,7 +283,7 @@ func (t *tester) light() error {
 		}
 		return n > 200
 	})
-	t.picture("light")
+	t.Picture("light")
 	return err
 }
 
@@ -331,238 +314,11 @@ func (t *tester) check(name string, do func() error) {
 	if err != nil {
 		t.failed++
 		fmt.Printf("FAIL %s: %v\n", name, err)
-		t.picture("FAIL " + name)
+		t.Picture("FAIL " + name)
 	} else {
 		fmt.Println("ok   " + name)
 	}
 	time.Sleep(200 * time.Millisecond)
-}
-
-// with starts a program, waits for its window, and ends it afterwards.
-func (t *tester) with(name string, args []string, do func() error) error {
-	var said bytes.Buffer
-	cmd := exec.Command(name, args...)
-	cmd.Stderr = &said
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	ended := make(chan error, 1)
-	go func() { ended <- cmd.Wait() }()
-	err := t.shows(name, strings.Join(append([]string{name}, args...), " "))
-	if err == nil {
-		err = do()
-	}
-	select {
-	case e := <-ended:
-		err = errors.Join(err, fmt.Errorf("it ended by itself: %v: %s", e, tail(said.String())))
-	default:
-		cmd.Process.Signal(os.Interrupt)
-		select {
-		case <-ended:
-		case <-time.After(2 * time.Second):
-			cmd.Process.Kill()
-			<-ended
-		}
-	}
-	return errors.Join(err, t.gone(name))
-}
-
-// shows waits for a window of a program with something drawn in it.
-func (t *tester) shows(class, name string) error {
-	if err := until("no window of "+class, func() bool { return len(t.windows(class)) > 0 }); err != nil {
-		return err
-	}
-	err := until("the window of "+class+" is empty", func() bool {
-		for _, w := range t.windows(class) {
-			if t.drawn(w) {
-				return true
-			}
-		}
-		return false
-	})
-	time.Sleep(400 * time.Millisecond) // for the picture, and until it takes keys
-	if name == "" {
-		name = class
-	}
-	t.picture(name)
-	return err
-}
-
-func (t *tester) gone(class string) error {
-	return until("the window of "+class+" stays", func() bool { return len(t.windows(class)) == 0 })
-}
-
-func until(problem string, ok func() bool) error {
-	for range 80 {
-		if ok() {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return errors.New(problem)
-}
-
-// windows lists the visible ones of a program that are big enough to be used.
-func (t *tester) windows(class string) (list []xproto.Window) {
-	var walk func(w xproto.Window, depth int)
-	walk = func(w xproto.Window, depth int) {
-		r, err := xproto.QueryTree(t.x.Conn, w).Reply()
-		if err != nil {
-			return
-		}
-		for _, c := range r.Children {
-			a, err := xproto.GetWindowAttributes(t.x.Conn, c).Reply()
-			if err != nil || a.MapState != xproto.MapStateViewable {
-				continue
-			}
-			g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(c)).Reply()
-			if err == nil && g.Width > 20 && g.Height > 20 && strings.HasPrefix(string(t.x.Prop(c, "WM_CLASS", 64)), class+"\x00") {
-				list = append(list, c)
-			} else if depth < 3 {
-				walk(c, depth+1)
-			}
-		}
-	}
-	walk(t.x.Root, 0)
-	return list
-}
-
-func (t *tester) title(class string) string {
-	for _, w := range t.windows(class) {
-		if s := string(t.x.Prop(w, "_NET_WM_NAME", 256)); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
-// drawn tells whether a window has more than a few colours.
-func (t *tester) drawn(w xproto.Window) bool {
-	g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(w)).Reply()
-	if err != nil {
-		return false
-	}
-	p, err := xproto.TranslateCoordinates(t.x.Conn, w, t.x.Root, 0, 0).Reply()
-	if err != nil {
-		return false
-	}
-	img := t.grab(image.Rect(int(p.DstX), int(p.DstY), int(p.DstX)+int(g.Width), int(p.DstY)+int(g.Height)))
-	seen := map[color.RGBA]bool{}
-	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
-		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
-			if seen[img.RGBAAt(x, y)] = true; len(seen) > 12 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (t *tester) grab(r image.Rectangle) *image.RGBA {
-	g, err := xproto.GetGeometry(t.x.Conn, xproto.Drawable(t.x.Root)).Reply()
-	if err != nil {
-		return image.NewRGBA(image.Rectangle{})
-	}
-	r = r.Intersect(image.Rect(0, 0, int(g.Width), int(g.Height)))
-	img := image.NewRGBA(r)
-	if r.Empty() {
-		return img
-	}
-	b, err := xproto.GetImage(t.x.Conn, xproto.ImageFormatZPixmap, xproto.Drawable(t.x.Root), int16(r.Min.X), int16(r.Min.Y), uint16(r.Dx()), uint16(r.Dy()), ^uint32(0)).Reply()
-	if err != nil || len(b.Data) < len(img.Pix) {
-		return img
-	}
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = b.Data[i+2], b.Data[i+1], b.Data[i], 255
-	}
-	return img
-}
-
-func (t *tester) picture(name string) {
-	if t.out == "" {
-		return
-	}
-	t.shots++
-	name = strings.Map(func(r rune) rune {
-		if r == '/' || r == ' ' || r == ',' {
-			return '-'
-		}
-		return r
-	}, name)
-	if f, err := os.Create(filepath.Join(t.out, fmt.Sprintf("%02d-%s.png", t.shots, name))); err == nil {
-		png.Encode(f, t.grab(image.Rect(0, 0, 1<<15, 1<<15)))
-		f.Close()
-	}
-}
-
-var names = map[string]xproto.Keysym{"Control": 0xffe3, "Shift": 0xffe1, "Alt": 0xffe9, "Return": 0xff0d, "Escape": 0xff1b, "space": ' '}
-
-func (t *tester) find(s xproto.Keysym) (code byte, shift bool) {
-	for level := range 2 {
-		for i := 0; i*t.per+level < len(t.keys); i++ {
-			if t.keys[i*t.per+level] == s {
-				return byte(t.first) + byte(i), level == 1
-			}
-		}
-	}
-	return 0, false
-}
-
-func (t *tester) fake(kind, code byte, x, y int) {
-	xtest.FakeInputChecked(t.x.Conn, kind, code, 0, t.x.Root, int16(x), int16(y), 0).Check()
-	time.Sleep(8 * time.Millisecond)
-}
-
-// key holds the keys in this order and lets them go in the other one.
-func (t *tester) key(keys ...string) {
-	var held []byte
-	for _, k := range keys {
-		s, ok := names[k]
-		if !ok {
-			s = xproto.Keysym(k[0])
-		}
-		if c, _ := t.find(s); c != 0 {
-			held = append(held, c)
-			t.fake(xproto.KeyPress, c, 0, 0)
-		}
-	}
-	for i := len(held) - 1; i >= 0; i-- {
-		t.fake(xproto.KeyRelease, held[i], 0, 0)
-	}
-}
-
-func (t *tester) typeText(s string) {
-	for _, r := range s {
-		c, shift := t.find(xproto.Keysym(r))
-		if shift {
-			h, _ := t.find(names["Shift"])
-			t.fake(xproto.KeyPress, h, 0, 0)
-		}
-		t.fake(xproto.KeyPress, c, 0, 0)
-		t.fake(xproto.KeyRelease, c, 0, 0)
-		if shift {
-			h, _ := t.find(names["Shift"])
-			t.fake(xproto.KeyRelease, h, 0, 0)
-		}
-	}
-}
-
-func (t *tester) click(x, y int, button byte) {
-	t.fake(xproto.MotionNotify, 0, x, y)
-	t.fake(xproto.ButtonPress, button, 0, 0)
-	t.fake(xproto.ButtonRelease, button, 0, 0)
-}
-
-func run(name string, args ...string) error {
-	if b, err := exec.Command(name, args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("%s: %v: %s", name, err, tail(string(b)))
-	}
-	return nil
-}
-
-func tail(s string) string {
-	s = strings.TrimSpace(s)
-	return s[max(0, len(s)-300):]
 }
 
 func drawPicture(path string) {

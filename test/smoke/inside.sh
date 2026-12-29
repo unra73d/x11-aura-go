@@ -53,10 +53,8 @@ if command -v pipewire-pulse && command -v pactl; then
 	pactl load-module module-null-sink sink_name=test && pactl set-default-sink test
 fi >/dev/null 2>&1
 aura-session & sleep 6; timeout 240 /in/smoke -yes -out /out' 2>/tmp/session.log
-Xvfb :6 -screen 0 1280x800x24 >/dev/null 2>&1 &
-sleep 1
-AURA_TEST_DISPLAY=:6 AURA_WM=$(command -v aura-wm) /in/wm.test -test.v -test.run Screen >/out/wm.log 2>&1
-sed -n "s/^ *--- PASS: TestScreen\/\([^ ]*\).*/ok windows: \1/p; s/^ *--- FAIL: TestScreen\/\([^ ]*\).*/FAIL windows: \1/p; s/^panic/FAIL &/p" /out/wm.log
+AURA_SCENARIOS=1 AURA_OUT=/out/windows /in/scenarios -test.v -test.run Windows >/out/wm.log 2>&1
+sed -n "s/^ *--- PASS: TestWindows\/\([^ ]*\).*/ok windows: \1/p; s/^ *--- FAIL: TestWindows\/\([^ ]*\).*/FAIL windows: \1/p; s/^panic/FAIL &/p" /out/wm.log
 echo "PROCESSES $(ps -C aura,aura-session,aura-wm,xcompmgr -o comm= | sort | uniq -c | tr -s ' \n' ' ')"
 grep -iE 'panic|goroutine|SIGSEGV|not found|error' /tmp/session.log | sort | uniq -c | sort -rn | head -8 | sed 's/^ */LOG /'
 S

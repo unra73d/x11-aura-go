@@ -77,17 +77,10 @@ func (c *Config) pointerWants() pointerWants {
 	}
 }
 
-// pointerDevice is the part of XInput the session needs to set pointers.
-type pointerDevice interface {
-	Pointers() ([]ui.Pointer, error)
-	SetSpeed(dev byte, speed float32) error
-	SetBool(dev byte, property string, on bool) error
-}
-
 // pointers sets the speed and other settings of mice and touchpads, also of those that are plugged in later.
 type pointers struct {
 	x    *ui.X
-	xi   pointerDevice
+	xi   *ui.XInput
 	want pointerWants
 	set  chan pointerWants
 }

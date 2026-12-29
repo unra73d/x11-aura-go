@@ -49,15 +49,9 @@ func ThemeUsers() (list []string) {
 	return list
 }
 
-// InTest tells that this is a test, which must not reach the programs of the user.
-func InTest() bool { return strings.HasSuffix(os.Args[0], ".test") }
-
 // Reload makes running programs with these names, such as aura-files, read their config again.
 // Most parts of the desktop share one process, which reads all of it.
 func Reload(names ...string) {
-	if InTest() {
-		return
-	}
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, d := range dirs {
 		st, err := os.Stat(d)

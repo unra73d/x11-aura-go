@@ -16,7 +16,7 @@ mkdir -p "$work/in/root"
 cp "$deb" "$work/in/aura.deb"
 dpkg-deb -x "$deb" "$work/in/root"
 CGO_ENABLED=0 go build -trimpath -o "$work/in/smoke" ./test/smoke
-CGO_ENABLED=0 go test -c -trimpath -o "$work/in/wm.test" ./internal/wm
+CGO_ENABLED=0 go test -c -trimpath -o "$work/in/scenarios" ./test/scenario
 cp test/smoke/inside.sh "$work/in/"
 one() {
 	local name=${1##*/}

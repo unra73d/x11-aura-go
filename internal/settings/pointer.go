@@ -26,22 +26,8 @@ type pointerDevice struct {
 	props           map[string]pointerBool
 }
 
-// pointerAPI is the part of XInput that reads pointer settings.
-type pointerAPI interface {
-	Pointers() ([]ui.Pointer, error)
-	Bool(dev byte, property string) (bool, bool, error)
-	Speed(dev byte) (float32, bool, error)
-	SpeedDefault(dev byte) (float32, bool, error)
-}
-
-// detectPointers is replaceable in tests, which must not look at the devices of the computer.
-var detectPointers = xPointers
-
 // xPointers reads the pointers over XInput. Without an X connection it opens one of its own.
 func xPointers(x *ui.X) ([]pointerDevice, error) {
-	if conf.InTest() { // tests replace detectPointers when they want devices
-		return nil, nil
-	}
 	own := false
 	if x == nil {
 		var err error
@@ -63,7 +49,7 @@ func xPointers(x *ui.X) ([]pointerDevice, error) {
 var pointerProperties = []string{ui.PropNaturalScrolling, ui.PropLeftHanded, ui.PropTapping, ui.PropDisableWhileTyping}
 
 // readPointers reads the settings of every pointer, skipping what a device does not have.
-func readPointers(xi pointerAPI) ([]pointerDevice, error) {
+func readPointers(xi *ui.XInput) ([]pointerDevice, error) {
 	list, err := xi.Pointers()
 	if err != nil {
 		return nil, err
@@ -190,7 +176,7 @@ func pointerOptions(t *trial) []option {
 	if t != nil {
 		x = t.x
 	}
-	devices, err := detectPointers(x)
+	devices, err := xPointers(x)
 	if err != nil {
 		devices = nil
 	}

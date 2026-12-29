@@ -1,0 +1,5 @@
+# The system in which test/run.sh runs the scenarios.
+FROM docker.io/library/debian:13
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+		xvfb xcompmgr dbus x11-xkb-utils xinput procps fonts-dejavu-core shared-mime-info \
+	&& rm -rf /var/lib/apt/lists/* && mkdir -m 1777 -p /tmp/.X11-unix

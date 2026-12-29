@@ -456,9 +456,6 @@ func save(file string, change func(*conf.File), quiet bool) error {
 
 // reloadSession asks the session to apply its config and the theme.
 func reloadSession() error {
-	if conf.InTest() {
-		return nil // a test must not reach the session of the user
-	}
 	out, err := exec.Command("aura-session", "reload").CombinedOutput()
 	if err != nil && !strings.Contains(string(out), "not running") {
 		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
