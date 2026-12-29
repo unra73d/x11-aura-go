@@ -89,20 +89,66 @@ func (w *window) draw() {
 	w.x.Put(w.win, w.gc, img)
 }
 
+// navView is the part of the sidebar where the pages are.
+func (w *window) navView() image.Rectangle {
+	h := max(0, w.size.Y-navTop-navFoot)
+	return image.Rect(0, navTop, navW, navTop+h)
+}
+
+func (w *window) navHeight() int { return len(w.pages) * navRowH }
+
+// navRow is where page i is drawn, as the sidebar is scrolled now.
+func (w *window) navRow(i int) image.Rectangle {
+	y := navTop - w.navScroll + i*navRowH
+	return image.Rect(12, y, navW-12, y+navRowH-3)
+}
+
+func (w *window) clampNav() {
+	w.navScroll = max(0, min(w.navScroll, w.navHeight()-w.navView().Dy()))
+}
+
+func (w *window) scrollNav(by int) {
+	w.navScroll += by
+	w.clampNav()
+}
+
+// keepNavSeen scrolls the sidebar so that the chosen page is visible.
+func (w *window) keepNavSeen() {
+	v := w.navView()
+	y, h := w.page*navRowH, navRowH-3
+	margin := min(10, max(0, (v.Dy()-h)/2))
+	w.navScroll = max(min(w.navScroll, y-margin), y+h-v.Dy()+margin)
+	w.clampNav()
+}
+
+func (w *window) overNav(p image.Point) bool {
+	return p.In(image.Rect(0, 0, navW, w.size.Y))
+}
+
 func (w *window) drawNav(img *image.RGBA) {
 	ui.RoundRect(img, image.Rect(0, 0, navW, w.size.Y), 0, ui.Fade(w.Text, 0x0c))
 	w.drawField(img, image.Rect(12, 14, navW-12, 50), &w.search, "Search")
-	h := min(42, (w.size.Y-72)/len(w.pages))
+	v := w.navView()
+	w.clampNav()
+	part := img.SubImage(v).(*image.RGBA)
+	from := w.Count()
 	for i, p := range w.pages {
-		r := image.Rect(12, 62+i*h, navW-12, 62+i*h+h-3)
+		r := w.navRow(i)
+		if !r.Overlaps(v) {
+			continue
+		}
 		hover := w.Spot(r, func() { w.open(i) })
 		if i == w.page && len(w.search.Text) == 0 {
-			ui.RoundRect(img, r, 8, w.Highlight)
-			ui.RoundRect(img, image.Rect(r.Min.X, r.Min.Y+9, r.Min.X+3, r.Max.Y-9), 1.5, w.Accent)
+			ui.RoundRect(part, r, 8, w.Highlight)
+			ui.RoundRect(part, image.Rect(r.Min.X, r.Min.Y+9, r.Min.X+3, r.Max.Y-9), 1.5, w.Accent)
 		} else if hover {
-			ui.RoundRect(img, r, 8, ui.Fade(w.Highlight, w.Highlight.A/2))
+			ui.RoundRect(part, r, 8, ui.Fade(w.Highlight, w.Highlight.A/2))
 		}
-		w.Thin.Left(img, p.name, r.Min.X+16, (r.Min.Y+r.Max.Y)/2, textPx, w.Text)
+		w.Thin.Left(part, p.name, r.Min.X+16, (r.Min.Y+r.Max.Y)/2, textPx, w.Text)
+	}
+	w.ClipSpots(from, v)
+	if h := w.navHeight(); v.Dy() > 0 && h > v.Dy() {
+		w.bar(img, image.Rect(navW-8, v.Min.Y+4, navW-4, v.Max.Y-4), w.navScroll, v.Dy(), h)
 	}
 }
 

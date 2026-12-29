@@ -20,6 +20,9 @@ import (
 const (
 	winW, winH = 940, 680
 	navW       = 210
+	navRowH    = 42
+	navTop     = 62
+	navFoot    = 10
 	headH      = 64
 	pageW      = 780 // the page is not wider than this
 	margin     = 24
@@ -50,16 +53,17 @@ type window struct {
 	posts chan func()
 	dirty bool
 
-	pages    []page
-	page     int
-	rows     []row
-	places   []image.Rectangle // of the rows, as they were drawn
-	controls []image.Rectangle // of their values
-	sel      int
-	over     int // the row under the pointer, or -1
-	scroll   int
-	search   ui.Field
-	other    ui.Field // the same keys in the other keyboard layout
+	pages     []page
+	page      int
+	rows      []row
+	places    []image.Rectangle // of the rows, as they were drawn
+	controls  []image.Rectangle // of their values
+	sel       int
+	over      int // the row under the pointer, or -1
+	scroll    int
+	navScroll int
+	search    ui.Field
+	other     ui.Field // the same keys in the other keyboard layout
 
 	popup   popup
 	control image.Rectangle // what the popup belongs to
@@ -269,6 +273,7 @@ func (w *window) open(page int) {
 		screens.Probe(w.x)
 	}
 	w.build()
+	w.keepNavSeen()
 }
 
 // --- what the window says ---
@@ -516,7 +521,11 @@ func (w *window) handle(ev xgb.Event) bool {
 			if s, ok := w.popup.(scroller); ok {
 				s.wheel(w, by*3)
 			} else if w.popup == nil {
-				w.scroll += by * 60
+				if w.overNav(w.mouse) {
+					w.scrollNav(by * 60)
+				} else {
+					w.scroll += by * 60
+				}
 			}
 		}
 	case xproto.ButtonReleaseEvent:
