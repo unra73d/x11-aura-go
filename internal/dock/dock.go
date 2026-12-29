@@ -46,6 +46,7 @@ type Dock struct {
 	p    *part.Part
 	x    *ui.X
 	xkb  *ui.Xkb
+	xi   *ui.XInput
 	cfg  *Config
 	path string
 
@@ -73,9 +74,10 @@ type Dock struct {
 	previewWant  *Item
 	thumbs       map[xproto.Window]*image.RGBA
 
-	hover int
-	group int
-	menu  *Menu // nil when closed
+	hover     int
+	group     int
+	lastWheel time.Time
+	menu      *Menu // nil when closed
 
 	wifi     wifiState
 	wifiSeen wifiLook
@@ -101,6 +103,9 @@ func newDock(p *part.Part, cfg *Config, path string) (*Dock, error) {
 		volumeT: newTimer(), previewT: newTimer(), thumbs: map[xproto.Window]*image.RGBA{}, posts: make(chan func())}
 	if d.xkb, err = ui.NewXkb(c); err != nil {
 		log.Print("keyboard widget disabled: ", err)
+	}
+	if d.xi, err = ui.NewXInput(x); err != nil {
+		log.Print("wheel direction disabled: ", err)
 	}
 	if x.HasRandr {
 		randr.SelectInput(c, x.Root, randr.NotifyMaskScreenChange)
@@ -879,6 +884,18 @@ func (d *Dock) click(e xproto.ButtonPressEvent) {
 	d.press(it, byte(e.Detail), e.Time)
 }
 
+// hand is the direction of the hand on the wheel: 1 for up, -1 for down, and 0 for any other button.
+// It follows the natural scrolling setting of the slave device that sent the step.
+func (d *Dock) hand(button byte) int {
+	if button != 4 && button != 5 {
+		return 0
+	}
+	if (button == 4) != d.xi.Natural() {
+		return 1
+	}
+	return -1
+}
+
 // press does what a mouse button does on an item.
 func (d *Dock) press(it *Item, button byte, t xproto.Timestamp) {
 	if button == 3 || (button == 1 && it.widget == "wifi") {
@@ -893,8 +910,12 @@ func (d *Dock) press(it *Item, button byte, t xproto.Timestamp) {
 		}
 		return
 	case "keyboard":
-		if n := len(d.x.Layouts()); button == 1 && n > 0 && d.xkb != nil {
-			d.xkb.Lock((d.group + 1) % n)
+		if button == 1 {
+			if n := len(d.x.Layouts()); n > 0 && d.xkb != nil {
+				d.xkb.Lock((d.group + 1) % n)
+			}
+		} else if dir := d.hand(button); dir != 0 {
+			d.scrollLayout(dir)
 		}
 		return
 	case "volume":
@@ -926,6 +947,24 @@ func (d *Dock) press(it *Item, button byte, t xproto.Timestamp) {
 		case button == 1:
 			d.x.Ask(d.active, "WM_CHANGE_STATE", 3) // iconify
 		}
+	}
+}
+
+// scrollLayout goes to the next layout when the hand goes down and to the one before when it goes up.
+// Steps of one quick swipe switch it only once.
+func (d *Dock) scrollLayout(dir int) {
+	if d.xkb == nil {
+		return
+	}
+	now := time.Now()
+	if !d.lastWheel.IsZero() && now.Sub(d.lastWheel) < 200*time.Millisecond {
+		d.lastWheel = now
+		return
+	}
+	d.lastWheel = now
+	if n := len(d.x.Layouts()); n > 1 {
+		next := ((d.group-dir)%n + n) % n
+		d.xkb.Lock(next)
 	}
 }
 

@@ -82,10 +82,8 @@ func (d *Dock) clickVolume(button byte) {
 	switch button {
 	case 1:
 		d.volume.toggle = !d.volume.toggle
-	case 4: // wheel up
-		d.volume.steps--
-	case 5: // wheel down
-		d.volume.steps++
+	case 4, 5:
+		d.volume.steps += d.hand(button)
 	default:
 		return
 	}

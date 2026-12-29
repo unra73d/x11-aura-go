@@ -18,10 +18,16 @@ const (
 	xiSelectExtensionEvent = 6
 	xiChangeDeviceProperty = 37
 	xiGetDeviceProperty    = 39
+	xiQueryVersion         = 47
+	xiQueryDevice          = 48
+	xiGetProperty          = 59
 
 	xiPresenceNotify   = 15
 	xiPresenceClass    = 0x10000
 	xiExtensionPointer = 4
+
+	xiMasterPointer = 1
+	xiButtonClass   = 1
 )
 
 // Properties of the libinput driver of XInput devices.
@@ -69,8 +75,9 @@ type Pointer struct {
 }
 
 type XInput struct {
-	x  *X
-	op byte
+	x   *X
+	op  byte
+	xi2 bool
 }
 
 // NewXInput also asks for a DeviceEvent when a device is plugged in or out.
@@ -82,13 +89,89 @@ func NewXInput(x *X) (*XInput, error) {
 	if !r.Present {
 		return nil, errors.New("the X server has no extension " + xiName)
 	}
-	i := &XInput{x, r.MajorOpcode}
+	i := &XInput{x: x, op: r.MajorOpcode}
 	b := make([]byte, 12)
 	xgb.Put32(b, uint32(x.Root))
 	xgb.Put16(b[4:], 1)
 	xgb.Put32(b[8:], xiPresenceClass)
-	_, err = request(x.Conn, i.op, xiSelectExtensionEvent, false, b...)
-	return i, err
+	if _, err = request(x.Conn, i.op, xiSelectExtensionEvent, false, b...); err != nil {
+		return nil, err
+	}
+	// XI2 replies are asked with the version negotiated once; the events stay those of version 1.
+	v := make([]byte, 4)
+	xgb.Put16(v, 2) // major
+	xgb.Put16(v[2:], 0)
+	if r, err := request(x.Conn, i.op, xiQueryVersion, true, v...); err == nil && len(r) >= 12 && xgb.Get16(r[8:]) >= 2 {
+		i.xi2 = true
+	}
+	return i, nil
+}
+
+// Natural is whether the device that sent the last scroll step has natural scrolling.
+// The slave is the source of the button class of the master pointer, and its property is read now,
+// without a cache. Without XInput 2, or on any error, it is false.
+func (i *XInput) Natural() bool {
+	if i == nil || !i.xi2 {
+		return false
+	}
+	dev, err := i.lastPointer()
+	if err != nil || dev == 0 {
+		return false
+	}
+	on, ok, err := i.bool16(dev, PropNaturalScrolling)
+	return err == nil && ok && on
+}
+
+// lastPointer finds the slave that last sent a button step to the master pointer.
+func (i *XInput) lastPointer() (uint16, error) {
+	b := make([]byte, 4)
+	xgb.Put16(b, 0) // all devices
+	r, err := request(i.x.Conn, i.op, xiQueryDevice, true, b...)
+	if err != nil {
+		return 0, err
+	}
+	if len(r) < 32 {
+		return 0, errors.New("short XIQueryDevice reply")
+	}
+	p, n := 32, int(xgb.Get16(r[8:]))
+	for range n {
+		if p+12 > len(r) {
+			return 0, errors.New("short XIQueryDevice reply")
+		}
+		use := xgb.Get16(r[p+2:])
+		classes := int(xgb.Get16(r[p+6:]))
+		nameLen := int(xgb.Get16(r[p+8:]))
+		p += 12 + (nameLen+3)&^3
+		for range classes {
+			if p+8 > len(r) {
+				return 0, errors.New("short XIQueryDevice reply")
+			}
+			typ, length := xgb.Get16(r[p:]), int(xgb.Get16(r[p+2:]))
+			source := xgb.Get16(r[p+4:])
+			if length < 2 || p+length*4 > len(r) {
+				return 0, errors.New("short XIQueryDevice reply")
+			}
+			if use == xiMasterPointer && typ == xiButtonClass && source != 0 {
+				return source, nil
+			}
+			p += length * 4
+		}
+	}
+	return 0, nil
+}
+
+// bool16 reads an 8-bit boolean property of a device of XI2.
+func (i *XInput) bool16(dev uint16, property string) (on, ok bool, err error) {
+	b := make([]byte, 20)
+	xgb.Put16(b, dev)
+	xgb.Put32(b[4:], uint32(i.x.Atom(property)))
+	xgb.Put32(b[16:], 1)
+	r, err := request(i.x.Conn, i.op, xiGetProperty, true, b...)
+	if err != nil {
+		return false, false, err
+	}
+	on, ok = parseBoolProperty(r, xproto.AtomInteger)
+	return on, ok, nil
 }
 
 func (i *XInput) Pointers() ([]Pointer, error) {

@@ -375,9 +375,10 @@ The page Mouse and touchpad shows the settings of the devices that are plugged i
 | Right click | Menu, where `Keep in dock` and `Remove from dock` are too |
 | Wheel | Switch between the app's windows |
 | Left click on the keyboard widget | Next layout |
+| Wheel on the keyboard widget | The next layout when the hand goes down, the one before when it goes up; a quick swipe changes it once |
 | Left click on the Wi-Fi widget | Its menu, the same as right click |
 | Left click on the volume widget | Mute or unmute |
-| Wheel on the volume widget | Change the volume by 5%: down is louder, up is quieter |
+| Wheel on the volume widget | Change the volume by 5%: up is louder, down is quieter, following the hand of the device |
 
 ### Menu
 
