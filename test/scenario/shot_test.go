@@ -342,10 +342,10 @@ func readShotWordsPicture(img *image.RGBA, psm string) []shotWordBox {
 
 // shotLabel is a button of the editor by its name, such as OK or Undo.
 func shotLabel(d *desktop, w xproto.Window, label string) *thing {
-	index := map[string]int{"colour": 0, "thin": 1, "middle": 2, "thick": 3, "undo": 4, "redo": 5, "cancel": 6, "ok": 7}[norm(label)]
+	index := map[string]int{"colour": 0, "thickness": 1, "undo": 2, "redo": 3, "cancel": 4, "ok": 5}[norm(label)]
 	return &thing{d: d, desc: fmt.Sprintf("the %s button of the editor", label), find: func() (image.Rectangle, bool) {
 		b := editorButtons(d, w)
-		if index < 0 || index >= len(b) || len(b) != 8 {
+		if index < 0 || index >= len(b) || len(b) != 6 {
 			return image.Rectangle{}, false
 		}
 		return b[index], true
@@ -511,28 +511,28 @@ func expectShotLines(d *desktop, img *image.RGBA, has, hasNot []float64) {
 	}
 }
 
-// panelBand is the bottom strip of the editor, without its faint top line.
+// panelBand is the top strip with the controls of the editor.
 func panelBand(d *desktop, editor xproto.Window) image.Rectangle {
 	d.Helper()
 	er := d.Rect(editor)
 	x := er.Min.X + 3
 	col := d.Grab(image.Rect(x, er.Min.Y, x+1, er.Max.Y))
-	bottom := col.RGBAAt(x, er.Max.Y-1)
-	bottom.A = 255
-	y := er.Max.Y - 1
-	for y > er.Min.Y {
-		c := col.RGBAAt(x, y-1)
+	top := col.RGBAAt(x, er.Min.Y)
+	top.A = 255
+	y := er.Min.Y + 1
+	for y < er.Max.Y {
+		c := col.RGBAAt(x, y)
 		c.A = 255
-		if colorDiff(c, bottom) > 2 {
+		if colorDiff(c, top) > 2 {
 			break
 		}
-		y--
+		y++
 	}
-	return image.Rect(er.Min.X, y, er.Max.X, er.Max.Y)
+	return image.Rect(er.Min.X, er.Min.Y, er.Max.X, y)
 }
 
-// editorButtons lists the icon buttons of the bottom panel from left to right:
-// colour, thin, middle, thick, Undo, Redo, Cancel and OK.
+// editorButtons lists the controls of the top panel from left to right:
+// colour, thickness slider, Undo, Redo, Cancel and OK.
 func editorButtons(d *desktop, editor xproto.Window) []image.Rectangle {
 	d.Helper()
 	band := panelBand(d, editor)
@@ -601,7 +601,7 @@ func colourButton(d *desktop, editor xproto.Window) image.Rectangle {
 	var r image.Rectangle
 	waitFor(d, "the colour button is there", func() (bool, string, bool) {
 		b := editorButtons(d, editor)
-		if len(b) != 8 {
+		if len(b) != 6 {
 			return false, fmt.Sprint(b), false
 		}
 		r = b[0]
@@ -610,15 +610,25 @@ func colourButton(d *desktop, editor xproto.Window) image.Rectangle {
 	return r
 }
 
-// thicknessButtons are the three buttons between the colour and Undo, from left to right: thin, middle, thick.
+// thicknessButtons are the three stops of the thickness slider, from left to right: thin, middle, thick.
 func thicknessButtons(d *desktop, editor xproto.Window) []image.Rectangle {
 	d.Helper()
-	var b []image.Rectangle
-	waitFor(d, "three thickness buttons between the colour and Undo", func() (bool, string, bool) {
-		b = editorButtons(d, editor)
-		return len(b) == 8, fmt.Sprint(b), len(b) == 8
+	var slider image.Rectangle
+	waitFor(d, "the thickness slider between the colour and Undo", func() (bool, string, bool) {
+		b := editorButtons(d, editor)
+		if len(b) != 6 {
+			return false, fmt.Sprint(b), false
+		}
+		slider = b[1]
+		return true, "", true
 	})
-	return b[1:4]
+	cy := (slider.Min.Y + slider.Max.Y) / 2
+	var out []image.Rectangle
+	for _, fx := range []float64{0.15, 0.5, 0.85} {
+		x := slider.Min.X + int(float64(slider.Dx())*fx)
+		out = append(out, image.Rect(x-1, cy-1, x+1, cy+1))
+	}
+	return out
 }
 
 func wordContrast(img *image.RGBA, r image.Rectangle) int {

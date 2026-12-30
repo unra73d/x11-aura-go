@@ -19,25 +19,24 @@ import (
 )
 
 const (
-	panelH = 56 // the strip with the buttons along the bottom
-	minW   = 680 // room for the controls, also on a small picture
-	btn    = 34  // the square of an icon button, as in the picture viewer
+	panelH  = 48 // the strip with the buttons along the top
+	minW    = 680 // room for the controls, also on a small picture
+	btn     = 34  // the square of an icon button, as in the picture viewer
+	sliderW = 116 // the track with three stops for the thickness
 )
 
-// thickness is one of the three buttons for the width of a line.
+// thickness is one of the three stops for the width of a line.
 type thickness struct {
-	width  float64
-	stroke float64 // how thick the line on its icon looks
+	width float64
 }
 
-var thicknesses = []thickness{{3, 2.4}, {6, 3.8}, {12, 6.2}}
+var thicknesses = []thickness{{3}, {6}, {12}}
 
 const (
-	iconUndo      = `<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H12"/>`
-	iconRedo      = `<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H12"/>`
-	iconCheck     = `<path d="M5 12.5l4.5 4.5L19 7"/>`
-	iconCross     = `<path d="M6 6l12 12M18 6L6 18"/>`
-	iconThickness = `<path d="M4 12h16"/>`
+	iconUndo  = `<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H12"/>`
+	iconRedo  = `<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H12"/>`
+	iconCheck = `<path d="M5 12.5l4.5 4.5L19 7"/>`
+	iconCross = `<path d="M6 6l12 12M18 6L6 18"/>`
 )
 
 // red is the colour of a line until the picker is used.
@@ -199,7 +198,7 @@ func (e *editor) handle(ev xgb.Event) {
 
 // place fits the picture in the space above the panel, centred, never enlarged.
 func (e *editor) place() {
-	stage := image.Rect(0, 0, e.size.X, max(1, e.size.Y-panelH))
+	stage := image.Rect(0, panelH, e.size.X, max(panelH+1, e.size.Y))
 	pw, ph := e.src.Rect.Dx(), e.src.Rect.Dy()
 	e.scale = min(1, min(float64(stage.Dx())/float64(pw), float64(stage.Dy())/float64(ph)))
 	dw := max(1, int(float64(pw)*e.scale+.5))
@@ -235,38 +234,70 @@ func (e *editor) redraw() {
 }
 
 func (e *editor) drawPanel(img *image.RGBA) {
-	p := image.Rect(0, e.size.Y-panelH, e.size.X, e.size.Y)
+	p := image.Rect(0, 0, e.size.X, panelH)
 	ui.RoundRect(img, p, 0, ui.Fade(e.Background, 0xc8))
-	ui.RoundRect(img, image.Rect(p.Min.X, p.Min.Y, p.Max.X, p.Min.Y+1), 0, ui.Fade(e.Text, 0x18))
 	y := p.Min.Y + (panelH-btn)/2
-	x := 16
+	x := 12
 	e.colourButton(img, image.Rect(x, y, x+btn, y+btn))
-	x += btn + 16
-	for _, th := range thicknesses {
-		r := image.Rect(x, y, x+btn, y+btn)
-		hover := e.Spot(r, func() { e.width = th.width; e.redraw() })
-		chosen := e.width == th.width
-		if chosen || hover {
-			ui.RoundRect(img, r, 8, e.Highlight)
-		}
-		c := ui.Fade(e.Text, 0xc0)
-		if chosen || hover {
-			c = e.Text
-		}
-		e.icon(img, iconThickness, centre(r), 20, c, th.stroke)
-		x += btn + 4
-	}
-	x += 12
+	x += btn + 12
+	r := image.Rect(x, y, x+sliderW, y+btn)
+	hover := e.Spot(r, func() {
+		e.holding = func(at image.Point, done bool) { e.slideThickness(r, at.X) }
+		e.slideThickness(r, e.mouse.X)
+	})
+	e.thicknessSlider(img, r, hover)
+	x += sliderW + 12
 	undoR := image.Rect(x, y, x+btn, y+btn)
 	x += btn + 4
 	redoR := image.Rect(x, y, x+btn, y+btn)
 	e.action(img, undoR, iconUndo, len(e.marks) > 0 && !e.drawing, e.undo)
 	e.action(img, redoR, iconRedo, len(e.redo) > 0 && !e.drawing, e.redo1)
 
-	okR := image.Rect(p.Max.X-16-btn, y, p.Max.X-16, y+btn)
+	okR := image.Rect(p.Max.X-12-btn, y, p.Max.X-12, y+btn)
 	cancelR := image.Rect(okR.Min.X-4-btn, y, okR.Min.X-4, y+btn)
 	e.action(img, cancelR, iconCross, true, func() { e.ok, e.done = false, true })
 	e.action(img, okR, iconCheck, true, func() { e.ok, e.done = true, true })
+}
+
+// slideThickness picks the nearest of the three widths for a place on the slider.
+func (e *editor) slideThickness(r image.Rectangle, x int) {
+	left, right := r.Min.X+16, r.Max.X-16
+	t := min(1, max(0, float64(x-left)/float64(right-left)))
+	i := int(math.Round(t * 2))
+	if e.width != thicknesses[i].width {
+		e.width = thicknesses[i].width
+		e.redraw()
+	}
+}
+
+func (e *editor) thicknessSlider(img *image.RGBA, r image.Rectangle, hover bool) {
+	if hover {
+		ui.RoundRect(img, r, 8, ui.Fade(e.Highlight, e.Highlight.A/2))
+	}
+	left, right := r.Min.X+16, r.Max.X-16
+	cy := (r.Min.Y + r.Max.Y) / 2
+	track := ui.Fade(e.Text, 0x38)
+	if hover {
+		track = ui.Fade(e.Text, 0x68)
+	}
+	ui.RoundRect(img, image.Rect(left, cy-1, right, cy+1), 1, track)
+	at := 1
+	for i, th := range thicknesses {
+		if e.width == th.width {
+			at = i
+		}
+	}
+	for i := range thicknesses {
+		x := left + (right-left)*i/2
+		if i != at {
+			ui.RoundRect(img, image.Rect(x-1, cy-1, x+1, cy+1), 1, ui.Fade(e.Text, 0x70))
+		}
+	}
+	x := left + (right-left)*at/2
+	knob := image.Rect(x-7, cy-7, x+7, cy+7)
+	ui.RoundRect(img, knob.Inset(-1), 8, ui.Fade(e.Background, 0x90))
+	ui.RoundRect(img, knob, 7, e.Text)
+	ui.RoundRect(img, knob.Inset(3), 4, e.dark())
 }
 
 // dark is the colour around the picture, as in the picture viewer.
