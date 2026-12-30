@@ -28,12 +28,16 @@ import (
 type desktop struct {
 	*testing.T
 	*desk.Screen
+	root     *testing.T
 	home     string
 	stepName string
 	limit    time.Duration // how long an expectation waits; zero means three seconds
 	session  *exec.Cmd
 	started  bool
 }
+
+// keep registers a cleanup at the end of the whole scenario, not of the current step.
+func (d *desktop) keep(f func()) { d.root.Cleanup(f) }
 
 // newDesktop starts no program of Aura yet.
 func newDesktop(t *testing.T) *desktop {
@@ -55,7 +59,7 @@ func newDesktop(t *testing.T) *desktop {
 		t.Fatal(err)
 	}
 	os.MkdirAll(s.Out, 0o755)
-	d := &desktop{T: t, Screen: s, home: home}
+	d := &desktop{T: t, Screen: s, root: t, home: home}
 	t.Cleanup(func() {
 		if t.Failed() {
 			s.Picture("failed")

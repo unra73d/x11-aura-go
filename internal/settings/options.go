@@ -176,8 +176,6 @@ func pages(t *trial) []page {
 			{kind: heading, label: "Find programs"},
 			{kind: toggle, file: "session", key: "run", basic: true, label: "Search for programs", value: "true"},
 			{kind: hotkey, file: "run", key: "key", label: "Hotkey", value: "alt+space"},
-			{kind: pick, file: "run", key: "look", basic: true, label: "Look", value: "wheel", choices: []string{"wheel|Wheel", "list|List"}},
-			{kind: number, file: "run", key: "rows", basic: true, label: "Lines in the list", value: "8", low: 1, high: 20, step: 1, from: 3, to: 15},
 			{kind: heading, label: "Switch between windows"},
 			{kind: toggle, file: "session", key: "switch", basic: true, label: "Show the windows while the keys are held", value: "true"},
 			{kind: hotkey, file: "switch", key: "key", label: "Hotkey", help: "With Shift it goes back", value: "alt+tab"},

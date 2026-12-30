@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/test/desk"
 )
 
@@ -128,6 +129,11 @@ func (x *thing) relate(y *thing, what string, ok func(a, b image.Rectangle) bool
 // isLeftOf: x ends before y begins.
 func (x *thing) isLeftOf(y *thing) {
 	x.relate(y, "is left of", func(a, b image.Rectangle) bool { return a.Max.X <= b.Min.X })
+}
+
+// isAbove: x ends before y begins, from top to bottom.
+func (x *thing) isAbove(y *thing) {
+	x.relate(y, "is above", func(a, b image.Rectangle) bool { return a.Max.Y <= b.Min.Y })
 }
 
 // isInside: x lies wholly inside y.
@@ -284,11 +290,16 @@ func (d *desktop) word(s string) *thing {
 	return d.read(s, func(l desk.Line) image.Rectangle { return l.Ink })
 }
 
-// read is the line of text that contains s, without its spaces: OCR often joins or splits words.
+// read is the line of text that contains s, without its spaces: OCR often joins or splits words. It reads the dock,
+// the panel, the settings, the search bar and the swarm of names.
 func (d *desktop) read(s string, box func(desk.Line) image.Rectangle) *thing {
 	q := strings.ReplaceAll(norm(s), " ", "")
 	return &thing{d: d, desc: fmt.Sprintf("text %q", s), find: func() (image.Rectangle, bool) {
-		for _, w := range append(d.Windows("aura-dock"), d.Windows("aura-settings")...) {
+		var windows []xproto.Window
+		for _, class := range []string{"aura-dock", "aura-settings", "aura-run", "aura-run-swarm"} {
+			windows = append(windows, d.Windows(class)...)
+		}
+		for _, w := range windows {
 			lines, err := desk.OCR(d.Grab(d.Rect(w)))
 			d.must(err)
 			for _, line := range lines {

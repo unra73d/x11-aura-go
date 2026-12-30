@@ -8,6 +8,7 @@ import (
 	"image"
 	"log"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -23,13 +24,11 @@ const selection = "_AURA_RUN" // held by the running copy
 
 type Config struct {
 	conf.Theme
-	Key  string // the hotkey, or none
-	Rows int
-	Look string // wheel or list
+	Key string // the hotkey, or none
 }
 
 func loadConfig() (*Config, error) {
-	c := &Config{Key: "alt+space", Rows: 8, Look: "wheel"}
+	c := &Config{Key: "alt+space"}
 	return c, conf.LoadThemed(conf.Path("run"), &c.Theme, c.set)
 }
 
@@ -37,13 +36,6 @@ func (c *Config) set(k, v string) (err error) {
 	switch k {
 	case "key":
 		err = ui.SetHotkey(&c.Key, v)
-	case "look":
-		if v != "wheel" && v != "list" {
-			return errors.New("look must be wheel or list")
-		}
-		c.Look = v
-	case "rows":
-		err = conf.SetInt(&c.Rows, k, v, 1, 20)
 	default:
 		err = c.Theme.Key(k, v)
 	}
@@ -52,7 +44,7 @@ func (c *Config) set(k, v string) (err error) {
 
 // box is the list of programs.
 type box struct {
-	*picker.Box
+	*Bar
 	x *ui.X
 
 	lock  sync.Mutex // for all below, since searches run in the background
@@ -94,53 +86,109 @@ func (b *box) icon(c *choice, size int) *image.RGBA {
 }
 
 func newBox(x *ui.X) *box {
-	b := &box{x: x, Box: picker.New(x, "aura-run")}
-	b.Opened = func() {
+	bar := NewBar(x)
+	b := &box{x: x, Bar: bar}
+	bar.Opened = func() {
 		apps.ForgetIcons()
 		used, all := loadUsed(), append(allChoices(), windowChoices(x)...)
 		files := sync.OnceValue(fileChoices)
-		go files()
+		ch := make(chan []*choice, 1)
+		go func() {
+			list := files()
+			select {
+			case ch <- list:
+			default:
+			}
+		}()
 		b.lock.Lock()
 		defer b.lock.Unlock()
 		b.used, b.all, b.files = used, append(all, settingChoices()...), files
 		b.theme, b.icons = b.Theme.IconTheme, map[string]*image.RGBA{}
+		b.Bar.fileCh = ch
 	}
-	b.Closed = func() {
+	bar.Closed = func() {
 		b.lock.Lock()
 		defer b.lock.Unlock()
 		b.all, b.files, b.used, b.icons = nil, nil, nil, nil
 	}
-	b.Search = func(text, other string) (list []*picker.Choice) {
+	bar.SwarmWords = b.swarmWords
+	bar.Search = func(text, other string) (res Found) {
 		b.lock.Lock()
 		all, readFiles, used := b.all, b.files, b.used
 		b.lock.Unlock()
+		row := func(c *choice, score int) *Row {
+			return &Row{
+				Choice: &picker.Choice{Name: c.name, Hint: c.hint, Confirm: c.confirm, Text: c.text, Key: c.ident(), Picture: c.picture,
+					Icon: func(size int) *image.RGBA { return b.icon(c, size) },
+					Run:  func() error { return b.run(c) }},
+				Key: c.ident(), Group: c.group, Score: score,
+			}
+		}
 		found := search(all, text, other, used)
+		for g := range found {
+			for _, s := range found[g] {
+				res.Groups[g] = append(res.Groups[g], row(s.c, s.score))
+			}
+		}
 		if readFiles != nil && utf8.RuneCountInString(strings.TrimSpace(text)) > 1 {
-			files := search(readFiles(), text, other, used)
-			found = append(found, files[:min(len(files), 12)]...)
+			files := search(readFiles(), text, other, used)[groupFiles]
+			for _, s := range files[:min(len(files), 50)] {
+				res.Groups[groupFiles] = append(res.Groups[groupFiles], row(s.c, s.score))
+			}
 		}
 		if c := commandChoice(text); c != nil {
-			found = append(found, c)
+			res.Groups[groupActions] = append(res.Groups[groupActions], row(c, 1))
 		}
 		if c := sumChoice(text); c != nil {
-			found = append([]*choice{c}, found...)
+			res.Sum = row(c, 0)
 		}
-		for _, c := range found {
-			list = append(list, &picker.Choice{Name: c.name, Hint: c.hint, Confirm: c.confirm, Text: c.text, Key: c.id, Picture: c.picture,
-				Icon: func(size int) *image.RGBA { return b.icon(c, size) },
-				Run:  func() error { return b.run(c) }})
-		}
-		return list
+		return res
 	}
 	return b
 }
 
-func (b *box) apply(cfg *Config) {
-	b.Theme, b.Key, b.Rows, b.Wheel = cfg.Theme, cfg.Key, cfg.Rows, cfg.Look == "wheel"
-	b.Hint = "Find a program, a file, a setting…"
-	if b.Wheel {
-		b.Hint = "Type to find"
+func (b *box) swarmWords() []swarmName {
+	b.lock.Lock()
+	all := slices.Clone(b.all)
+	used := maps.Clone(b.used)
+	b.lock.Unlock()
+	var progs, wins, acts []swarmName
+	for _, c := range all {
+		n := swarmName{key: c.ident(), name: c.name, group: c.group}
+		switch {
+		case c.group == groupPrograms:
+			progs = append(progs, n)
+		case c.group == groupWindows:
+			wins = append(wins, n)
+		case c.group == groupActions && !strings.HasPrefix(c.id, ":set "):
+			acts = append(acts, n)
+		}
 	}
+	slices.SortStableFunc(progs, func(a, c swarmName) int { return used[c.key] - used[a.key] })
+	var out []swarmName
+	pools := [][]swarmName{progs, wins, acts}
+	for len(out) < 60 {
+		more := false
+		for i := range pools {
+			if len(pools[i]) == 0 {
+				continue
+			}
+			more = true
+			out = append(out, pools[i][0])
+			pools[i] = pools[i][1:]
+			if len(out) == 60 {
+				break
+			}
+		}
+		if !more {
+			break
+		}
+	}
+	return out
+}
+
+func (b *box) apply(cfg *Config) {
+	b.Theme, b.Key = cfg.Theme, cfg.Key
 	b.Apply()
 }
 

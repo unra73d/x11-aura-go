@@ -119,7 +119,7 @@ The config of fridock, the old name of the dock, is taken over on the first star
 
 # aura-run
 
-Alt+Space opens a wheel with a field in the middle. Type a part of a name, and what fits is around it:
+Alt+Space opens a bar at the top of the screen with the field and one list below it, sorted into groups:
 
 - Programs, also when you type in the wrong keyboard layout: `ашку` finds Firefox. What you use often comes first.
 - Settings of Aura, by the name of a page or of a single setting.
@@ -128,8 +128,11 @@ Alt+Space opens a wheel with a field in the middle. Type a part of a name, and w
 - Sums: `17*3` shows 51, and Enter goes on with the result.
 - Any command, and locking the screen, switching the user, sleep, logging out, restarting and shutting down.
 
-The mouse, the arrow keys and Tab choose, and Enter or a click starts. The wheel of the mouse turns the page.
-Escape or a click outside closes it. `look = list` in the file `run` brings a plain list instead.
+The group with the best match is on top and its first row is chosen, so Enter starts it at once. Up and Down,
+Tab and the mouse go through the whole list, and a click runs what is under the pointer. When there are more
+than fit, the heading says how many more, and the rest is below the groups. Escape or a click outside closes it.
+The names of what can be found drift below the bar and fly into their rows, with the shape and colours of the
+lights of Aura. Without a compositor only the bar is there.
 
 `aura-run -show` opens it from a script or a key of the window manager.
 

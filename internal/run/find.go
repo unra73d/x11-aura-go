@@ -16,9 +16,24 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/conf"
 )
 
+// group is one of the four headings of the list.
+type group int
+
+const (
+	groupPrograms group = iota
+	groupWindows
+	groupFiles
+	groupActions
+)
+
+var groupNames = [4]string{"Programs", "Windows", "Files", "Actions"}
+var moreNames = [4]string{"More programs", "More windows", "More files", "More actions"}
+
 // choice is one line of the list.
 type choice struct {
 	id, name, hint string
+	key            string // for the swarm, unique among choices
+	group          group
 	icon           string
 	words          []string // other names to find it by
 	confirm        string   // asked before it runs, if not empty
@@ -27,9 +42,16 @@ type choice struct {
 	picture        func(size int) *image.RGBA
 }
 
+func (c *choice) ident() string {
+	if c.key != "" {
+		return c.key
+	}
+	return c.id
+}
+
 func appChoices() (list []*choice) {
 	for _, a := range apps.All() {
-		c := &choice{id: a.ID, name: a.Local, icon: a.Icon, run: a.Launch}
+		c := &choice{id: a.ID, name: a.Local, group: groupPrograms, icon: a.Icon, run: a.Launch}
 		if a.Generic != "" && a.Generic != a.Local {
 			c.hint = a.Generic
 		}
@@ -49,18 +71,18 @@ func sessionChoices() []*choice {
 		return func() error { return apps.Start("", "aura-session", arg) }
 	}
 	return []*choice{
-		{id: ":settings", name: "Aura settings", words: settingsWords,
+		{id: ":settings", name: "Aura settings", group: groupActions, words: settingsWords,
 			run: func() error { return apps.Start("", "aura-settings") }},
-		{id: ":shot", name: "Take a screenshot", words: []string{"screenshot", "скріншот", "знімок"},
+		{id: ":shot", name: "Take a screenshot", group: groupActions, words: []string{"screenshot", "скріншот", "знімок"},
 			run: func() error { return apps.Start("", "aura-shot", "-delay", "1") }},
-		{id: ":lock", name: "Lock the screen", words: []string{"заблокувати", "блокування"}, run: cmd("lock")},
-		{id: ":switch-user", name: "Switch user", words: []string{"login", "змінити користувача", "перемкнути"}, run: cmd("switch-user")},
-		{id: ":suspend", name: "Sleep", words: []string{"suspend", "сон", "заснути"}, run: cmd("suspend")},
-		{id: ":logout", name: "Log out", words: []string{"logout", "exit", "вийти"},
+		{id: ":lock", name: "Lock the screen", group: groupActions, words: []string{"заблокувати", "блокування"}, run: cmd("lock")},
+		{id: ":switch-user", name: "Switch user", group: groupActions, words: []string{"login", "змінити користувача", "перемкнути"}, run: cmd("switch-user")},
+		{id: ":suspend", name: "Sleep", group: groupActions, words: []string{"suspend", "сон", "заснути"}, run: cmd("suspend")},
+		{id: ":logout", name: "Log out", group: groupActions, words: []string{"logout", "exit", "вийти"},
 			confirm: "Log out?", run: cmd("logout")},
-		{id: ":reboot", name: "Restart the computer", words: []string{"reboot", "перезавантажити"},
+		{id: ":reboot", name: "Restart the computer", group: groupActions, words: []string{"reboot", "перезавантажити"},
 			confirm: "Restart?", run: cmd("reboot")},
-		{id: ":poweroff", name: "Shut down", words: []string{"poweroff", "turn off", "вимкнути"},
+		{id: ":poweroff", name: "Shut down", group: groupActions, words: []string{"poweroff", "turn off", "вимкнути"},
 			confirm: "Shut down?", run: cmd("poweroff")},
 	}
 }
@@ -86,7 +108,7 @@ func commandChoice(text string) *choice {
 	if p, err := exec.LookPath(conf.Expand(f[0])); err != nil || p == "" {
 		return nil
 	}
-	return &choice{name: text, hint: "Run command", icon: "utilities-terminal",
+	return &choice{name: "Run command: " + text, group: groupActions, key: "command", icon: "utilities-terminal",
 		run: func() error { return apps.Start("", "/bin/sh", "-c", text) }}
 }
 
@@ -118,6 +140,9 @@ func match(query, name string) int {
 	if k == len(q) && k > 1 {
 		return 70
 	}
+	if len(q) < 2 {
+		return 0
+	}
 	if strings.Contains(name, query) {
 		return 60
 	}
@@ -137,35 +162,36 @@ func match(query, name string) int {
 	return 0
 }
 
-// search returns the choices for what was typed, the best first. The other text
-// is the same keys in the other keyboard layout.
-func search(all []*choice, text, other string, used map[string]int) (list []*choice) {
-	score := map[*choice]int{}
+type scored struct {
+	c     *choice
+	score int
+}
+
+// search returns the choices for what was typed, sorted into their groups and
+// the best first in each. The other text is the same keys in the other layout.
+func search(all []*choice, text, other string, used map[string]int) (list [4][]scored) {
 	queries := []string{strings.ToLower(strings.TrimSpace(text)), strings.ToLower(strings.TrimSpace(other))}
+	if queries[0] == "" {
+		return list
+	}
 	for _, c := range all {
 		best := 0
-		if queries[0] == "" {
-			best = used[c.id]
-			if best == 0 && !strings.HasPrefix(c.id, ":") {
-				best = 1
+		for i, q := range queries {
+			s := match(q, strings.ToLower(c.name))
+			for _, w := range c.words {
+				s = max(s, match(q, strings.ToLower(w))-5)
 			}
-		} else {
-			for i, q := range queries {
-				s := match(q, strings.ToLower(c.name))
-				for _, w := range c.words {
-					s = max(s, match(q, strings.ToLower(w))-5)
-				}
-				if s > 0 {
-					best = max(best, s-10*i+min(used[c.id], 15))
-				}
+			if s > 0 {
+				best = max(best, s-10*i+max(0, min(used[c.id], 15)-8))
 			}
 		}
 		if best > 0 {
-			score[c] = best
-			list = append(list, c)
+			list[c.group] = append(list[c.group], scored{c, best})
 		}
 	}
-	slices.SortStableFunc(list, func(a, b *choice) int { return cmp.Compare(score[b], score[a]) })
+	for g := range list {
+		slices.SortStableFunc(list[g], func(a, b scored) int { return cmp.Compare(b.score, a.score) })
+	}
 	return list
 }
 

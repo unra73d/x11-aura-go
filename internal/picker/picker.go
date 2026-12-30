@@ -12,7 +12,6 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
-	"github.com/unra73d/x11-aura-go/internal/wheel"
 )
 
 const (
@@ -43,9 +42,8 @@ type Box struct {
 	Theme  conf.Theme
 	Key    string // the hotkey, or none
 	Rows   int
-	Wheel  bool                               // a circle and not a list
 	Hint   string                             // shown while nothing is typed
-	Search func(text, other string) []*Choice // may run in the background, also twice at once; other is the same keys in the other keyboard layout
+	Search func(text, other string) []*Choice // other is the same keys in the other keyboard layout
 	Opened func()                             // before the first search; may be nil
 	Closed func()                             // may be nil
 	Delete func(*Choice)                      // what the Delete key does; may be nil
@@ -65,7 +63,6 @@ type Box struct {
 	icons    map[*Choice]*image.RGBA
 	question *Choice // waits for a second Enter
 	failure  string
-	disc     *disc
 }
 
 func New(x *ui.X, name string) *Box {
@@ -81,7 +78,6 @@ func (b *Box) Window() xproto.Window { return b.win }
 func (b *Box) Apply() {
 	b.Close()
 	b.bold, b.thin = ui.OpenFonts(b.Theme.Font, true), ui.OpenFonts(b.Theme.Font, false)
-	b.applyWheel()
 	b.grab()
 }
 
@@ -96,9 +92,6 @@ func (b *Box) Show(t xproto.Timestamp) {
 	s := b.x.PointerScreen()
 	at := image.Pt((s.Min.X+s.Max.X-boxW)/2, s.Min.Y+s.Dy()/5)
 	b.rect = image.Rectangle{Min: at, Max: at.Add(image.Pt(boxW, fieldH))}
-	if b.disc != nil {
-		b.showWheel(s)
-	}
 	b.field, b.other = ui.Field{}, ui.Field{}
 	if b.Opened != nil {
 		b.Opened()
@@ -118,10 +111,6 @@ func (b *Box) Close() {
 		return
 	}
 	b.open = false
-	if b.disc != nil {
-		b.disc.tick.Stop()
-		b.disc.pictures = nil
-	}
 	b.question, b.failure = nil, ""
 	b.found, b.icons = nil, nil
 	xproto.UngrabKeyboard(b.x.Conn, 0)
@@ -136,26 +125,15 @@ func (b *Box) Close() {
 
 // update searches again and fits the window to the list.
 func (b *Box) update() {
-	if d := b.disc; d != nil {
-		d.late = false
-		d.asked++
-	}
 	b.question, b.failure = nil, ""
 	b.found = b.Search(b.field.String(), b.other.String())
 	b.at, b.top = 0, 0
-	if b.disc != nil {
-		b.icons = firstIcons(b.found, b.disc.Px(wheel.IconSize))
-	}
 	b.resize()
 }
 
 func (b *Box) rows() int { return min(b.Rows, len(b.found)-b.top) }
 
 func (b *Box) resize() {
-	if b.disc != nil {
-		b.x.Move(b.win, b.rect)
-		return
-	}
 	h := fieldH
 	if n := min(b.Rows, len(b.found)); n > 0 {
 		h += n*rowH + pad
@@ -165,7 +143,6 @@ func (b *Box) resize() {
 }
 
 func (b *Box) move(by int) {
-	b.catchUp()
 	n := len(b.found)
 	if n == 0 {
 		return
@@ -181,7 +158,6 @@ func (b *Box) move(by int) {
 }
 
 func (b *Box) choose() {
-	b.catchUp()
 	if b.at >= len(b.found) {
 		return
 	}
@@ -222,17 +198,13 @@ func (b *Box) shoot() {
 }
 
 func (b *Box) icon(c *Choice) *image.RGBA {
-	size := iconSize
-	if b.disc != nil {
-		size = b.disc.Px(wheel.IconSize)
-	}
 	img, ok := b.icons[c]
 	if !ok {
 		if c.Icon != nil {
-			img = c.Icon(size)
+			img = c.Icon(iconSize)
 		}
 		if img == nil {
-			img = ui.LetterIcon(b.bold, c.Name, size)
+			img = ui.LetterIcon(b.bold, c.Name, iconSize)
 		}
 		b.icons[c] = img
 	}
@@ -240,10 +212,6 @@ func (b *Box) icon(c *Choice) *image.RGBA {
 }
 
 func (b *Box) draw() {
-	if b.disc != nil {
-		b.drawWheel()
-		return
-	}
 	img := image.NewRGBA(image.Rect(0, 0, b.rect.Dx(), b.rect.Dy()))
 	bg := b.Theme.Background
 	bg.A = max(bg.A, 0xec)
@@ -299,24 +267,11 @@ func (b *Box) key(e xproto.KeyPressEvent) {
 		b.Close()
 	case k.Sym == ui.KeyPrint:
 		b.shoot()
-	case k.Sym == ui.KeyReturn && b.disc != nil && b.disc.hot >= wheel.On:
-		b.press()
 	case k.Sym == ui.KeyReturn:
 		b.choose()
-	case b.disc != nil && len(b.field.Text) == 0 && (k.Sym == ui.KeyLeft || k.Sym == ui.KeyRight):
-		b.letGo()
-		b.move(map[bool]int{true: 1, false: -1}[k.Sym == ui.KeyRight])
-	case b.disc != nil && k.Sym == ui.KeyPageDown:
-		b.letGo()
-		b.turn(1)
-	case b.disc != nil && k.Sym == ui.KeyPageUp:
-		b.letGo()
-		b.turn(-1)
 	case k.Sym == ui.KeyDown, k.Sym == ui.KeyTab && !k.Shift:
-		b.letGo()
 		b.move(1)
 	case k.Sym == ui.KeyUp, k.Sym == ui.KeyTab:
-		b.letGo()
 		b.move(-1)
 	case k.Sym == ui.KeyDelete && b.Delete != nil && b.field.At == len(b.field.Text) && b.at < len(b.found):
 		at := b.at
@@ -338,16 +293,7 @@ func (b *Box) key(e xproto.KeyPressEvent) {
 			k.Text = k.Other
 			b.other.Press(b.x, b.win, k, e.Time)
 		}
-		changed := b.field.String() != before
-		if b.disc != nil {
-			if changed {
-				b.typedNow()
-			}
-			b.drawField()
-			b.disc.tick.Reset(wheel.FrameTime)
-			return
-		}
-		if changed {
+		if b.field.String() != before {
 			b.update()
 		}
 		b.draw()
@@ -378,20 +324,12 @@ func (b *Box) Handle(ev xgb.Event) {
 			b.draw()
 		}
 	case xproto.MotionNotifyEvent:
-		if b.open && b.disc != nil {
-			b.pointWheel(e.EventX, e.EventY)
-			return
-		}
 		if i := b.rowAt(e.EventX, e.EventY); b.open && i >= 0 && i != b.at {
 			b.at, b.question = i, nil
 			b.draw()
 		}
 	case xproto.ButtonPressEvent:
 		if !b.open {
-			return
-		}
-		if b.disc != nil {
-			b.clickWheel(e)
 			return
 		}
 		inside := (image.Point{X: int(e.EventX), Y: int(e.EventY)}).In(image.Rect(0, 0, boxW, b.rect.Dy()))
