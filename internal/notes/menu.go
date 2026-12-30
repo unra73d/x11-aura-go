@@ -6,41 +6,31 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
-type item struct {
-	label, key string
-	off        bool
-	do         func() // without a label it is a line
-}
-
-type menu struct {
-	at    image.Point
-	items []item
-	sel   int // with the keys, or -1
-}
-
-func (w *window) openMenu(at image.Point, items ...item) {
-	w.menu, w.bar, w.dirty = &menu{at, items, -1}, nil, true
+func (w *window) openMenu(at image.Point, items ...ui.MenuItem) {
+	w.menu = ui.NewMenu(at, items, func() { w.menu = nil })
+	w.bar, w.dirty = nil, true
 }
 
 // mainMenu opens under the button at the end of the tabs.
 func (w *window) mainMenu() {
 	t := w.tab()
-	save, wrap := "Save", "Word wrap"
+	save := "Save"
 	if t.Path == "" {
 		save = "Save…" // it will ask where
 	}
+	wrap := ui.MarkOff
 	if !w.NoWrap {
-		wrap = "✓ Word wrap"
+		wrap = ui.MarkOn
 	}
-	l := []item{
-		{label: "Open…", key: "Ctrl+O", do: w.openFile},
-		{label: save, key: "Ctrl+S", off: t.empty() || !t.own(), do: w.save},
-		{label: "Save as…", key: "Ctrl+Shift+S", off: t.empty(), do: w.saveAs},
-		{label: "Read the file again", key: "Ctrl+R", off: t.Path == "" || !t.Changed, do: w.readAgain},
-		{label: "Reopen closed tab", key: "Ctrl+Shift+T", off: len(w.Closed) == 0, do: w.openClosed},
+	l := []ui.MenuItem{
+		{Label: "Open…", Key: "Ctrl+O", Do: w.openFile},
+		{Label: save, Key: "Ctrl+S", Off: t.empty() || !t.own(), Do: w.save},
+		{Label: "Save as…", Key: "Ctrl+Shift+S", Off: t.empty(), Do: w.saveAs},
+		{Label: "Read the file again", Key: "Ctrl+R", Off: t.Path == "" || !t.Changed, Do: w.readAgain},
+		{Label: "Reopen closed tab", Key: "Ctrl+Shift+T", Off: len(w.Closed) == 0, Do: w.openClosed},
 		{},
-		{label: "Undo", key: "Ctrl+Z", off: len(t.undos) == 0, do: w.undoIt},
-		{label: "Redo", key: "Ctrl+Y", off: len(t.redos) == 0, do: w.redoIt},
+		{Label: "Undo", Key: "Ctrl+Z", Off: len(t.undos) == 0, Do: w.undoIt},
+		{Label: "Redo", Key: "Ctrl+Y", Off: len(t.redos) == 0, Do: w.redoIt},
 	}
 	read := "Read aloud"
 	switch {
@@ -51,92 +41,28 @@ func (w *window) mainMenu() {
 	}
 	l = append(l, w.textItems()...)
 	w.openMenu(image.Pt(w.size.X, headH-2), append(l,
-		item{},
-		item{label: "Find…", key: "Ctrl+F", do: w.findText},
-		item{label: "Replace…", key: "Ctrl+H", do: w.replaceText},
-		item{label: read, key: "Ctrl+P", off: w.voice == nil && t.empty(), do: w.readAloud},
-		item{label: wrap, do: w.wrap},
-		item{label: "Larger text", key: "Ctrl++", do: func() { w.zoom(1) }},
-		item{label: "Smaller text", key: "Ctrl+-", do: func() { w.zoom(-1) }},
+		ui.MenuItem{},
+		ui.MenuItem{Label: "Find…", Key: "Ctrl+F", Do: w.findText},
+		ui.MenuItem{Label: "Replace…", Key: "Ctrl+H", Do: w.replaceText},
+		ui.MenuItem{Label: read, Key: "Ctrl+P", Off: w.voice == nil && t.empty(), Do: w.readAloud},
+		ui.MenuItem{Label: "Word wrap", Mark: wrap, Do: w.wrap},
+		ui.MenuItem{Label: "Larger text", Key: "Ctrl++", Do: func() { w.zoom(1) }},
+		ui.MenuItem{Label: "Smaller text", Key: "Ctrl+-", Do: func() { w.zoom(-1) }},
 	)...)
 }
 
-func (w *window) textItems() []item {
+func (w *window) textItems() []ui.MenuItem {
 	none := w.tab().selected() == ""
-	return []item{
-		{label: "Cut", key: "Ctrl+X", off: none, do: func() { w.copy(true, w.when) }},
-		{label: "Copy", key: "Ctrl+C", off: none, do: func() { w.copy(false, w.when) }},
-		{label: "Paste", key: "Ctrl+V", do: w.paste},
-		{label: "Select all", key: "Ctrl+A", do: w.selectAll},
+	return []ui.MenuItem{
+		{Label: "Cut", Key: "Ctrl+X", Off: none, Do: func() { w.copy(true, w.when) }},
+		{Label: "Copy", Key: "Ctrl+C", Off: none, Do: func() { w.copy(false, w.when) }},
+		{Label: "Paste", Key: "Ctrl+V", Do: w.paste},
+		{Label: "Select all", Key: "Ctrl+A", Do: w.selectAll},
 	}
 }
 
 func (w *window) drawMenu(img *image.RGBA) {
-	m := w.menu
-	if m == nil {
-		return
-	}
-	menuRow := max(15, min(26, (w.size.Y-50)/len(m.items))) // all of it must fit
-	s := image.Pt(180, 12)
-	for _, i := range m.items {
-		s.X = max(s.X, w.Thin.Width(i.label, 13)+w.Thin.Width(i.key, 12)+60)
-		if i.label == "" {
-			s.Y += 9
-		} else {
-			s.Y += menuRow
-		}
-	}
-	at := image.Pt(max(4, min(m.at.X, w.size.X-s.X-6)), max(4, min(m.at.Y, w.size.Y-s.Y-6)))
-	r := image.Rectangle{Min: at, Max: at.Add(s)}
-	w.Spot(img.Rect, func() { w.menu = nil })
-	ui.RoundRect(img, r.Inset(-1), 9, ui.Fade(w.Text, 0x40))
-	ui.RoundRect(img, r, 8, w.Background)
-	y := r.Min.Y + 6
-	for i, it := range m.items {
-		if it.label == "" {
-			ui.RoundRect(img, image.Rect(r.Min.X+10, y+4, r.Max.X-10, y+5), 0, w.Highlight)
-			y += 9
-			continue
-		}
-		row := image.Rect(r.Min.X+6, y, r.Max.X-6, y+menuRow)
-		c := w.Text
-		if it.off {
-			w.Spot(row, func() {})
-			c = ui.Fade(c, 0x50)
-		} else if w.Spot(row, func() { w.menu = nil; it.do() }) || i == m.sel {
-			ui.RoundRect(img, row, 6, w.Highlight)
-		}
-		w.Thin.Left(img, it.label, row.Min.X+10, y+menuRow/2, 13, c)
-		w.Thin.Left(img, it.key, row.Max.X-10-w.Thin.Width(it.key, 12), y+menuRow/2, 12, ui.Fade(w.Text, 0x60))
-		y += menuRow
-	}
-}
-
-func (w *window) menuKey(k ui.Key) {
-	m, step := w.menu, 0
-	switch k.Sym {
-	case ui.KeyEscape:
-		w.menu = nil
-	case ui.KeyDown, ui.KeyTab:
-		step = 1
-	case ui.KeyUp:
-		step = -1
-	case ui.KeyReturn:
-		if m.sel >= 0 {
-			w.menu = nil
-			m.items[m.sel].do()
-		}
-	}
-	if step == 0 {
-		return
-	}
-	if m.sel < 0 && step < 0 {
-		m.sel = 0
-	}
-	for range m.items {
-		m.sel = (m.sel + step + len(m.items)) % len(m.items)
-		if i := m.items[m.sel]; i.label != "" && !i.off {
-			break
-		}
+	if w.menu != nil {
+		w.menu.Draw(w.Paint, img, w.size)
 	}
 }

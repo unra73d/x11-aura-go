@@ -180,14 +180,13 @@ func (w *window) drawChooser(img *image.RGBA) {
 	ui.RoundRect(img, r, 0, ui.Fade(w.Highlight, w.Highlight.A/3))
 	mid, x := (r.Min.Y+r.Max.Y)/2, r.Max.X-14
 	put := func(label string, strong bool, do func()) {
-		wide := max(84, w.Bold.Width(label, 15)+28)
-		b := image.Rect(x-wide, mid-16, x, mid+16)
+		st := ui.ButtonStyle{}
 		if strong {
-			ui.RoundRect(img, b.Inset(-1), 7, w.Accent)
-			ui.RoundRect(img, b, 6, w.Background)
+			st.Kind = ui.Primary
 		}
-		w.Button(img, b, label, do)
-		x -= wide + 8
+		b := image.Rect(x-max(84, w.ButtonWidth(label, st.Kind)), mid-ui.ButtonHeight/2, x, mid+ui.ButtonHeight/2)
+		w.ButtonAs(img, b, label, st, do)
+		x = b.Min.X - 8
 	}
 	label := "Open"
 	if c.save {
@@ -202,18 +201,13 @@ func (w *window) drawChooser(img *image.RGBA) {
 		} else if len(sel) > 1 {
 			s = fmt.Sprintf("%d files", len(sel))
 		}
-		w.Thin.Left(img, w.Thin.Clip(s, 14, x-r.Min.X-24), r.Min.X+16, mid, 14, ui.Fade(w.Text, 0xc0))
+		s = w.ClipText(s, ui.Body, x-r.Min.X-24)
+		w.LabelIn(img, image.Rect(r.Min.X+16, r.Min.Y, x, r.Max.Y), s, ui.Body, ui.Left, ui.Fade(w.Text, 0xc0))
 		return
 	}
 	put("New folder", false, w.newFolder)
-	w.Thin.Left(img, "Name", r.Min.X+16, mid, 14, ui.Fade(w.Text, 0x90))
-	box := image.Rect(r.Min.X+24+w.Thin.Width("Name", 14), mid-16, x-4, mid+16)
-	ui.RoundRect(img, box, 6, w.Highlight)
-	w.Spot(box, func() { c.inList, c.fresh = false, false })
-	in := image.Rect(box.Min.X+10, box.Min.Y, box.Max.X-10, box.Max.Y)
-	if c.fresh {
-		wide := min(w.Thin.Width(string(c.name.Text[:c.name.At]), 14), in.Dx())
-		ui.RoundRect(img, image.Rect(in.Min.X-2, mid-10, in.Min.X+wide+1, mid+10), 2, ui.Fade(w.Accent, 0x50))
-	}
-	c.name.Draw(img, w.Thin, in, 14, w.Text, w.Accent)
+	labelW := w.TextWidth("Name", ui.Body)
+	w.LabelIn(img, image.Rect(r.Min.X+16, r.Min.Y, r.Min.X+16+labelW, r.Max.Y), "Name", ui.Body, ui.Left, ui.Fade(w.Text, 0x90))
+	box := image.Rect(r.Min.X+24+labelW, mid-ui.ControlHeight/2, x-4, mid+ui.ControlHeight/2)
+	w.FieldBox(img, box, &c.name, "", true, func() { c.inList, c.fresh = false, false })
 }

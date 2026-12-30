@@ -199,18 +199,18 @@ func (w *window) pressed(e xproto.ButtonPressEvent) {
 }
 
 func (w *window) placeMenu(at image.Point, p place) {
-	l := []item{{label: "Open", do: func() { w.openPlace(p) }}}
+	l := []ui.MenuItem{{Label: "Open", Do: func() { w.openPlace(p) }}}
 	if p.path != "" {
-		l = append(l, item{label: "Open in a new window", do: func() { openWindow(p.path) }})
+		l = append(l, ui.MenuItem{Label: "Open in a new window", Do: func() { openWindow(p.path) }})
 	}
 	if p.mark {
-		l = append(l, item{label: "Remove from the side panel", do: func() { w.bookmark(p.path, false) }})
+		l = append(l, ui.MenuItem{Label: "Remove from the side panel", Do: func() { w.bookmark(p.path, false) }})
 	}
 	if p.disk != nil && p.path != "" {
-		l = append(l, item{label: "Take out", do: func() { w.ejectPlace(p) }})
+		l = append(l, ui.MenuItem{Label: "Take out", Do: func() { w.ejectPlace(p) }})
 	}
 	if p.path == trashPath {
-		l = append(l, item{}, item{label: "Empty the trash", danger: true, do: w.emptyTrash})
+		l = append(l, ui.MenuItem{}, ui.MenuItem{Label: "Empty the trash", Danger: true, Do: w.emptyTrash})
 	}
 	w.openMenu(at, l)
 }

@@ -72,6 +72,8 @@ const (
 	fadeDisabled     = 0x60
 	fadeDisabledIcon = 0x70
 	fadeKey          = 0x80
+	fadeDrop         = 0x70
+	fadeTextAreaSel  = 0x50
 	bodyPx           = 15
 	smallPx          = 13
 	hintPx           = 12
@@ -196,13 +198,25 @@ func (p *Paint) LabelFont(img *image.RGBA, r image.Rectangle, s string, fs *Font
 	fs.Left(img, s, x, (r.Min.Y+r.Max.Y)/2, px, col)
 }
 
+// LabelLineHeight is the step between the wrapped lines of a role.
+func (p *Paint) LabelLineHeight(role Role) int {
+	_, px, _ := p.role(role)
+	return px + 4
+}
+
+// WrapText breaks s into lines that fit maxW in a role, at most max lines.
+func (p *Paint) WrapText(s string, role Role, maxW, max int) []string {
+	fs, px, _ := p.role(role)
+	return fs.Wrap(s, px, maxW, max)
+}
+
 // LabelWrap draws wrapped lines in a role inside r, from the top.
 func (p *Paint) LabelWrap(img *image.RGBA, r image.Rectangle, s string, role Role) {
 	if r.Empty() {
 		return
 	}
 	fs, px, c := p.role(role)
-	step := px + 4
+	step := p.LabelLineHeight(role)
 	lines := fs.Wrap(s, px, r.Dx(), max(1, r.Dy()/step))
 	for i, l := range lines {
 		fs.Left(img, l, r.Min.X, r.Min.Y+step*i+step/2, px, c)
@@ -334,6 +348,7 @@ type IconButtonStyle struct {
 	Color    color.NRGBA // zero means Text
 	Hover    color.NRGBA // colour under the pointer; zero means brighter Color
 	Stroke   float64     // width of an SVG line; zero means IconStroke
+	On       bool        // shown as chosen, such as while its menu is open
 	Disabled bool        // faded and it does nothing
 }
 
@@ -364,9 +379,15 @@ func (p *Paint) iconButton(img *image.RGBA, r image.Rectangle, icon *image.RGBA,
 			p.Spot(r, func() {})
 		}
 		c = faded(c, fadeDisabledIcon)
-	} else if do != nil {
-		if p.Spot(r, do) {
+	} else {
+		hover := false
+		if do != nil {
+			hover = p.Spot(r, do)
+		}
+		if st.On || hover {
 			RoundRect(img, r, IconButtonRadius, p.Highlight)
+		}
+		if hover {
 			if st.Hover.A != 0 {
 				c = st.Hover
 			} else {
@@ -558,6 +579,7 @@ type ChoiceItem struct {
 	Chosen   bool   // the value that is set, with a mark at the right
 	Selected bool   // the row that the keys or the pointer are on
 	Bar      bool   // a mark at the left of the row
+	Drop     bool   // something would be dropped on the row
 	Disabled bool
 }
 
@@ -574,9 +596,11 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 	} else if do != nil {
 		hover = p.Spot(r, do)
 	}
-	if !c.Disabled && (c.Selected || hover) {
+	if !c.Disabled && (c.Drop || c.Selected || hover) {
 		fill := Fade(p.Highlight, p.Highlight.A/2)
-		if c.Selected {
+		if c.Drop {
+			fill = Fade(p.Accent, fadeDrop)
+		} else if c.Selected {
 			fill = p.Highlight
 		}
 		RoundRect(img, r, ChoiceRadius, fill)

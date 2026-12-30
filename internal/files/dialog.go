@@ -2,6 +2,7 @@ package files
 
 import (
 	"image"
+	"image/color"
 	"strings"
 
 	"github.com/jezek/xgb/xproto"
@@ -76,11 +77,12 @@ func (w *window) drawDialog(img *image.RGBA) {
 	w.ClipSpots(0, image.Rectangle{}) // what is behind does not react
 	const boxW, pad = 520, 22
 	width := min(boxW, w.size.X-40)
+	step := w.LabelLineHeight(ui.Body)
 	var lines []string
 	for _, l := range strings.Split(d.text, "\n") {
-		lines = append(lines, w.Thin.Wrap(l, 14, width-2*pad, 6)...)
+		lines = append(lines, w.WrapText(l, ui.Body, width-2*pad, 6)...)
 	}
-	h := 64 + 20*len(lines) + 58
+	h := 64 + step*len(lines) + 58
 	if d.field != nil {
 		h += 44
 	}
@@ -94,21 +96,17 @@ func (w *window) drawDialog(img *image.RGBA) {
 	}
 	at := image.Pt((w.size.X-width)/2, max(10, (w.size.Y-h)/3))
 	r := image.Rectangle{Min: at, Max: at.Add(image.Pt(width, h))}
-	ui.RoundRect(img, r.Inset(-1), 13, ui.Fade(w.Text, 0x40))
-	ui.RoundRect(img, r, 12, w.Background)
-	w.Bold.Left(img, w.Bold.Clip(d.title, 17, width-2*pad), at.X+pad, at.Y+30, 17, w.Text)
+	w.Card(img, r, ui.CardStyle{Fill: w.Background, Border: true})
+	w.LabelIn(img, image.Rect(at.X+pad, at.Y+12, r.Max.X-pad, at.Y+48), d.title, ui.Title, ui.Left, color.NRGBA{})
 	y := at.Y + 62
-	for _, l := range lines {
-		w.Thin.Left(img, l, at.X+pad, y, 14, ui.Fade(w.Text, 0xd0))
-		y += 20
+	for i, l := range lines {
+		cy := y + i*step
+		w.LabelIn(img, image.Rect(at.X+pad, cy-step/2, r.Max.X-pad, cy+step/2), l, ui.Body, ui.Left, ui.Fade(w.Text, 0xd0))
 	}
+	y += step * len(lines)
 	if d.field != nil {
 		box := image.Rect(at.X+pad, y-8, r.Max.X-pad, y+26)
-		ui.RoundRect(img, box, 6, w.Highlight)
-		if len(d.field.Text) == 0 {
-			w.Thin.Left(img, d.hint, box.Min.X+16, (box.Min.Y+box.Max.Y)/2, 14, ui.Fade(w.Text, 0x70))
-		}
-		d.field.Draw(img, w.Thin, image.Rect(box.Min.X+10, box.Min.Y, box.Max.X-10, box.Max.Y), 15, w.Text, w.Accent)
+		w.FieldBox(img, box, d.field, d.hint, true, nil)
 		y += 44
 	}
 	if d.list != nil {
@@ -117,26 +115,23 @@ func (w *window) drawDialog(img *image.RGBA) {
 		y += listH + 14
 	}
 	if d.check != "" {
-		box := image.Rect(at.X+pad, y-6, at.X+pad+18, y+12)
+		box := image.Rect(at.X+pad, y-6, at.X+pad+ui.CheckSize, y-6+ui.CheckSize)
 		w.Spot(image.Rect(box.Min.X, box.Min.Y-4, r.Max.X-pad, box.Max.Y+4), func() { d.checked = !d.checked })
-		ui.RoundRect(img, box, 4, w.Highlight)
-		if d.checked {
-			ui.RoundRect(img, box.Inset(4), 2, w.Accent)
-		}
-		w.Thin.Left(img, d.check, box.Max.X+10, y+3, 14, w.Text)
+		w.Checkbox(img, box, d.checked, true, func() { d.checked = !d.checked })
+		w.LabelIn(img, image.Rect(box.Max.X+10, box.Min.Y, r.Max.X-pad, box.Max.Y), d.check, ui.Body, ui.Left, w.Text)
 	}
 	if d.bad != "" {
-		w.Thin.Left(img, w.Thin.Clip(d.bad, 13, width-2*pad), at.X+pad, r.Max.Y-58, 13, ui.Red)
+		w.LabelIn(img, image.Rect(at.X+pad, r.Max.Y-58-13, r.Max.X-pad, r.Max.Y-58+13), d.bad, ui.Small, ui.Left, ui.Red)
 	}
 	x := r.Max.X - pad
 	for i := len(d.buttons) - 1; i >= 0; i-- {
 		b := d.buttons[i]
-		bw := max(84, w.Bold.Width(b.label, 15)+28)
-		col := w.Text
+		bw := max(84, w.ButtonWidth(b.label, ui.Tonal))
+		st := ui.ButtonStyle{}
 		if b.danger {
-			col = ui.Red
+			st.Color = ui.Red
 		}
-		w.ButtonIn(img, image.Rect(x-bw, r.Max.Y-46, x, r.Max.Y-14), b.label, col, func() { w.answer(b) })
+		w.ButtonAs(img, image.Rect(x-bw, r.Max.Y-46, x, r.Max.Y-14), b.label, st, func() { w.answer(b) })
 		x -= bw + 8
 	}
 }

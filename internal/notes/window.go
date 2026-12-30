@@ -63,7 +63,7 @@ type window struct {
 	note          string
 	bad           bool
 	bar           *bar
-	menu          *menu
+	menu          *ui.Menu
 	found         string            // what was looked for
 	instead       string            // and what was put there
 	tabs          []image.Rectangle // what is seen of each
@@ -675,7 +675,7 @@ func (w *window) key(k ui.Key, when xproto.Timestamp) {
 	w.when = when
 	if w.menu != nil {
 		if !k.Ctrl {
-			w.menuKey(k)
+			w.menu.Key(k)
 			return
 		}
 		w.menu = nil

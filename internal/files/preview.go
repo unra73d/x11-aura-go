@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"io/fs"
 	"os"
 	"os/user"
@@ -114,18 +115,19 @@ func (w *window) drawPreview(img *image.RGBA) {
 		r.Min = w.size.Sub(s).Div(2)
 		r.Max = r.Min.Add(s)
 	}
-	ui.RoundRect(img, r, 12, w.Background)
-	w.Bold.Left(img, w.Bold.Clip(p.title, 15, r.Dx()/2), r.Min.X+16, r.Min.Y+24, 15, w.Text)
+	w.Card(img, r, ui.CardStyle{Fill: w.Background})
+	w.LabelIn(img, image.Rect(r.Min.X+16, r.Min.Y+9, r.Min.X+16+r.Dx()/2, r.Min.Y+39), p.title, ui.Title, ui.Left, color.NRGBA{})
 	if p.img != nil {
 		at := p.img.Rect.Add(image.Pt((r.Min.X+r.Max.X-p.img.Rect.Dx())/2, r.Min.Y+48))
 		pix.Draw(img, at, p.img, image.Point{})
-		w.Thin.Left(img, p.lines[0], r.Max.X-16-w.Thin.Width(p.lines[0], 13), r.Min.Y+24, 13, ui.Fade(w.Text, 0xa0))
+		w.LabelIn(img, image.Rect(r.Min.X+16, r.Min.Y+9, r.Max.X-16, r.Min.Y+39), p.lines[0], ui.Small, ui.Right, ui.Fade(w.Text, 0xa0))
 		return
 	}
 	rows := (r.Dy() - 70) / 18
 	p.top = max(0, min(p.top, len(p.lines)-rows))
 	for i := 0; i < rows && p.top+i < len(p.lines); i++ {
-		w.Thin.Left(img, w.Thin.Clip(p.lines[p.top+i], 13, r.Dx()-32), r.Min.X+16, r.Min.Y+58+i*18, 13, w.Text)
+		cy := r.Min.Y + 58 + i*18
+		w.LabelIn(img, image.Rect(r.Min.X+16, cy-9, r.Max.X-16, cy+9), p.lines[p.top+i], ui.Small, ui.Left, w.Text)
 	}
 }
 

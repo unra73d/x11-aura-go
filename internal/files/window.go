@@ -78,7 +78,7 @@ type window struct {
 	places []place
 	disks  *disks
 
-	menu      *menu
+	menu      *ui.Menu
 	dialogs   []*dialog
 	preview   *preview
 	pathField *ui.Field
@@ -472,7 +472,7 @@ func (w *window) onName(p image.Point, row int) bool {
 	if row < 0 {
 		return false
 	}
-	return p.X < sideW+48+min(w.Thin.Width(w.shown[row].name, 14), w.nameWidth())+8
+	return p.X < sideW+48+min(w.TextWidth(w.shown[row].name, ui.Body), w.nameWidth())+8
 }
 
 func (w *window) open(i int) {

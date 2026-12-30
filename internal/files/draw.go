@@ -13,6 +13,11 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
+const (
+	iconMenu  = `<path d="M5 7h14M5 12h14M5 17h14"/>`
+	iconEject = `<path d="M12 15V4M8 8l4-4 4 4M5 18h14"/>`
+)
+
 func (w *window) draw() {
 	w.dirty = false
 	w.scroll = max(0, min(w.scroll, w.maxScroll()))
@@ -38,31 +43,18 @@ func (w *window) drawBar(img *image.RGBA) {
 		on    bool
 	}{{"‹", w.goBack, len(w.back) > 0}, {"›", w.goNext, len(w.next) > 0}, {"↑", w.goUp, w.dir != "/" && w.dir != trashPath}} {
 		r := image.Rect(at, 10, at+30, 40)
-		if b.on {
-			w.Button(img, r, b.label, b.do)
-		} else {
-			w.Bold.Center(img, b.label, at+15, 25, 15, 30, ui.Fade(w.Text, 0x40))
-		}
+		w.ButtonAs(img, r, b.label, ui.ButtonStyle{Disabled: !b.on}, b.do)
 		at += 34
 	}
-	more := image.Rect(w.size.X-42, 10, w.size.X-12, 40)
-	w.Button(img, more, "", w.optionsMenu)
-	for i := range 3 {
-		y := 20 + i*5
-		ui.RoundRect(img, image.Rect(more.Min.X+9, y-1, more.Max.X-9, y+1), 0, w.Text)
-	}
+	more := image.Rect(w.size.X-12-ui.IconButtonSize, (barH-ui.IconButtonSize)/2, w.size.X-12, (barH+ui.IconButtonSize)/2)
+	w.IconButton(img, more, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.optionsMenu)
 	box := image.Rect(at+6, 10, more.Min.X-8, 40)
 	if w.pathField != nil {
-		ui.RoundRect(img, box, 6, w.Highlight)
-		w.pathField.Draw(img, w.Thin, image.Rect(box.Min.X+10, box.Min.Y, box.Max.X-10, box.Max.Y), 14, w.Text, w.Accent)
+		w.FieldBox(img, box, w.pathField, "", true, nil)
 		return
 	}
 	if len(w.find.Text) > 0 {
-		ui.RoundRect(img, box, 6, w.Highlight)
-		label := "Find: "
-		w.Thin.Left(img, label, box.Min.X+10, 25, 14, ui.Fade(w.Text, 0x90))
-		x := box.Min.X + 10 + w.Thin.Width(label, 14)
-		w.find.Draw(img, w.Thin, image.Rect(x, box.Min.Y, box.Max.X-10, box.Max.Y), 14, w.Text, w.Accent)
+		w.FieldBox(img, box, &w.find, "", true, nil)
 		return
 	}
 	// The parts of the path, from the right, as many as fit.
@@ -83,9 +75,13 @@ func (w *window) drawBar(img *image.RGBA) {
 			parts = append(parts, part{filepath.Base(p), p})
 		}
 	}
+	names := make([]string, len(parts))
+	for i := range parts {
+		names[i] = w.ClipText(parts[i].name, ui.Title, 260)
+	}
 	room, n := box.Dx(), 0
 	for n < len(parts) {
-		need := min(w.Thin.Width(parts[n].name, 14), 260) + 26
+		need := w.ButtonWidth(names[n], ui.Quiet)
 		if room < need && n > 0 {
 			break
 		}
@@ -95,19 +91,15 @@ func (w *window) drawBar(img *image.RGBA) {
 	w.Spot(box, w.editPath)
 	x := box.Min.X
 	for i := n - 1; i >= 0; i-- {
-		name := w.Thin.Clip(parts[i].name, 14, 260)
-		r := image.Rect(x, 10, x+w.Thin.Width(name, 14)+16, 40)
-		if w.Spot(r, func() { w.visit(parts[i].path) }) {
-			ui.RoundRect(img, r, 6, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
+		r := image.Rect(x, 10, x+w.ButtonWidth(names[i], ui.Quiet), 40)
 		c := w.Text
 		if i > 0 {
 			c.A = 0xa0
 		}
-		w.Thin.Left(img, name, x+8, 25, 14, c)
+		w.ButtonAs(img, r, names[i], ui.ButtonStyle{Kind: ui.Quiet, Color: c}, func() { w.visit(parts[i].path) })
 		x = r.Max.X
 		if i > 0 {
-			w.Thin.Left(img, "›", x+2, 25, 14, ui.Fade(w.Text, 0x60))
+			w.LabelIn(img, image.Rect(x+2, 10, x+12, 40), "›", ui.Body, ui.Center, ui.Fade(w.Text, 0x60))
 			x += 10
 		}
 	}
@@ -135,30 +127,17 @@ func (w *window) drawSide(img *image.RGBA) {
 	ui.RoundRect(img, image.Rect(0, 0, sideW, w.size.Y), 0, ui.Fade(w.Highlight, w.Highlight.A/4))
 	for i, p := range w.places {
 		r := image.Rect(8, 12+i*placeH, sideW-8, 12+(i+1)*placeH-2)
-		hover := w.Spot(r, func() { w.openPlace(p) })
-		switch {
-		case p.path != "" && p.path == w.over:
-			ui.RoundRect(img, r, 7, ui.Fade(w.Accent, 0x70))
-		case p.path != "" && p.path == w.dir:
-			ui.RoundRect(img, r, 7, w.Highlight)
-		case hover:
-			ui.RoundRect(img, r, 7, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
-		c := w.Text
-		if p.disk != nil && p.path == "" {
-			c.A = 0x90
-		}
-		mid, room := (r.Min.Y+r.Max.Y)/2, r.Dx()-46
-		w.placeIcon(img, p, r.Min.X+8, mid)
+		row, eject := r, image.Rectangle{}
 		if p.disk != nil && p.path != "" {
-			room -= 24
-			e := image.Rect(r.Max.X-28, r.Min.Y+3, r.Max.X-4, r.Max.Y-3)
-			if w.Spot(e, func() { w.ejectPlace(p) }) {
-				ui.RoundRect(img, e, 5, w.Highlight)
-			}
-			w.Bold.Center(img, "⏏", (e.Min.X+e.Max.X)/2, mid, 13, 24, ui.Fade(w.Text, 0xa0))
+			row.Max.X -= 32
+			eject = image.Rect(r.Max.X-30, r.Min.Y+2, r.Max.X-2, r.Max.Y-2)
 		}
-		w.Thin.Left(img, w.Thin.Clip(p.name, 14, room), r.Min.X+36, mid, 14, c)
+		w.Choice(img, row, ui.ChoiceItem{Label: p.name, Icon: w.placeIcon(p),
+			Selected: p.path != "" && p.path == w.dir,
+			Drop:     p.path != "" && p.path == w.over}, func() { w.openPlace(p) })
+		if !eject.Empty() {
+			w.IconButton(img, eject, iconEject, ui.IconButtonStyle{}, func() { w.ejectPlace(p) })
+		}
 	}
 }
 
@@ -173,30 +152,29 @@ func (w *window) themeIcon(names []string) *image.RGBA {
 }
 
 // placeIcon takes the icon from the theme, like the list does. Without one it draws a simple sign.
-func (w *window) placeIcon(img *image.RGBA, p place, x, mid int) {
+func (w *window) placeIcon(p place) *image.RGBA {
 	names := p.icons()
 	key := "place " + names[0]
 	icon, known := w.icons[key]
 	if !known {
 		icon = w.themeIcon(names)
+		if icon == nil {
+			icon = image.NewRGBA(image.Rect(0, 0, iconPx, iconPx))
+			c, mid := ui.Fade(w.Accent, 0xe0), iconPx/2
+			switch {
+			case p.disk != nil:
+				ui.RoundRect(icon, image.Rect(2, mid-5, 18, mid+6), 3, c)
+				ui.RoundRect(icon, image.Rect(13, mid+1, 16, mid+4), 1.5, w.Background)
+			case p.path == trashPath:
+				ui.RoundRect(icon, image.Rect(4, mid-4, 16, mid+8), 3, c)
+				ui.RoundRect(icon, image.Rect(2, mid-7, 18, mid-5), 1, c)
+			default:
+				w.folderIcon(icon, image.Rect(1, mid-9, 19, mid+9))
+			}
+		}
 		w.icons[key] = icon
 	}
-	if icon != nil {
-		ui.DrawIcon(img, icon, image.Rect(x, mid-iconPx/2, x+iconPx, mid+iconPx/2))
-		return
-	}
-	x += 2
-	c := ui.Fade(w.Accent, 0xe0)
-	switch {
-	case p.disk != nil:
-		ui.RoundRect(img, image.Rect(x, mid-5, x+16, mid+6), 3, c)
-		ui.RoundRect(img, image.Rect(x+11, mid+1, x+14, mid+4), 1.5, w.Background)
-	case p.path == trashPath:
-		ui.RoundRect(img, image.Rect(x+2, mid-4, x+14, mid+8), 3, c)
-		ui.RoundRect(img, image.Rect(x, mid-7, x+16, mid-5), 1, c)
-	default:
-		w.folderIcon(img, image.Rect(x-1, mid-9, x+17, mid+9))
-	}
+	return icon
 }
 
 func (w *window) folderIcon(img *image.RGBA, r image.Rectangle) {
@@ -281,26 +259,25 @@ func (w *window) drawList(img *image.RGBA) {
 		row, mid := image.Rect(a.Min.X+6, y, a.Max.X-12, y+rowH), y+rowH/2
 		switch {
 		case e.path == w.over:
-			ui.RoundRect(part, row, 6, ui.Fade(w.Accent, 0x70))
+			ui.RoundRect(part, row, ui.ChoiceRadius, ui.Fade(w.Accent, 0x70))
 		case w.sel[e.path]:
-			ui.RoundRect(part, row, 6, ui.Fade(w.Accent, 0x48))
+			ui.RoundRect(part, row, ui.ChoiceRadius, ui.Fade(w.Accent, 0x48))
 		}
 		if i == w.cursor {
-			ui.RoundRect(part, image.Rect(row.Min.X, mid-7, row.Min.X+3, mid+7), 1.5, w.Accent)
+			w.RowMark(part, row, w.Accent)
 		}
 		c := w.Text
 		if e.hidden() || w.cut[e.path] {
 			c.A = 0x80
 		}
 		w.entryIcon(part, e, a.Min.X+18, mid)
-		w.Thin.Left(part, w.Thin.Clip(printable(e.name), 14, w.nameWidth()), a.Min.X+46, mid, 14, c)
+		w.LabelIn(part, image.Rect(a.Min.X+46, y, a.Min.X+46+w.nameWidth(), y+rowH), printable(e.name), ui.Body, ui.Left, c)
 		c.A = 0x90
 		if !e.dir {
-			s := sizeText(e.size)
-			w.Thin.Left(part, s, sizeX-w.Thin.Width(s, 13), mid, 13, c)
+			w.LabelIn(part, image.Rect(sizeX-sizeW, y, sizeX, y+rowH), sizeText(e.size), ui.Small, ui.Right, c)
 		}
 		if w.whenW() > 0 {
-			w.Thin.Left(part, timeText(e.time), timeX, mid, 13, c)
+			w.LabelIn(part, image.Rect(timeX, y, w.size.X-12, y+rowH), timeText(e.time), ui.Small, ui.Left, c)
 		}
 	}
 	w.ClipSpots(from, a)
@@ -316,13 +293,11 @@ func (w *window) drawList(img *image.RGBA) {
 		case w.dir == trashPath:
 			s = "The trash is empty"
 		}
-		w.Thin.Center(part, w.Thin.Clip(s, 15, a.Dx()-40), (a.Min.X+a.Max.X)/2, a.Min.Y+a.Dy()/3, 15, a.Dx(), ui.Fade(w.Text, 0x90))
+		cy := a.Min.Y + a.Dy()/3
+		w.LabelIn(part, image.Rect(a.Min.X+20, cy-15, a.Max.X-20, cy+15), s, ui.Body, ui.Center, ui.Fade(w.Text, 0x90))
 	}
 	if m := w.maxScroll(); m > 0 {
-		h := a.Dy()
-		long := max(30, h*h/(h+m))
-		top := a.Min.Y + w.scroll*(h-long)/m
-		ui.RoundRect(img, image.Rect(a.Max.X-8, top, a.Max.X-3, top+long), 2.5, w.Highlight)
+		w.ScrollBar(img, image.Rect(a.Max.X-8, a.Min.Y, a.Max.X-3, a.Max.Y), w.scroll, a.Dy(), a.Dy()+m)
 	}
 	if !w.band.Empty() {
 		ui.RoundRect(part, w.band, 2, ui.Fade(w.Accent, 0x30))
@@ -330,17 +305,16 @@ func (w *window) drawList(img *image.RGBA) {
 	// The head comes last, over rows that are half visible.
 	head := image.Rect(sideW, barH, w.size.X, barH+headH)
 	column := func(name, by string, x0, x1, textX int, right bool) {
-		r := image.Rect(x0, head.Min.Y, x1, head.Max.Y)
-		if w.Spot(r, func() { w.sortBy(by) }) {
-			ui.RoundRect(img, r.Inset(2), 5, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
+		hit := image.Rect(x0, head.Min.Y, x1, head.Max.Y)
+		w.ButtonAs(img, hit, "", ui.ButtonStyle{Kind: ui.Quiet}, func() { w.sortBy(by) })
 		if w.order.by == by {
 			name += map[bool]string{true: " ↓", false: " ↑"}[w.order.down]
 		}
+		text, align := image.Rect(textX, head.Min.Y, x1, head.Max.Y), ui.Left
 		if right {
-			textX -= w.Thin.Width(name, 12)
+			text, align = image.Rect(x0, head.Min.Y, textX, head.Max.Y), ui.Right
 		}
-		w.Thin.Left(img, name, textX, (r.Min.Y+r.Max.Y)/2, 12, ui.Fade(w.Text, 0x90))
+		w.LabelIn(img, text, name, ui.Hint, align, color.NRGBA{})
 	}
 	when := "Changed"
 	if w.dir == trashPath {
@@ -369,17 +343,14 @@ func (w *window) drawStatus(img *image.RGBA) {
 		top := y - workH*(len(w.works)-i)
 		r := image.Rect(sideW+6, top+2, w.size.X-6, top+workH-2)
 		ui.RoundRect(img, image.Rect(sideW, top, w.size.X, top+workH), 0, w.Background)
-		ui.RoundRect(img, r, 7, ui.Fade(w.Highlight, w.Highlight.A/2))
+		w.Card(img, r, ui.CardStyle{Fill: ui.Fade(w.Highlight, w.Highlight.A/2)})
 		text, part := k.line()
+		label := image.Rect(r.Min.X+12, r.Min.Y, r.Max.X-98, r.Max.Y)
 		if part >= 0 {
-			bar := image.Rect(r.Min.X+12, r.Max.Y-9, r.Max.X-84, r.Max.Y-5)
-			ui.RoundRect(img, bar, 2, w.Highlight)
-			bar.Max.X = bar.Min.X + int(float64(bar.Dx())*min(part, 1))
-			ui.RoundRect(img, bar, 2, w.Accent)
-			w.Thin.Left(img, w.Thin.Clip(text, 13, r.Dx()-110), r.Min.X+12, r.Min.Y+13, 13, w.Text)
-		} else {
-			w.Thin.Left(img, w.Thin.Clip(text, 13, r.Dx()-110), r.Min.X+12, (r.Min.Y+r.Max.Y)/2, 13, w.Text)
+			w.ProgressBar(img, image.Rect(r.Min.X+12, r.Max.Y-9, r.Max.X-84, r.Max.Y-5), part)
+			label.Max.Y = r.Min.Y + 26
 		}
+		w.LabelIn(img, label, text, ui.Small, ui.Left, w.Text)
 		w.Button(img, image.Rect(r.Max.X-74, r.Min.Y+5, r.Max.X-6, r.Max.Y-5), "Stop", func() { k.cancel() })
 	}
 	ui.RoundRect(img, image.Rect(sideW, y, w.size.X, y+1), 0, ui.Fade(w.Highlight, w.Highlight.A/2))
@@ -401,9 +372,10 @@ func (w *window) drawStatus(img *image.RGBA) {
 	} else if w.loading && len(w.shown) > 0 {
 		left += ", loading…"
 	}
-	w.Thin.Left(img, w.Thin.Clip(left, 12, w.size.X-sideW-160), sideW+16, y+statusH/2, 12, ui.Fade(w.Text, 0xb0))
+	w.LabelIn(img, image.Rect(sideW+16, y, w.size.X-144, y+statusH), left, ui.Hint, ui.Left, ui.Fade(w.Text, 0xb0))
 	if w.dir != trashPath {
 		s := freeText(w.dir)
-		w.Thin.Left(img, s, w.size.X-14-w.Thin.Width(s, 12), y+statusH/2, 12, ui.Fade(w.Text, 0x90))
+		sw := w.TextWidth(s, ui.Hint)
+		w.LabelIn(img, image.Rect(w.size.X-14-sw, y, w.size.X-14, y+statusH), s, ui.Hint, ui.Right, ui.Fade(w.Text, 0x90))
 	}
 }

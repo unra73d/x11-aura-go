@@ -12,7 +12,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
-const programH = 36
+const programH = ui.ChoiceHeight
 
 // programs is a list in a dialog to choose a program from. The field of the dialog searches in it.
 type programs struct {
@@ -151,41 +151,28 @@ func (w *window) drawPrograms(img *image.RGBA, p *programs, r image.Rectangle, o
 	p.top = max(0, min(p.top, len(p.found)-p.rows))
 	dim := ui.Fade(w.Text, 0x90)
 	if len(p.found) == 0 {
-		w.Thin.Left(img, "No program was found", r.Min.X+10, r.Min.Y+programH/2, 14, dim)
+		w.LabelIn(img, image.Rect(r.Min.X+10, r.Min.Y, r.Max.X-10, r.Min.Y+programH), "No program was found", ui.Body, ui.Left, dim)
 		return
 	}
 	for i := p.top; i < min(len(p.found), p.top+p.rows); i++ {
 		a := p.found[i]
 		row := image.Rect(r.Min.X, r.Min.Y+(i-p.top)*programH, r.Max.X-10, r.Min.Y+(i-p.top+1)*programH)
-		hover := w.Spot(row, func() {
-			double := p.clicked == a && time.Since(p.clickedAt) < ui.DoubleClick*time.Millisecond
-			p.at, p.clicked, p.clickedAt = i, a, time.Now()
-			if double {
-				open()
-			}
-		})
-		if i == p.at {
-			ui.RoundRect(img, row, 6, w.Highlight)
-		} else if hover {
-			ui.RoundRect(img, row, 6, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
-		mid := (row.Min.Y + row.Max.Y) / 2
-		ui.DrawIcon(img, w.appIcon(a, 24), image.Rect(row.Min.X+8, mid-12, row.Min.X+32, mid+12))
 		hint := a.Generic
 		if slices.Index(p.all, a) < p.usual {
 			hint = "Suggested"
 		} else if hint == a.Local {
 			hint = ""
 		}
-		hint = w.Thin.Clip(hint, 12, row.Dx()/3)
-		hw := w.Thin.Width(hint, 12)
-		w.Thin.Left(img, hint, row.Max.X-10-hw, mid, 12, dim)
-		w.Thin.Left(img, w.Thin.Clip(a.Local, 14, row.Dx()-64-hw), row.Min.X+42, mid, 14, w.Text)
+		w.Choice(img, row, ui.ChoiceItem{Label: a.Local, Hint: hint, Icon: w.appIcon(a, ui.ChoiceIcon), Selected: i == p.at}, func() {
+			double := p.clicked == a && time.Since(p.clickedAt) < ui.DoubleClick*time.Millisecond
+			p.at, p.clicked, p.clickedAt = i, a, time.Now()
+			if double {
+				open()
+			}
+		})
 	}
 	if n := len(p.found); n > p.rows {
-		long := max(20, r.Dy()*p.rows/n)
-		y := r.Min.Y + (r.Dy()-long)*p.top/(n-p.rows)
-		ui.RoundRect(img, image.Rect(r.Max.X-4, y, r.Max.X, y+long), 2, w.Highlight)
+		w.ScrollBar(img, image.Rect(r.Max.X-4, r.Min.Y, r.Max.X, r.Max.Y), p.top, p.rows, n)
 	}
 }
 

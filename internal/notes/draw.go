@@ -241,7 +241,6 @@ func (w *window) drawText(img *image.RGBA) {
 	w.fix()
 	t, page, h := w.tab(), w.page(), w.rowH()
 	a, b := t.selection()
-	mark := ui.Fade(w.Accent, 0x50)
 	at := t.Top
 	cursorRow, _, _ := w.rowOf(t.at)
 	x0, right := page.Min.X-t.Left, fixed.I(t.Left+w.size.X)
@@ -249,12 +248,13 @@ func (w *window) drawText(img *image.RGBA) {
 	if t.Left > 0 {
 		clip.Min.X = pad - 4
 	}
-	part, _ := img.SubImage(clip).(*image.RGBA)
+	area := image.Rect(clip.Min.X, page.Min.Y, w.size.X, page.Max.Y)
+	rows := make([]ui.TextRow, 0, w.pageRows()+1)
 	for y := page.Min.Y; y < page.Max.Y; y += h {
-		rows, l := w.rowsOf(at.Line), t.lines[at.Line]
-		from, to := rows[at.Col], len(l)
-		if at.Col+1 < len(rows) {
-			to = rows[at.Col+1]
+		rowsOf, l := w.rowsOf(at.Line), t.lines[at.Line]
+		from, to := rowsOf[at.Col], len(l)
+		if at.Col+1 < len(rowsOf) {
+			to = rowsOf[at.Col+1]
 		}
 		pen, start, begin := fixed.Int26_6(0), from, 0
 		sel, end := -1, 0
@@ -272,13 +272,18 @@ func (w *window) drawText(img *image.RGBA) {
 				pen = w.step(pen, l[c])
 			}
 		}
+		row := ui.TextRow{Y: y - area.Min.Y, Caret: -1}
 		if sel >= 0 {
-			ui.RoundRect(part, image.Rect(max(0, x0+sel), y, min(w.size.X, x0+min(end, t.Left+page.Dx()+8)), y+h), 2, mark)
+			row.Sel = image.Rect(
+				max(0, x0+sel)-area.Min.X, y-area.Min.Y,
+				min(w.size.X, x0+min(end, t.Left+page.Dx()+8))-area.Min.X, y+h-area.Min.Y)
 		}
 		pen = 0
 		for c := from; c <= to; c++ { // the pieces between tabs
 			if c == to || l[c] == '\t' || pen >= right {
-				w.Thin.Left(part, string(l[start:c]), x0+begin, y+h/2, w.px(), w.Text)
+				if start < c {
+					row.Spans = append(row.Spans, ui.TextSpan{X: x0 + begin - area.Min.X, Text: string(l[start:c]), Px: w.px()})
+				}
 				if c < to {
 					begin, start = w.step(pen, l[c]).Round(), c+1
 				}
@@ -294,25 +299,36 @@ func (w *window) drawText(img *image.RGBA) {
 		}
 		if at == (pos{t.at.Line, cursorRow}) && w.bar == nil {
 			x := x0 + min(w.xOf(t.at), t.Left+page.Dx()+4)
-			ui.RoundRect(part, image.Rect(x, y+2, x+2, y+h-2), 0, w.Accent)
+			row.Caret = x - area.Min.X
 		}
+		rows = append(rows, row)
 		next := w.walk(at, 1)
 		if next == at {
 			break
 		}
 		at = next
 	}
-	if n := len(t.lines); n > w.pageRows() { // how far it is
-		size := max(24, page.Dy()*w.pageRows()/(n+w.pageRows()))
-		y := page.Min.Y + (page.Dy()-size)*t.Top.Line/max(1, n-1)
-		ui.RoundRect(img, image.Rect(w.size.X-7, y, w.size.X-3, y+size), 2, w.Highlight)
-	}
+	n := len(t.lines)
+	w.TextArea(img, area, ui.TextArea{Font: w.Thin, RowH: h, Rows: rows,
+		Bar: ui.TextBar{Top: t.Top.Line, Seen: w.pageRows(), All: n}})
 }
 
 const tabW = 168
 
 // strip is where the tabs are. It ends before the buttons.
-func (w *window) strip() image.Rectangle { return image.Rect(8, 0, w.size.X-106, headH) }
+func (w *window) strip() image.Rectangle {
+	plus, _, _ := w.headButtons()
+	return image.Rect(8, 0, max(8, plus.Min.X-6), headH)
+}
+
+// headButtons are the three buttons at the end of the tab strip.
+func (w *window) headButtons() (plus, play, menu image.Rectangle) {
+	b, y := ui.IconButtonSize, (headH-ui.IconButtonSize)/2
+	menu = image.Rect(w.size.X-6-b, y, w.size.X-6, y+b)
+	play = image.Rect(menu.Min.X-4-b, y, menu.Min.X-4, y+b)
+	plus = image.Rect(play.Min.X-4-b, y, play.Min.X-4, y+b)
+	return plus, play, menu
+}
 
 // slideTabs moves the tabs under the strip, without choosing another one.
 func (w *window) slideTabs(by int) {
@@ -320,9 +336,12 @@ func (w *window) slideTabs(by int) {
 	w.dirty = true
 }
 
+const iconMenu = `<path d="M5 7h14M5 12h14M5 17h14"/>`
+
 func (w *window) drawHead(img *image.RGBA) {
 	// The strip is a bit lighter, and the active tab is a part of the page.
 	ui.RoundRect(img, image.Rect(0, 0, w.size.X, headH), 0, ui.Fade(w.Highlight, w.Highlight.A/3))
+	plus, play, more := w.headButtons()
 	strip, n := w.strip(), len(w.Tabs)
 	if w.shown != w.tab() || w.count != n { // another one is active, so it must be seen
 		w.shown, w.count = w.tab(), n
@@ -343,25 +362,20 @@ func (w *window) drawHead(img *image.RGBA) {
 		hover := w.Spot(r, func() { w.pick(i) })
 		text := ui.Fade(w.Text, 0x90)
 		if i == w.Active {
-			ui.RoundRect(part, r, 7, w.Background)
-			ui.RoundRect(part, image.Rect(r.Min.X, headH-10, r.Max.X, headH), 0, w.Background)
+			w.Card(part, r, ui.CardStyle{Fill: w.Background})
 			w.shine(part, r)
 			text = w.Text
 		} else if hover {
-			ui.RoundRect(part, image.Rect(r.Min.X, r.Min.Y, r.Max.X, headH-4), 7, ui.Fade(w.Highlight, w.Highlight.A/2))
+			w.Card(part, r, ui.CardStyle{Fill: w.Background, Hover: true})
 		}
-		x := r.Min.X + 10
+		x := r.Min.X + ui.ChoicePad
 		if t.Path != "" && t.Changed { // the file does not have it yet
 			ui.RoundRect(part, image.Rect(x, 20, x+6, 26), 3, w.Accent)
 			x += 11
 		}
-		w.Thin.Left(part, w.Thin.Clip(t.name(), 13, r.Max.X-26-x), x, 22, 13, text)
 		cross := image.Rect(r.Max.X-23, 14, r.Max.X-6, 31)
-		c := ui.Fade(w.Text, 0x60)
-		if w.Spot(cross, func() { w.closeTab(i) }) {
-			c = w.Text
-		}
-		w.Thin.Center(part, "×", (cross.Min.X+cross.Max.X)/2, 22, 16, 20, c)
+		w.LabelIn(part, image.Rect(x, r.Min.Y, cross.Min.X-4, r.Max.Y), t.name(), ui.Small, ui.Left, text)
+		w.ButtonAs(part, cross, "×", ui.ButtonStyle{Kind: ui.Quiet}, func() { w.closeTab(i) })
 	}
 	w.ClipSpots(from, strip)
 	// A soft edge tells that there are more.
@@ -377,17 +391,9 @@ func (w *window) drawHead(img *image.RGBA) {
 	if n*tabW-w.moved > strip.Dx() {
 		soft(strip.Max.X-1, -1)
 	}
-	w.quiet(img, "+", w.size.X-68, 10, 28, 18, w.newTab)
-	w.drawPlay(img, image.Rect(w.size.X-98, 10, w.size.X-70, 33))
-	r := image.Rect(w.size.X-38, 10, w.size.X-10, 33)
-	c := ui.Fade(w.Text, 0x90)
-	if w.Spot(r, w.mainMenu) || w.menu != nil {
-		ui.RoundRect(img, r, 6, w.Highlight)
-		c = w.Text
-	}
-	for y := 17; y <= 27; y += 4 {
-		ui.RoundRect(img, image.Rect(r.Min.X+8, y, r.Max.X-8, y+1), 0, c)
-	}
+	w.ButtonAs(img, plus, "+", ui.ButtonStyle{Kind: ui.Quiet}, w.newTab)
+	w.drawPlay(img, play)
+	w.IconButton(img, more, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.mainMenu)
 }
 
 // shine puts the colours of the aura on the upper edge of the active tab. They stand still.
@@ -413,58 +419,49 @@ func (w *window) shine(img *image.RGBA, r image.Rectangle) {
 	}
 }
 
-// quiet is a button that shows its shape only under the pointer.
-func (w *window) quiet(img *image.RGBA, s string, x, y, wide, px int, do func()) {
-	r := image.Rect(x, y, x+wide, y+23)
-	c := ui.Fade(w.Text, 0x90)
-	if w.Spot(r, do) {
-		ui.RoundRect(img, r, 6, w.Highlight)
-		c = w.Text
-	}
-	w.Thin.Center(img, s, (r.Min.X+r.Max.X)/2, y+12, px, wide, c)
-}
-
 func (w *window) drawFoot(img *image.RGBA) {
-	y := w.size.Y - footH/2
+	top := w.size.Y - footH
 	right := w.size.X - pad
 	if b := w.bar; b != nil {
-		ui.RoundRect(img, image.Rect(0, w.size.Y-footH, w.size.X, w.size.Y), 0, w.Highlight)
-		w.Bold.Left(img, b.label, pad, y, 13, w.Accent)
+		ui.RoundRect(img, image.Rect(0, top, w.size.X, w.size.Y), 0, w.Highlight)
+		labelW := w.TextWidth(b.label, ui.Small)
+		w.LabelIn(img, image.Rect(pad, top, pad+labelW, w.size.Y), b.label, ui.Small, ui.Left, w.Accent)
 		if b.with != nil {
-			w.quiet(img, "All", right-22, w.size.Y-footH+3, 32, 12, w.replaceAll)
-			right -= 32
-			w.quiet(img, "Replace", right-46, w.size.Y-footH+3, 56, 12, func() { b.second = true; b.enter(false) })
-			right -= 56
+			for _, q := range []struct {
+				label string
+				do    func()
+			}{{"All", w.replaceAll}, {"Replace", func() { b.second = true; b.enter(false) }}} {
+				bw := w.ButtonWidth(q.label, ui.Quiet)
+				r := image.Rect(right-bw, top+2, right, w.size.Y-2)
+				w.ButtonAs(img, r, q.label, ui.ButtonStyle{Kind: ui.Quiet}, q.do)
+				right = r.Min.X - 4
+			}
 		}
 		if w.note != "" {
-			note := w.Thin.Clip(w.note, 12, w.size.X/4)
-			right -= w.Thin.Width(note, 12)
-			w.Thin.Left(img, note, right, y, 12, ui.Red)
-			right -= 14
+			note := w.ClipText(w.note, ui.Hint, w.size.X/4)
+			nw := w.TextWidth(note, ui.Hint)
+			w.LabelIn(img, image.Rect(right-nw, top, right, w.size.Y), note, ui.Hint, ui.Right, ui.Red)
+			right -= nw + 14
 		}
-		x := pad + w.Bold.Width(b.label, 13) + 12
+		x := pad + labelW + 12
 		if b.with == nil {
-			b.field.Draw(img, w.Thin, image.Rect(x, w.size.Y-footH, right, w.size.Y), 14, w.Text, w.Accent)
+			w.FieldBox(img, image.Rect(x, top, right, w.size.Y), &b.field, "", true, nil)
 			return
 		}
-		label := w.Bold.Width("With", 13) + 24
+		label := w.TextWidth("With", ui.Small) + 24
 		half := (right - x - label) / 2
-		w.Bold.Left(img, "With", x+half+12, y, 13, w.Accent)
+		w.LabelIn(img, image.Rect(x+half+12, top, x+half+label, w.size.Y), "With", ui.Small, ui.Left, w.Accent)
 		for i, f := range []*ui.Field{&b.field, b.with} {
-			r := image.Rect(x, w.size.Y-footH, x+half, w.size.Y).Add(image.Pt(i*(half+label), 0))
-			w.Spot(r, func() { b.second = i == 1 })
-			if b.second == (i == 1) {
-				f.Draw(img, w.Thin, r, 14, w.Text, w.Accent)
-			} else {
-				w.Thin.Left(img, w.Thin.Clip(f.String(), 14, half), x+i*(half+label), y, 14, ui.Fade(w.Text, 0xa0))
-			}
+			r := image.Rect(x, top, x+half, w.size.Y).Add(image.Pt(i*(half+label), 0))
+			w.FieldBox(img, r, f, "", b.second == (i == 1), func() { b.second = i == 1 })
 		}
 		return
 	}
 	dim := ui.Fade(w.Text, 0x80)
 	s := w.status()
-	right -= w.Thin.Width(s, 12)
-	w.Thin.Left(img, s, right, y, 12, dim)
+	sw := w.TextWidth(s, ui.Hint)
+	w.LabelIn(img, image.Rect(right-sw, top, right, w.size.Y), s, ui.Hint, ui.Right, dim)
+	right -= sw
 	note, c := w.note, dim
 	switch t := w.tab(); {
 	case note != "" && w.bad:
@@ -475,5 +472,5 @@ func (w *window) drawFoot(img *image.RGBA) {
 	default:
 		note = "Kept by itself, no need to save"
 	}
-	w.Thin.Left(img, w.Thin.Clip(note, 12, right-pad-16), pad, y, 12, c)
+	w.LabelIn(img, image.Rect(pad, top, right-16, w.size.Y), note, ui.Hint, ui.Left, c)
 }

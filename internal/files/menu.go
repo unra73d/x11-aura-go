@@ -12,139 +12,29 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
-type item struct {
-	label, key string
-	danger     bool
-	mark       mark
-	do         func() // nil and no label is a line
-}
-
-// mark is the box in front of an option.
-type mark int
-
-const (
-	noMark mark = iota
-	markOff
-	markOn
-)
-
-func marked(on bool) mark {
+func marked(on bool) ui.MenuMark {
 	if on {
-		return markOn
+		return ui.MarkOn
 	}
-	return markOff
+	return ui.MarkOff
 }
 
-type menu struct {
-	at    image.Point
-	items []item
-	sel   int // with the keys, or -1
-}
-
-const (
-	menuRow = 30
-	markW   = 24
-)
-
-// indent is the room for the marks.
-func (m *menu) indent() int {
-	for _, i := range m.items {
-		if i.mark != noMark {
-			return markW
-		}
-	}
-	return 0
-}
-
-func (m *menu) size(p *ui.Paint) image.Point {
-	s := image.Pt(200, 12)
-	for _, i := range m.items {
-		s.X = max(s.X, p.Thin.Width(i.label, 14)+p.Thin.Width(i.key, 12)+60+m.indent())
-		if i.label == "" {
-			s.Y += 9
-		} else {
-			s.Y += menuRow
-		}
-	}
-	return s
-}
-
-func (w *window) openMenu(at image.Point, items []item) {
-	w.menu = &menu{at, items, -1}
+func (w *window) openMenu(at image.Point, items []ui.MenuItem) {
+	w.menu = ui.NewMenu(at, items, func() { w.menu = nil })
 	w.dirty = true
 }
 
 func (w *window) drawMenu(img *image.RGBA) {
-	m := w.menu
-	if m == nil {
-		return
-	}
-	s := m.size(w.Paint)
-	at := image.Pt(max(4, min(m.at.X, w.size.X-s.X-6)), max(4, min(m.at.Y, w.size.Y-s.Y-6)))
-	r := image.Rectangle{Min: at, Max: at.Add(s)}
-	w.ClipSpots(0, image.Rectangle{})
-	w.Spot(img.Rect, func() { w.menu = nil })
-	ui.RoundRect(img, r.Inset(-1), 9, ui.Fade(w.Text, 0x40))
-	ui.RoundRect(img, r, 8, w.Background)
-	y := r.Min.Y + 6
-	for i, it := range m.items {
-		if it.label == "" {
-			ui.RoundRect(img, image.Rect(r.Min.X+10, y+4, r.Max.X-10, y+5), 0, w.Highlight)
-			y += 9
-			continue
-		}
-		row := image.Rect(r.Min.X+6, y, r.Max.X-6, y+menuRow)
-		if w.Spot(row, func() { w.menu = nil; it.do() }) || i == m.sel {
-			ui.RoundRect(img, row, 6, w.Highlight)
-		}
-		col := w.Text
-		if it.danger {
-			col = ui.Red
-		}
-		x, mid := row.Min.X+12, y+menuRow/2
-		if it.mark != noMark {
-			box := image.Rect(x, mid-6, x+12, mid+6)
-			ui.RoundRect(img, box, 3, ui.Fade(w.Text, 0x60))
-			ui.RoundRect(img, box.Inset(1), 2, w.Background)
-			if it.mark == markOn {
-				ui.RoundRect(img, box.Inset(3), 1.5, w.Accent)
-			}
-		}
-		w.Thin.Left(img, it.label, x+m.indent(), mid, 14, col)
-		w.Thin.Left(img, it.key, row.Max.X-10-w.Thin.Width(it.key, 12), y+menuRow/2, 12, ui.Fade(w.Text, 0x80))
-		y += menuRow
+	if w.menu != nil {
+		w.menu.Draw(w.Paint, img, w.size)
 	}
 }
 
 func (w *window) menuKey(k ui.Key) {
 	m := w.menu
-	step := 0
-	switch k.Sym {
-	case ui.KeyEscape:
-		w.menu = nil
-	case ui.KeyDown, ui.KeyTab:
-		step = 1
-	case ui.KeyUp:
-		step = -1
-	case ui.KeyReturn:
-		if m.sel >= 0 {
-			w.menu = nil
-			m.items[m.sel].do()
-			if w.menu != nil && len(w.menu.items) == len(m.items) {
-				w.menu.sel = m.sel // it has stayed open
-			}
-		}
-	}
-	if step != 0 {
-		if m.sel < 0 && step < 0 {
-			m.sel = 0
-		}
-		for range m.items {
-			m.sel = (m.sel + step + len(m.items)) % len(m.items)
-			if m.items[m.sel].label != "" {
-				break
-			}
-		}
+	m.Key(k)
+	if k.Sym == ui.KeyReturn && w.menu != nil && w.menu != m && len(w.menu.Items) == len(m.Items) {
+		w.menu.Sel = m.Sel // it has stayed open
 	}
 }
 
@@ -157,55 +47,55 @@ func (w *window) optionsMenu() {
 			w.optionsMenu()
 		}
 	}
-	by := func(label, by string) item {
-		return item{label: label, mark: marked(w.order.by == by), do: change(func() {
+	by := func(label, by string) ui.MenuItem {
+		return ui.MenuItem{Label: label, Mark: marked(w.order.by == by), Do: change(func() {
 			o := w.order
 			o.by = by
 			w.setOrder(o)
 		})}
 	}
-	w.openMenu(image.Pt(w.size.X, barH-4), []item{
-		{label: "Show hidden files", key: "Ctrl+H", mark: marked(w.hidden), do: change(w.toggleHidden)},
-		{label: "Folders first", mark: marked(!w.order.mixed), do: change(func() {
+	w.openMenu(image.Pt(w.size.X, barH-4), []ui.MenuItem{
+		{Label: "Show hidden files", Key: "Ctrl+H", Mark: marked(w.hidden), Do: change(w.toggleHidden)},
+		{Label: "Folders first", Mark: marked(!w.order.mixed), Do: change(func() {
 			o := w.order
 			o.mixed = !o.mixed
 			w.setOrder(o)
 		})},
-		{label: "Open with one click", mark: marked(w.oneClick), do: change(func() { w.oneClick = !w.oneClick })},
+		{Label: "Open with one click", Mark: marked(w.oneClick), Do: change(func() { w.oneClick = !w.oneClick })},
 		{},
 		by("Sort by name", "name"), by("Sort by size", "size"), by("Sort by date", "time"),
-		{label: "Reverse the order", mark: marked(w.order.down), do: change(func() {
+		{Label: "Reverse the order", Mark: marked(w.order.down), Do: change(func() {
 			o := w.order
 			o.down = !o.down
 			w.setOrder(o)
 		})},
 		{},
-		{label: "New window", key: "Ctrl+N", do: func() { openWindow(w.dir) }},
-		{label: "Colours and icons…", do: func() { apps.Start("", "aura-settings", "-page", "Look") }},
+		{Label: "New window", Key: "Ctrl+N", Do: func() { openWindow(w.dir) }},
+		{Label: "Colours and icons…", Do: func() { apps.Start("", "aura-settings", "-page", "Look") }},
 	})
 }
 
 // fileMenu is what can be done with the chosen files, or with the folder if there are none.
 func (w *window) fileMenu(at image.Point) {
 	if w.pick != nil {
-		w.openMenu(at, []item{{label: "New folder…", key: "Ctrl+Shift+N", do: w.newFolder},
-			{label: "Show hidden files", key: "Ctrl+H", mark: marked(w.hidden), do: w.toggleHidden}})
+		w.openMenu(at, []ui.MenuItem{{Label: "New folder…", Key: "Ctrl+Shift+N", Do: w.newFolder},
+			{Label: "Show hidden files", Key: "Ctrl+H", Mark: marked(w.hidden), Do: w.toggleHidden}})
 		return
 	}
 	sel := w.selected()
-	var l []item
+	var l []ui.MenuItem
 	line := func() {
-		if len(l) > 0 && l[len(l)-1].label != "" {
-			l = append(l, item{})
+		if len(l) > 0 && l[len(l)-1].Label != "" {
+			l = append(l, ui.MenuItem{})
 		}
 	}
 	if w.dir == trashPath {
 		if len(sel) > 0 {
-			l = append(l, item{label: "Put back", do: func() { w.restore(sel) }},
-				item{label: "Delete for good", key: "Del", danger: true, do: w.deleteFromTrash})
+			l = append(l, ui.MenuItem{Label: "Put back", Do: func() { w.restore(sel) }},
+				ui.MenuItem{Label: "Delete for good", Key: "Del", Danger: true, Do: w.deleteFromTrash})
 		}
 		line()
-		l = append(l, item{label: "Empty the trash", danger: true, do: w.emptyTrash})
+		l = append(l, ui.MenuItem{Label: "Empty the trash", Danger: true, Do: w.emptyTrash})
 		w.openMenu(at, l)
 		return
 	}
@@ -213,8 +103,8 @@ func (w *window) fileMenu(at image.Point) {
 	if len(sel) > 0 {
 		one := sel[0]
 		if len(sel) == 1 && one.dir {
-			l = append(l, item{label: "Open", key: "Enter", do: func() { w.visit(one.path) }},
-				item{label: "Open in a new window", do: func() { openWindow(one.path) }})
+			l = append(l, ui.MenuItem{Label: "Open", Key: "Enter", Do: func() { w.visit(one.path) }},
+				ui.MenuItem{Label: "Open in a new window", Do: func() { openWindow(one.path) }})
 		} else if !hasFolder(sel) {
 			mime := apps.Mime(one.path)
 			for i, a := range apps.Handlers(mime) {
@@ -225,47 +115,47 @@ func (w *window) fileMenu(at image.Point) {
 				if i == 0 {
 					label, key = "Open with "+a.Local, "Enter"
 				}
-				l = append(l, item{label: label, key: key, do: func() { w.openWith(a, paths) }})
+				l = append(l, ui.MenuItem{Label: label, Key: key, Do: func() { w.openWith(a, paths) }})
 			}
-			l = append(l, item{label: "Other program…", do: func() { w.otherProgram(paths, mime) }})
+			l = append(l, ui.MenuItem{Label: "Other program…", Do: func() { w.otherProgram(paths, mime) }})
 			if len(sel) == 1 && one.info.Mode()&0o111 != 0 {
-				l = append(l, item{label: "Run", do: func() { w.run(one.path) }})
+				l = append(l, ui.MenuItem{Label: "Run", Do: func() { w.run(one.path) }})
 			}
 		}
 		line()
-		l = append(l, item{label: "Cut", key: "Ctrl+X", do: func() { w.copyFiles(true) }},
-			item{label: "Copy", key: "Ctrl+C", do: func() { w.copyFiles(false) }})
+		l = append(l, ui.MenuItem{Label: "Cut", Key: "Ctrl+X", Do: func() { w.copyFiles(true) }},
+			ui.MenuItem{Label: "Copy", Key: "Ctrl+C", Do: func() { w.copyFiles(false) }})
 	}
-	l = append(l, item{label: "Paste", key: "Ctrl+V", do: w.paste})
+	l = append(l, ui.MenuItem{Label: "Paste", Key: "Ctrl+V", Do: w.paste})
 	line()
 	if len(sel) == 1 {
-		l = append(l, item{label: "Rename…", key: "F2", do: w.rename})
+		l = append(l, ui.MenuItem{Label: "Rename…", Key: "F2", Do: w.rename})
 		if sel[0].dir {
 			p := sel[0].path
 			if w.isFixed(p) {
 				// it is always there
 			} else if w.isBookmark(p) {
-				l = append(l, item{label: "Remove from the side panel", do: func() { w.bookmark(p, false) }})
+				l = append(l, ui.MenuItem{Label: "Remove from the side panel", Do: func() { w.bookmark(p, false) }})
 			} else {
-				l = append(l, item{label: "Add to the side panel", do: func() { w.bookmark(p, true) }})
+				l = append(l, ui.MenuItem{Label: "Add to the side panel", Do: func() { w.bookmark(p, true) }})
 			}
 		}
 	}
 	if len(sel) > 0 {
-		l = append(l, item{label: "Copy the path", do: func() { w.copyText(strings.Join(paths, "\n")) }},
-			item{label: "Properties", key: "Alt+Enter", do: w.properties})
+		l = append(l, ui.MenuItem{Label: "Copy the path", Do: func() { w.copyText(strings.Join(paths, "\n")) }},
+			ui.MenuItem{Label: "Properties", Key: "Alt+Enter", Do: w.properties})
 		line()
-		l = append(l, item{label: "Put in the trash", key: "Del", danger: true, do: func() { w.trash(paths) }})
+		l = append(l, ui.MenuItem{Label: "Put in the trash", Key: "Del", Danger: true, Do: func() { w.trash(paths) }})
 	} else {
 		hidden := "Show hidden files"
 		if w.hidden {
 			hidden = "Hide hidden files"
 		}
-		l = append(l, item{label: "New folder…", key: "Ctrl+Shift+N", do: w.newFolder},
-			item{label: "New file…", do: w.newFile},
-			item{label: "Open a terminal here", key: "F4", do: w.terminal}, item{},
-			item{label: hidden, key: "Ctrl+H", do: w.toggleHidden},
-			item{label: "Select everything", key: "Ctrl+A", do: w.selectAll})
+		l = append(l, ui.MenuItem{Label: "New folder…", Key: "Ctrl+Shift+N", Do: w.newFolder},
+			ui.MenuItem{Label: "New file…", Do: w.newFile},
+			ui.MenuItem{Label: "Open a terminal here", Key: "F4", Do: w.terminal}, ui.MenuItem{},
+			ui.MenuItem{Label: hidden, Key: "Ctrl+H", Do: w.toggleHidden},
+			ui.MenuItem{Label: "Select everything", Key: "Ctrl+A", Do: w.selectAll})
 	}
 	w.openMenu(at, l)
 }

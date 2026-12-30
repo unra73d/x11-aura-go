@@ -73,24 +73,16 @@ func (w *window) hush() {
 // findReader gives the program of the package or of the source tree.
 func findReader() string { return speech.Program(speech.Frieren, "aura-frieren") }
 
+const (
+	iconPlay = `<path d="M8 5.5l10 6.5-10 6.5z"/>`
+	iconStop = `<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>`
+)
+
 // drawPlay is a triangle, or a square while it reads.
 func (w *window) drawPlay(img *image.RGBA, r image.Rectangle) {
-	c := ui.Fade(w.Text, 0x90)
-	if w.Spot(r, w.readAloud) {
-		ui.RoundRect(img, r, 6, w.Highlight)
-		c = w.Text
-	}
-	x, y := (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2
+	path, st := iconPlay, ui.IconButtonStyle{}
 	if w.voice != nil {
-		ui.RoundRect(img, image.Rect(x-5, y-5, x+5, y+5), 1.5, w.Accent)
-		return
+		path, st.Color = iconStop, w.Accent
 	}
-	for i := range 11 { // columns that get shorter
-		h := float64(11-i) * .55
-		for dy := -6; dy <= 6; dy++ {
-			if cover := h + .5 - max(float64(dy), -float64(dy)); cover > 0 {
-				ui.Blend(img, x-4+i, y+dy, c, min(1, cover))
-			}
-		}
-	}
+	w.IconButton(img, r, path, st, w.readAloud)
 }
