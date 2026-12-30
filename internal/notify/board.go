@@ -3,6 +3,7 @@ package notify
 import (
 	"image"
 	"image/color"
+	"math"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -11,17 +12,19 @@ import (
 	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
+	"github.com/unra73d/x11-aura-go/internal/aura"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 const (
-	cardW    = 360
-	pad      = 12
-	gap      = 10
-	iconSize = 40
-	bodyRow  = 18
-	bodyMax  = 6
+	cardW      = 360
+	cardCorner = 12
+	pad        = 12
+	gap        = 10
+	iconSize   = 40
+	bodyRow    = 18
+	bodyMax    = 6
 )
 
 // card is a note on the screen.
@@ -39,7 +42,7 @@ type card struct {
 	end     time.Time // zero if it stays
 	left    time.Duration
 	total   time.Duration // all the time it has
-	aura    *aura
+	light   *aura.Light
 }
 
 // board holds all notes. Everything here runs in the main loop.
@@ -51,7 +54,6 @@ type board struct {
 	waiting  []*note
 	timer    *time.Timer
 	pulse    *time.Timer // moves the light
-	canGlow  bool
 	posts    chan func(*board)
 	closed   func(id, reason uint32)
 	invoked  func(id uint32, key string)
@@ -69,7 +71,6 @@ func newBoard(p *part.Part, cfg *Config) (*board, error) {
 		closed: func(uint32, uint32) {}, invoked: func(uint32, string) {}}
 	b.timer.Stop()
 	b.pulse.Stop()
-	b.canGlow = ui.Extension(x.Conn, "SHAPE") == nil
 	b.setConfig(cfg)
 	return b, nil
 }
@@ -79,6 +80,9 @@ func (b *board) setConfig(cfg *Config) {
 	b.controls = ui.NewPaint(cfg.Theme)
 	for _, c := range b.cards {
 		c.paint = ui.NewPaint(cfg.Theme)
+		if c.light != nil {
+			c.light.SetTheme(cfg.Theme)
+		}
 		b.layout(c)
 	}
 	b.place()
@@ -176,23 +180,26 @@ func (b *board) layout(c *card) {
 	}
 }
 
-// area is where cards may go: the main monitor without panels that keep their place free.
-func (b *board) area() image.Rectangle {
+// area is where cards may go: the main monitor without panels that keep their place free,
+// and the screen that monitor is.
+func (b *board) area() (work, screen image.Rectangle) {
 	screens := b.x.Screens()
-	s := screens[0]
+	screen = screens[0]
+	work = screen
 	if v := b.x.Prop32(b.x.Root, "_NET_WORKAREA"); len(v) >= 4 && len(screens) == 1 {
-		w := image.Rect(int(v[0]), int(v[1]), int(v[0]+v[2]), int(v[1]+v[3])).Intersect(s)
+		w := image.Rect(int(v[0]), int(v[1]), int(v[0]+v[2]), int(v[1]+v[3])).Intersect(screen)
 		if w.Dx() > cardW && w.Dy() > 200 {
-			s = w
+			work = w
 		}
 	}
-	return s
+	return work, screen
 }
 
 // place stacks the cards from the corner, the oldest first.
 func (b *board) place() {
 	edge, gap := b.edge()
-	s := b.area().Inset(edge)
+	area, screen := b.area()
+	s := area.Inset(edge)
 	glows := b.auras()
 	left := b.cfg.Corner == "top-left" || b.cfg.Corner == "bottom-left"
 	bottom := b.cfg.Corner == "bottom-left" || b.cfg.Corner == "bottom-right"
@@ -216,7 +223,7 @@ func (b *board) place() {
 		b.draw(c)
 		b.light(c, glows)
 		if glows {
-			b.fit(c, r, b.cards[0].win)
+			b.fit(c, r, b.cards[0].win, screen)
 		}
 	}
 	b.glow()
@@ -255,6 +262,69 @@ func (b *board) draw(c *card) {
 	b.x.Put(c.win, c.gc, img)
 }
 
+func (b *board) auras() bool { return b.cfg.Light && aura.Available(b.x) }
+
+// light gives the card an aura, or takes it away if they are turned off.
+func (b *board) light(c *card, on bool) {
+	if !on {
+		if c.light != nil {
+			c.light.Hide()
+			c.light = nil
+		}
+		return
+	}
+	if c.light == nil {
+		c.light = aura.Window(b.x, b.cfg.Theme, "aura-notify")
+		if c.light == nil {
+			return
+		}
+	}
+	c.light.SetUrgent(c.critical)
+}
+
+// fit puts the aura around a card at r and below all the cards, of which lowest is the first.
+func (b *board) fit(c *card, r image.Rectangle, lowest xproto.Window, screen image.Rectangle) {
+	if c.light == nil {
+		return
+	}
+	c.light.Show(aura.Place{Rect: r, Round: cardCorner, Screen: screen, Below: lowest})
+}
+
+// want is how bright the aura of a card should be now.
+func (c *card) want(now time.Time) float64 {
+	if c.inside || c.critical || c.end.IsZero() {
+		return 1
+	}
+	left := math.Max(0, math.Min(1, float64(c.end.Sub(now))/float64(max(c.total, 1))))
+	return math.Sqrt(left) // it stays bright for a while, and goes out at the end
+}
+
+// glow draws the auras and sets the timer for the next time. When nothing moves, nothing wakes up.
+func (b *board) glow() {
+	b.pulse.Stop()
+	now, moving, next := time.Now(), false, time.Duration(0)
+	for _, c := range b.cards {
+		if c.light == nil {
+			continue
+		}
+		keep := c.inside || !c.end.IsZero()
+		d, moves := c.light.Draw(now, c.want(now), keep)
+		if moves {
+			moving, next = true, d
+		}
+	}
+	if moving {
+		b.pulse.Reset(next)
+	}
+}
+
+func (b *board) edge() (margin, between int) {
+	if b.auras() {
+		return 30, 26 // room for the light
+	}
+	return pad, gap
+}
+
 func (b *board) remove(id, reason uint32) {
 	if i := slices.IndexFunc(b.waiting, func(n *note) bool { return n.id == id }); i >= 0 {
 		b.waiting = slices.Delete(b.waiting, i, i+1)
@@ -265,7 +335,7 @@ func (b *board) remove(id, reason uint32) {
 	if i < 0 {
 		return
 	}
-	b.douse(b.cards[i])
+	b.light(b.cards[i], false)
 	xproto.FreeGC(b.x.Conn, b.cards[i].gc)
 	xproto.DestroyWindow(b.x.Conn, b.cards[i].win)
 	b.cards = slices.Delete(b.cards, i, i+1)

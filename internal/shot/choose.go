@@ -10,8 +10,8 @@ import (
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/aura"
 	"github.com/unra73d/x11-aura-go/internal/conf"
-	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"golang.org/x/image/draw"
 )
@@ -83,46 +83,47 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 
 	// The screen stays dark until something is dragged. Before that only the light around a window shows what
 	// a click would take.
-	colors, rays := light.Of(theme), light.Rays(theme)
-	var light *aura
+	var light *aura.Light
 	beat := time.NewTimer(time.Hour)
 	beat.Stop()
 	glow := func() {
-		light.step(time.Since(light.born))
-		for i, s := range light.strips() {
+		next, moves := light.Draw(time.Now(), 1, true)
+		for i, s := range light.Strips() {
 			img := piece(s)
 			if img.Rect.Empty() {
 				continue
 			}
-			light.ring.Draw(img, light.r.Min)
+			light.Paint(img)
 			if i == 0 {
-				label(img, light.r)
+				label(img, light.Rect())
 			}
 			put(img)
 		}
 		x.Sync()
-		beat.Reset(frame)
+		if moves {
+			beat.Reset(next)
+		}
 	}
 	hover := func(p image.Point) {
 		r := under(p)
-		if light != nil && light.r == r {
+		if light != nil && light.Rect() == r {
 			return
 		}
 		if light != nil {
-			for _, s := range light.strips() {
+			for _, s := range light.Strips() {
 				if img := piece(s); !img.Rect.Empty() {
 					put(img)
 				}
 			}
 		}
-		light = newAura(r, shot.Rect, colors)
-		light.ring.Rays = rays
+		light = aura.Picture(theme)
+		light.Show(aura.Place{Rect: r, Screen: shot.Rect})
 		glow()
 	}
 	var old image.Rectangle
 	drag := func(r image.Rectangle) {
 		if light != nil {
-			old = light.r.Inset(-reach)
+			old = light.Extent()
 			light = nil
 			beat.Stop()
 		}

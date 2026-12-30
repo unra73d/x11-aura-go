@@ -5,9 +5,11 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"time"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/aura"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -15,6 +17,7 @@ import (
 const (
 	boxW     = 440
 	pad      = 22
+	corner   = 14
 	maxTries = 3
 	maxLen   = 500
 )
@@ -53,7 +56,8 @@ type dialog struct {
 	wrong      int
 	round      int
 
-	aura *aura // or nil
+	light *aura.Light // or nil
+	next  time.Duration
 }
 
 func newDialog(x *ui.X, t conf.Theme, r *request) *dialog {
@@ -75,11 +79,11 @@ func (d *dialog) show() {
 	d.size = image.Pt(boxW, 216+20*len(d.lines))
 	s := d.x.PointerScreen()
 	at := s.Min.Add(s.Size().Sub(d.size).Div(2))
-	d.x.Move(d.win, image.Rectangle{Min: at, Max: at.Add(d.size)})
-	if d.addAura(); d.aura != nil {
-		d.x.Move(d.aura.win, image.Rectangle{Min: at, Max: at.Add(d.size)}.Inset(-reach))
-		d.x.Raise(d.aura.win)
-		d.shine()
+	box := image.Rectangle{Min: at, Max: at.Add(d.size)}
+	d.x.Move(d.win, box)
+	d.addAura(box, s)
+	if d.light != nil {
+		d.next, _ = d.shine()
 	}
 	d.x.Raise(d.win)
 	// With the grab no other window gets the password.
@@ -88,6 +92,25 @@ func (d *dialog) show() {
 		d.note, d.bad = "Click here to type", true
 	}
 	d.ask()
+}
+
+func (d *dialog) addAura(r, screen image.Rectangle) {
+	a := aura.Window(d.x, d.paint.Theme, "aura-auth-light")
+	if a == nil {
+		return
+	}
+	if !a.Show(aura.Place{Rect: r, Round: corner, Screen: screen}) {
+		return
+	}
+	d.light = a
+}
+
+// shine draws the next moment of the light and says when the next one comes.
+func (d *dialog) shine() (time.Duration, bool) {
+	if d.light == nil || d.over {
+		return 0, false
+	}
+	return d.light.Draw(time.Now(), 1, true)
 }
 
 // ask starts a new check of the chosen user.
@@ -169,6 +192,10 @@ func (d *dialog) finish(err error) {
 	d.stopFinger()
 	d.wipe()
 	d.over = true
+	if d.light != nil {
+		d.light.Hide()
+		d.light = nil
+	}
 	d.done <- err
 }
 

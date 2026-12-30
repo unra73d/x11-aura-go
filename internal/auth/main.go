@@ -75,15 +75,19 @@ func ask() error {
 	events := x.Events()
 	d.show()
 	var beat <-chan time.Time
-	if d.aura != nil {
-		t := time.NewTicker(frame)
-		defer t.Stop()
-		beat = t.C
+	var timer *time.Timer
+	if d.light != nil {
+		timer = time.NewTimer(d.next)
+		defer timer.Stop()
+		beat = timer.C
 	}
 	for {
 		select {
 		case <-beat:
-			d.shine()
+			next, moves := d.shine()
+			if moves {
+				timer.Reset(next)
+			}
 		case ev, ok := <-events:
 			if !ok {
 				return errCancelled
