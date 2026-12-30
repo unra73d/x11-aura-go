@@ -2,12 +2,10 @@ package shot
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/jezek/xgb"
@@ -19,9 +17,8 @@ import (
 )
 
 const (
-	panelH  = 48 // the strip with the buttons along the top
+	panelH  = 48  // the strip with the buttons along the top
 	minW    = 680 // room for the controls, also on a small picture
-	btn     = 34  // the square of an icon button, as in the picture viewer
 	sliderW = 116 // the track with three stops for the thickness
 )
 
@@ -77,6 +74,10 @@ func edit(x *ui.X, events <-chan xgb.Event, src *image.RGBA) (*image.RGBA, error
 	t.Background.A = 0xff
 	e := &editor{x: x, src: src, colour: red, width: thicknesses[1].width}
 	e.Paint = ui.NewPaint(t)
+	e.Paint.Hold = func(f func(at image.Point, done bool)) {
+		e.holding = f
+		f(e.mouse, false)
+	}
 	need := ui.ColorPickerSize(false)
 	minH := max(panelH+60, need.Y+20)
 	least := image.Pt(max(minW, need.X+20), minH)
@@ -236,68 +237,41 @@ func (e *editor) redraw() {
 func (e *editor) drawPanel(img *image.RGBA) {
 	p := image.Rect(0, 0, e.size.X, panelH)
 	ui.RoundRect(img, p, 0, ui.Fade(e.Background, 0xc8))
-	y := p.Min.Y + (panelH-btn)/2
+	b := ui.IconButtonSize
+	y := p.Min.Y + (panelH-b)/2
 	x := 12
-	e.colourButton(img, image.Rect(x, y, x+btn, y+btn))
-	x += btn + 12
-	r := image.Rect(x, y, x+sliderW, y+btn)
-	hover := e.Spot(r, func() {
-		e.holding = func(at image.Point, done bool) { e.slideThickness(r, at.X) }
-		e.slideThickness(r, e.mouse.X)
-	})
-	e.thicknessSlider(img, r, hover)
+	e.colourButton(img, image.Rect(x, y, x+b, y+b))
+	x += b + 12
+	r := image.Rect(x, y+(b-ui.SliderHeight)/2, x+sliderW, y+(b+ui.SliderHeight)/2)
+	e.thicknessSlider(img, r)
 	x += sliderW + 12
-	undoR := image.Rect(x, y, x+btn, y+btn)
-	x += btn + 4
-	redoR := image.Rect(x, y, x+btn, y+btn)
+	undoR := image.Rect(x, y, x+b, y+b)
+	x += b + 4
+	redoR := image.Rect(x, y, x+b, y+b)
 	e.action(img, undoR, iconUndo, len(e.marks) > 0 && !e.drawing, e.undo)
 	e.action(img, redoR, iconRedo, len(e.redo) > 0 && !e.drawing, e.redo1)
 
-	okR := image.Rect(p.Max.X-12-btn, y, p.Max.X-12, y+btn)
-	cancelR := image.Rect(okR.Min.X-4-btn, y, okR.Min.X-4, y+btn)
+	okR := image.Rect(p.Max.X-12-b, y, p.Max.X-12, y+b)
+	cancelR := image.Rect(okR.Min.X-4-b, y, okR.Min.X-4, y+b)
 	e.action(img, cancelR, iconCross, true, func() { e.ok, e.done = false, true })
 	e.action(img, okR, iconCheck, true, func() { e.ok, e.done = true, true })
 }
 
-// slideThickness picks the nearest of the three widths for a place on the slider.
-func (e *editor) slideThickness(r image.Rectangle, x int) {
-	left, right := r.Min.X+16, r.Max.X-16
-	t := min(1, max(0, float64(x-left)/float64(right-left)))
-	i := int(math.Round(t * 2))
-	if e.width != thicknesses[i].width {
-		e.width = thicknesses[i].width
-		e.redraw()
-	}
-}
-
-func (e *editor) thicknessSlider(img *image.RGBA, r image.Rectangle, hover bool) {
-	if hover {
-		ui.RoundRect(img, r, 8, ui.Fade(e.Highlight, e.Highlight.A/2))
-	}
-	left, right := r.Min.X+16, r.Max.X-16
-	cy := (r.Min.Y + r.Max.Y) / 2
-	track := ui.Fade(e.Text, 0x38)
-	if hover {
-		track = ui.Fade(e.Text, 0x68)
-	}
-	ui.RoundRect(img, image.Rect(left, cy-1, right, cy+1), 1, track)
+func (e *editor) thicknessSlider(img *image.RGBA, r image.Rectangle) {
 	at := 1
 	for i, th := range thicknesses {
 		if e.width == th.width {
 			at = i
 		}
 	}
-	for i := range thicknesses {
-		x := left + (right-left)*i/2
-		if i != at {
-			ui.RoundRect(img, image.Rect(x-1, cy-1, x+1, cy+1), 1, ui.Fade(e.Text, 0x70))
+	stops := []float64{0, .5, 1}
+	e.Slider(img, r, stops[at], stops, true, func(share float64, _ bool) {
+		i := int(math.Round(share * 2))
+		if e.width != thicknesses[i].width {
+			e.width = thicknesses[i].width
+			e.redraw()
 		}
-	}
-	x := left + (right-left)*at/2
-	knob := image.Rect(x-7, cy-7, x+7, cy+7)
-	ui.RoundRect(img, knob.Inset(-1), 8, ui.Fade(e.Background, 0x90))
-	ui.RoundRect(img, knob, 7, e.Text)
-	ui.RoundRect(img, knob.Inset(3), 4, e.dark())
+	})
 }
 
 // dark is the colour around the picture, as in the picture viewer.
@@ -308,13 +282,7 @@ func (e *editor) dark() color.NRGBA {
 
 // colourButton shows the current colour and opens the picker.
 func (e *editor) colourButton(img *image.RGBA, r image.Rectangle) {
-	if e.Spot(r, e.openColour) {
-		ui.RoundRect(img, r, 8, e.Highlight)
-	}
-	cx, cy := (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2
-	at := image.Rect(cx-13, cy-13, cx+13, cy+13)
-	ui.RoundRect(img, at.Inset(-2), 15, ui.Fade(e.Text, 0x60))
-	ui.RoundRect(img, at, 13, e.colour)
+	e.ImageIconButton(img, r, e.Swatch(e.colour, ui.IconSize), ui.IconButtonStyle{}, e.openColour)
 }
 
 // openColour opens the settings picker over the editor, with the current colour.
@@ -323,10 +291,6 @@ func (e *editor) openColour() {
 		return
 	}
 	p := ui.NewColorPicker(e.Paint, e.colour, false, image.Rectangle{})
-	p.Hold = func(f func(at image.Point, done bool)) {
-		e.holding = f
-		f(e.mouse, false)
-	}
 	p.Changed = func(c color.NRGBA, done bool) {
 		e.colour = c
 		e.redraw()
@@ -339,32 +303,9 @@ func (e *editor) openColour() {
 	e.redraw()
 }
 
-func centre(r image.Rectangle) image.Point {
-	return image.Pt((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2)
-}
-
-// icon draws a line icon in the style of the picture viewer.
-func (e *editor) icon(img *image.RGBA, path string, at image.Point, size int, c color.NRGBA, stroke float64) {
-	svg := fmt.Sprintf(`<svg viewBox="0 0 24 24" fill="none" stroke="#%02x%02x%02x" stroke-opacity="%.3f" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
-		c.R, c.G, c.B, float64(c.A)/255, stroke, path)
-	if i, err := ui.DrawSVG(strings.NewReader(svg), size); err == nil {
-		p := at.Sub(image.Pt(size/2, size/2))
-		pix.Draw(img, i.Rect.Add(p), i, image.Point{})
-	}
-}
-
 // action draws an icon button that is faded and does nothing when it cannot act.
 func (e *editor) action(img *image.RGBA, r image.Rectangle, path string, on bool, do func()) {
-	if !on {
-		e.icon(img, path, centre(r), 20, ui.Fade(e.Text, 0x70), 1.8)
-		return
-	}
-	c := e.Text
-	if e.Spot(r, do) {
-		ui.RoundRect(img, r, 8, e.Highlight)
-		c = ui.Bright(e.Text)
-	}
-	e.icon(img, path, centre(r), 20, c, 1.8)
+	e.IconButton(img, r, path, ui.IconButtonStyle{Disabled: !on}, do)
 }
 
 // toPic maps a place in the window to picture coordinates, at the middle of its pixel.

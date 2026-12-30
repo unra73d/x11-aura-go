@@ -37,6 +37,9 @@ type Paint struct {
 	conf.Theme
 	Bold, Thin *Fonts
 
+	// Hold follows the pointer while the button is down, for sliders and the like.
+	Hold func(func(at image.Point, done bool))
+
 	spots []spot
 	hover int
 }
@@ -71,19 +74,6 @@ func (p *Paint) ClipSpots(from int, to image.Rectangle) {
 	for i := from; i < len(p.spots); i++ {
 		p.spots[i].Rectangle = p.spots[i].Intersect(to)
 	}
-}
-
-func (p *Paint) Button(img *image.RGBA, r image.Rectangle, label string, do func()) {
-	p.ButtonIn(img, r, label, p.Text, do)
-}
-
-func (p *Paint) ButtonIn(img *image.RGBA, r image.Rectangle, label string, text color.NRGBA, do func()) {
-	c := Fade(p.Highlight, p.Highlight.A/2)
-	if p.Spot(r, do) {
-		c = p.Highlight
-	}
-	RoundRect(img, r, 6, c)
-	p.Bold.Center(img, label, (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, 15, r.Dx()-6, text)
 }
 
 func (p *Paint) at(x, y int16) int {

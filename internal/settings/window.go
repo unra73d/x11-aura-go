@@ -28,8 +28,6 @@ const (
 	margin     = 24
 	rowH       = 58
 	itemH      = 48
-	textPx     = 15
-	helpPx     = 12
 	valueW     = 300
 )
 
@@ -145,6 +143,7 @@ func (w *window) loadTheme() error {
 	if w.Paint == nil || t.Font != w.Font {
 		w.Paint = ui.NewPaint(t)
 	}
+	w.Paint.Hold = w.hold
 	w.Theme = t
 	w.x.Solid(w.win, t.Background)
 	return err

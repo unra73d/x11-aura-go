@@ -56,7 +56,7 @@ func (w *window) draw() {
 				}
 				h += n.h
 			}
-			ui.RoundRect(part, image.Rect(at.Min.X, at.Min.Y, at.Max.X, at.Min.Y+h), 12, ui.Fade(w.Text, 0x0c))
+			w.Card(part, image.Rect(at.Min.X, at.Min.Y, at.Max.X, at.Min.Y+h), ui.CardStyle{Fill: ui.Fade(w.Text, 0x0c)})
 		}
 		if at.Overlaps(v) {
 			w.drawRow(part, i, r, at, inCard && r.reacts())
@@ -67,18 +67,18 @@ func (w *window) draw() {
 		w.drawDragged(part)
 	}
 	if len(w.rows) == 0 {
-		w.Thin.Left(img, "Nothing was found", p.Min.X, v.Min.Y+30, textPx, ui.Fade(w.Text, 0x90))
+		w.LabelIn(img, image.Rect(p.Min.X, v.Min.Y+18, p.Max.X, v.Min.Y+42), "Nothing was found", ui.Body, ui.Left, ui.Fade(w.Text, 0x90))
 	}
 	w.ClipSpots(0, v)
 	if h := w.height(); h > v.Dy() {
-		w.bar(img, image.Rect(v.Max.X-8, v.Min.Y+4, v.Max.X-4, end-4), w.scroll, end-v.Min.Y, h)
+		w.ScrollBar(img, image.Rect(v.Max.X-8, v.Min.Y+4, v.Max.X-4, end-4), w.scroll, end-v.Min.Y, h)
 	}
 
 	title := w.pages[w.page].name
 	if len(w.search.Text) > 0 {
 		title = "Search"
 	}
-	w.Bold.Left(img, title, p.Min.X, 36, 22, w.Text)
+	w.LabelIn(img, image.Rect(p.Min.X, 24, p.Max.X, 48), title, ui.Title, ui.Left, ui.Fade(w.Text, 0xff))
 	w.drawNav(img)
 	w.drawTrial(img)
 	if w.popup != nil {
@@ -127,7 +127,7 @@ func (w *window) overNav(p image.Point) bool {
 
 func (w *window) drawNav(img *image.RGBA) {
 	ui.RoundRect(img, image.Rect(0, 0, navW, w.size.Y), 0, ui.Fade(w.Text, 0x0c))
-	w.drawField(img, image.Rect(12, 14, navW-12, 50), &w.search, "Search")
+	w.FieldBox(img, image.Rect(12, 14, navW-12, 50), &w.search, "Search", len(w.search.Text) > 0, nil)
 	v := w.navView()
 	w.clampNav()
 	part := img.SubImage(v).(*image.RGBA)
@@ -137,18 +137,12 @@ func (w *window) drawNav(img *image.RGBA) {
 		if !r.Overlaps(v) {
 			continue
 		}
-		hover := w.Spot(r, func() { w.open(i) })
-		if i == w.page && len(w.search.Text) == 0 {
-			ui.RoundRect(part, r, 8, w.Highlight)
-			ui.RoundRect(part, image.Rect(r.Min.X, r.Min.Y+9, r.Min.X+3, r.Max.Y-9), 1.5, w.Accent)
-		} else if hover {
-			ui.RoundRect(part, r, 8, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
-		w.Thin.Left(part, p.name, r.Min.X+16, (r.Min.Y+r.Max.Y)/2, textPx, w.Text)
+		on := i == w.page && len(w.search.Text) == 0
+		w.Choice(part, r, ui.ChoiceItem{Label: p.name, Selected: on, Bar: on}, func() { w.open(i) })
 	}
 	w.ClipSpots(from, v)
 	if h := w.navHeight(); v.Dy() > 0 && h > v.Dy() {
-		w.bar(img, image.Rect(navW-8, v.Min.Y+4, navW-4, v.Max.Y-4), w.navScroll, v.Dy(), h)
+		w.ScrollBar(img, image.Rect(navW-8, v.Min.Y+4, navW-4, v.Max.Y-4), w.navScroll, v.Dy(), h)
 	}
 }
 
@@ -157,43 +151,30 @@ func (w *window) drawSaid(img *image.RGBA) {
 	if w.said == "" {
 		return
 	}
-	text := w.Thin.Clip(w.said, 14, w.size.X-120)
-	width := w.Thin.Width(text, 14) + 40
+	text := w.ClipText(w.said, ui.Body, w.size.X-120)
+	width := w.TextWidth(text, ui.Body) + 40
 	y := w.size.Y - 60
 	if w.trial.before != "" {
 		y -= 66
 	}
 	r := image.Rect((w.size.X-width)/2, y, (w.size.X+width)/2, y+40)
-	line, c := ui.Fade(w.Text, 0x60), w.Text
+	c := w.Text
 	if w.bad {
-		line, c = ui.Red, ui.Red
+		c = ui.Red
 	}
-	ui.RoundRect(img, r.Inset(-1), 21, line)
-	ui.RoundRect(img, r, 20, mixed(w.Background, w.Text, 0x14))
-	w.Thin.Left(img, text, r.Min.X+20, y+20, 14, c)
-}
-
-func (w *window) drawField(img *image.RGBA, r image.Rectangle, f *ui.Field, hint string) {
-	ui.RoundRect(img, r, 8, ui.Fade(w.Highlight, w.Highlight.A/2))
-	in := image.Rect(r.Min.X+12, r.Min.Y, r.Max.X-10, r.Max.Y)
-	cursor := w.Accent
-	if len(f.Text) == 0 && hint != "" {
-		w.Thin.Left(img, hint, in.Min.X+6, (r.Min.Y+r.Max.Y)/2, 14, ui.Fade(w.Text, 0x80))
-		if f == &w.search { // it is not what the keys are for
-			cursor.A = 0
-		}
-	}
-	f.Draw(img, w.Thin, in, textPx, w.Text, cursor)
+	w.Card(img, r, ui.CardStyle{Fill: ui.Mixed(w.Background, w.Text, 0x14), Border: true})
+	w.LabelIn(img, image.Rect(r.Min.X+20, r.Min.Y, r.Max.X-20, r.Max.Y), text, ui.Body, ui.Center, c)
 }
 
 func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle, line bool) {
 	mid := (at.Min.Y + at.Max.Y) / 2
-	dim := ui.Fade(w.Text, 0x90)
 	switch r.kind {
 	case heading:
-		w.Bold.Left(img, r.label, at.Min.X+4, at.Max.Y-16, textPx, w.Text)
+		lw := w.TextWidth(r.label, ui.Title)
+		w.LabelIn(img, image.Rect(at.Min.X+4, at.Max.Y-26, at.Min.X+4+lw, at.Max.Y-6), r.label, ui.Title, ui.Left, color.NRGBA{})
 		if r.help != "" {
-			w.Thin.Left(img, r.help, at.Min.X+16+w.Bold.Width(r.label, textPx), at.Max.Y-16, helpPx, dim)
+			x := at.Min.X + 16 + lw
+			w.LabelIn(img, image.Rect(x, at.Max.Y-26, at.Max.X-18, at.Max.Y-6), r.help, ui.Hint, ui.Left, color.NRGBA{})
 		}
 		return
 	case presets:
@@ -212,36 +193,31 @@ func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle, line
 		ui.RoundRect(img, image.Rect(at.Min.X+18, at.Min.Y, at.Max.X-18, at.Min.Y+1), 0, ui.Fade(w.Text, 0x10))
 	}
 	if i == w.sel {
-		ui.RoundRect(img, image.Rect(at.Min.X+5, mid-10, at.Min.X+8, mid+10), 1.5, w.Accent)
+		w.RowMark(img, at, w.Accent)
 	}
 	in := image.Rect(at.Min.X+18, at.Min.Y, at.Max.X-18, at.Max.Y)
 	if r.kind == list {
 		w.drawList(img, i, r, in)
 		return
 	}
-	box := image.Rect(in.Max.X-valueW, mid-17, in.Max.X, mid+17)
+	box := image.Rect(in.Max.X-valueW, mid-ui.ControlHeight/2, in.Max.X, mid+ui.ControlHeight/2)
 	w.controls[i] = box
 	w.drawValue(img, i, r, at, &box)
 	w.controls[i] = box
 	room := box.Min.X - in.Min.X - 20
+	resetW := w.ButtonWidth("Reset", ui.Quiet)
 	if r.changed() {
-		room -= 50
+		room -= resetW + 8
 	}
 	if r.help == "" {
-		w.Thin.Left(img, w.Thin.Clip(r.label, textPx, room), in.Min.X, mid, textPx, w.Text)
+		w.LabelIn(img, image.Rect(in.Min.X, in.Min.Y, in.Min.X+room, in.Max.Y), w.ClipText(r.label, ui.Body, room), ui.Body, ui.Left, color.NRGBA{})
 	} else {
-		w.Thin.Left(img, w.Thin.Clip(r.label, textPx, room), in.Min.X, mid-10, textPx, w.Text)
-		w.Thin.Left(img, w.Thin.Clip(r.help, helpPx, room), in.Min.X, mid+11, helpPx, dim)
+		w.LabelIn(img, image.Rect(in.Min.X, mid-22, in.Min.X+room, mid+2), w.ClipText(r.label, ui.Body, room), ui.Body, ui.Left, color.NRGBA{})
+		w.LabelIn(img, image.Rect(in.Min.X, mid, in.Min.X+room, mid+22), w.ClipText(r.help, ui.Hint, room), ui.Hint, ui.Left, color.NRGBA{})
 	}
 	if (i == w.over || i == w.sel) && w.dragged == nil && r.changed() {
-		width := w.Thin.Width("Reset", helpPx) + 16
-		b := image.Rect(box.Min.X-width-8, mid-12, box.Min.X-8, mid+12)
-		c := dim
-		if w.Spot(b, func() { w.sel = i; w.save(r.option, r.value) }) {
-			c = w.Text
-			ui.RoundRect(img, b, 12, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
-		w.Thin.Left(img, "Reset", b.Min.X+8, mid, helpPx, c)
+		b := image.Rect(box.Min.X-resetW-8, mid-ui.ButtonHeight/2, box.Min.X-8, mid+ui.ButtonHeight/2)
+		w.ButtonAs(img, b, "Reset", ui.ButtonStyle{Kind: ui.Quiet}, func() { w.sel = i; w.save(r.option, r.value) })
 	}
 }
 
@@ -249,54 +225,35 @@ func (w *window) drawRow(img *image.RGBA, i int, r row, at image.Rectangle, line
 func (w *window) drawValue(img *image.RGBA, i int, r row, at image.Rectangle, box *image.Rectangle) {
 	mid := (box.Min.Y + box.Max.Y) / 2
 	act := func() { w.activate(i) }
-	ground := func(r image.Rectangle, on bool) {
-		c := ui.Fade(w.Highlight, w.Highlight.A/2)
-		if on {
-			c = w.Highlight
-		}
-		ui.RoundRect(img, r, 8, c)
-	}
 	switch r.kind {
 	case toggle:
 		on, _ := strconv.ParseBool(r.get())
 		w.Spot(at, act)
-		sw := image.Rect(box.Max.X-46, mid-13, box.Max.X, mid+13)
-		c, x := w.Highlight, sw.Min.X+13
-		if on {
-			c, x = w.Accent, sw.Max.X-13
-		}
-		ui.RoundRect(img, sw, 13, c)
-		knob := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
-		if on && light(w.Accent) {
-			knob = color.NRGBA{R: 0x20, G: 0x20, B: 0x20, A: 255}
-		}
-		ui.RoundRect(img, image.Rect(x-10, mid-10, x+10, mid+10), 10, knob)
+		sw := image.Rect(box.Max.X-ui.ToggleWidth, mid-ui.ToggleHeight/2, box.Max.X, mid+ui.ToggleHeight/2)
+		w.Toggle(img, sw, on, true, act)
 		*box = sw
 	case number:
 		n, _ := strconv.Atoi(r.get())
 		if w.slide != nil && w.slide.label == r.label && w.slide.key == r.key {
 			n = w.slideTo
 		}
-		track := image.Rect(box.Min.X+10, mid-3, box.Max.X-84, mid+3)
-		w.Spot(image.Rect(track.Min.X-10, mid-16, track.Max.X+10, mid+16), func() {
+		sr := image.Rect(box.Min.X+10-ui.SliderPad, mid-ui.SliderHeight/2, box.Max.X-84+ui.SliderPad, mid+ui.SliderHeight/2)
+		var stops []float64
+		for _, s := range r.stops {
+			stops = append(stops, r.share(s))
+		}
+		w.Slider(img, sr, r.share(n), stops, true, func(share float64, done bool) {
 			w.sel = i
-			w.hold(func(to image.Point, done bool) {
-				w.slide, w.slideTo = r.option, r.at(float64(to.X-track.Min.X)/float64(track.Dx()))
-				if done {
-					w.slide = nil
-					if v := strconv.Itoa(w.slideTo); v != r.get() {
-						w.save(r.option, v)
-					}
+			w.slide, w.slideTo = r.option, r.at(share)
+			if done {
+				w.slide = nil
+				if v := strconv.Itoa(w.slideTo); v != r.get() {
+					w.save(r.option, v)
 				}
-			})
+			}
 		})
-		x := track.Min.X + int(r.share(n)*float64(track.Dx()))
-		ui.RoundRect(img, track, 3, w.Highlight)
-		ui.RoundRect(img, image.Rect(track.Min.X, track.Min.Y, max(x, track.Min.X+6), track.Max.Y), 3, w.Accent)
-		ui.RoundRect(img, image.Rect(x-9, mid-9, x+9, mid+9), 9, mixed(w.Background, color.NRGBA{A: 255}, 0x80))
-		ui.RoundRect(img, image.Rect(x-8, mid-8, x+8, mid+8), 8, ui.Fade(w.Text, 0xff))
 		text := r.number(n)
-		w.Thin.Left(img, text, box.Max.X-w.Thin.Width(text, 14), mid, 14, w.Text)
+		w.LabelIn(img, image.Rect(box.Max.X-84, box.Min.Y, box.Max.X, box.Max.Y), text, ui.Body, ui.Right, color.NRGBA{})
 	case pick:
 		if parts := w.segments(r.option); parts != nil {
 			now := r.current()
@@ -304,25 +261,18 @@ func (w *window) drawValue(img *image.RGBA, i int, r row, at image.Rectangle, bo
 			for _, p := range parts {
 				total += p
 			}
-			b := image.Rect(box.Max.X-total-6, box.Min.Y, box.Max.X, box.Max.Y)
-			ground(b, false)
-			x := b.Min.X + 3
+			b := image.Rect(box.Max.X-total, mid-ui.ChipHeight/2, box.Max.X, mid+ui.ChipHeight/2)
+			x := b.Min.X
 			for k, p := range parts {
 				id, name := choiceName(r.choices[k])
-				s := image.Rect(x, b.Min.Y+3, x+p, b.Max.Y-3)
-				hover := w.Spot(s, func() {
-					if w.sel = i; id != r.get() {
+				s := image.Rect(x, b.Min.Y, x+p, b.Max.Y)
+				on := k == now
+				w.ButtonAs(img, s, name, ui.ButtonStyle{Kind: ui.Chip, On: on}, func() {
+					w.sel = i
+					if id != r.get() {
 						w.save(r.option, id)
 					}
 				})
-				c := ui.Fade(w.Text, 0xb0)
-				if k == now {
-					ui.RoundRect(img, s, 6, ui.Fade(w.Accent, 0xff))
-					c = ink(w.Accent)
-				} else if hover {
-					ui.RoundRect(img, s, 6, ui.Fade(w.Highlight, w.Highlight.A/2))
-				}
-				w.Thin.Center(img, name, (s.Min.X+s.Max.X)/2, mid, 14, p-6, c)
 				x += p
 			}
 			*box = b
@@ -334,7 +284,7 @@ func (w *window) drawValue(img *image.RGBA, i int, r row, at image.Rectangle, bo
 		if r.kind == pick {
 			b.Min.X += 40
 		}
-		ground(b, w.Spot(b, act))
+		w.Button(img, b, "", act)
 		x := b.Min.X + 14
 		if v := r.get(); r.key == "wallpaper" && v != "" {
 			if t := w.thumb(conf.Expand(v)); t != nil {
@@ -343,20 +293,20 @@ func (w *window) drawValue(img *image.RGBA, i int, r row, at image.Rectangle, bo
 				x = small.Max.X + 10
 			}
 		}
-		f := w.Thin
+		var f *ui.Fonts
 		if r.key == "font" && r.get() != "" {
 			f = w.font(conf.Expand(r.get()))
 		}
-		f.Left(img, f.Clip(r.text(), 14, b.Max.X-x-30), x, mid, 14, w.Text)
+		w.LabelFont(img, image.Rect(x, b.Min.Y, b.Max.X-30, b.Max.Y), r.text(), f, ui.Body, ui.Left, color.NRGBA{})
 		w.chevron(img, b.Max.X-18, mid)
 		*box = b
 	case colour:
 		b := image.Rect(box.Max.X-124, box.Min.Y, box.Max.X, box.Max.Y)
-		ground(b, w.Spot(b, act))
+		w.Button(img, b, "", act)
 		if c, err := conf.ParseColor(r.get()); err == nil {
 			if c.A < 255 {
 				text := percent((int(c.A)*100 + 127) / 255)
-				w.Thin.Left(img, text, b.Min.X-10-w.Thin.Width(text, 13), mid, 13, ui.Fade(w.Text, 0x90))
+				w.LabelIn(img, image.Rect(b.Min.X-110, mid-12, b.Min.X-10, mid+12), text, ui.Small, ui.Right, ui.Fade(w.Text, 0x90))
 				box.Min.X = b.Min.X - 50
 			} else {
 				box.Min.X = b.Min.X
@@ -364,30 +314,19 @@ func (w *window) drawValue(img *image.RGBA, i int, r row, at image.Rectangle, bo
 			sq := image.Rect(b.Min.X+7, mid-11, b.Min.X+29, mid+11)
 			ui.RoundRect(img, sq.Inset(-1), 6, ui.Fade(w.Text, 0x70))
 			ui.RoundRect(img, sq, 5, ui.Fade(c, 255))
-			w.Thin.Left(img, ui.HexColour(ui.Fade(c, 255)), b.Min.X+40, mid, 14, w.Text)
+			w.LabelIn(img, image.Rect(b.Min.X+40, b.Min.Y, b.Max.X, b.Max.Y), ui.HexColour(ui.Fade(c, 255)), ui.Body, ui.Left, color.NRGBA{})
 		}
 	case hotkey:
-		width := w.Thin.Width(r.text(), 14) + 28
-		b := image.Rect(box.Max.X-width, box.Min.Y, box.Max.X, box.Max.Y)
-		ground(b, w.Spot(b, act))
-		w.Thin.Center(img, r.text(), (b.Min.X+b.Max.X)/2, mid, 14, width, w.Text)
+		width := w.ButtonWidth(r.text(), ui.Tonal)
+		b := image.Rect(box.Max.X-width, mid-ui.ButtonHeight/2, box.Max.X, mid+ui.ButtonHeight/2)
+		w.Button(img, b, r.text(), act)
 		*box = b
 	case button:
-		width := w.Bold.Width(r.value, textPx) + 32
-		b := image.Rect(box.Max.X-width, box.Min.Y, box.Max.X, box.Max.Y)
+		width := w.ButtonWidth(r.value, ui.Tonal)
+		b := image.Rect(box.Max.X-width, mid-ui.ButtonHeight/2, box.Max.X, mid+ui.ButtonHeight/2)
 		w.Button(img, b, r.value, act)
 		*box = b
 	}
-}
-
-// light reports whether dark text can be read better on a colour.
-func light(c color.NRGBA) bool { return 299*int(c.R)+587*int(c.G)+114*int(c.B) > 150000 }
-
-func ink(c color.NRGBA) color.NRGBA {
-	if light(c) {
-		return color.NRGBA{R: 0x14, G: 0x14, B: 0x14, A: 255}
-	}
-	return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 }
 
 func drawFitted(img, src *image.RGBA, r image.Rectangle) {
@@ -414,7 +353,7 @@ func (w *window) segments(o *option) (widths []int) {
 	total := 0
 	for _, c := range o.choices {
 		_, name := choiceName(c)
-		n := w.Thin.Width(name, 14) + 24
+		n := w.ButtonWidth(name, ui.Chip)
 		widths = append(widths, n)
 		total += n
 	}
@@ -457,16 +396,9 @@ func (w *window) drawList(img *image.RGBA, i int, r row, in image.Rectangle) {
 	if r.add {
 		x := in.Min.X
 		for _, a := range r.option.add {
-			width := w.Thin.Width(a.label, 14) + 44
-			b := image.Rect(x, mid-17, x+width, mid+17)
-			c := ui.Fade(w.Highlight, w.Highlight.A/2)
-			if w.Spot(b, func() { w.sel = i; a.do(w, r.option) }) {
-				c = w.Highlight
-			}
-			ui.RoundRect(img, b, 8, c)
-			ui.RoundRect(img, image.Rect(x+13, mid-1, x+23, mid+1), 0, w.Accent)
-			ui.RoundRect(img, image.Rect(x+17, mid-5, x+19, mid+5), 0, w.Accent)
-			w.Thin.Left(img, a.label, x+32, mid, 14, w.Text)
+			width := w.ButtonWidth(a.label, ui.Tonal)
+			b := image.Rect(x, mid-ui.ButtonHeight/2, x+width, mid+ui.ButtonHeight/2)
+			w.Button(img, b, a.label, func() { w.sel = i; a.do(w, r.option) })
 			x += width + 10
 		}
 		return
@@ -481,7 +413,7 @@ func (w *window) drawList(img *image.RGBA, i int, r row, in image.Rectangle) {
 		n := r.index
 		switch {
 		case n == w.from:
-			ui.RoundRect(img, in.Add(image.Pt(0, (to-w.from)*itemH)).Inset(4), 8, ui.Fade(w.Highlight, w.Highlight.A/3))
+			w.Card(img, in.Add(image.Pt(0, (to-w.from)*itemH)).Inset(4), ui.CardStyle{Fill: ui.Fade(w.Highlight, w.Highlight.A/3)})
 			return
 		case n > w.from && n <= to:
 			in, mid = in.Sub(image.Pt(0, itemH)), mid-itemH
@@ -491,6 +423,8 @@ func (w *window) drawList(img *image.RGBA, i int, r row, in image.Rectangle) {
 	}
 	w.drawItem(img, i, r, all[r.index], in, mid)
 }
+
+const iconRemove = `<path d="M6 6l12 12M18 6L6 18"/>`
 
 func (w *window) drawItem(img *image.RGBA, i int, r row, v string, in image.Rectangle, mid int) {
 	label, icon, keys := w.item(r.option, v)
@@ -522,34 +456,26 @@ func (w *window) drawItem(img *image.RGBA, i int, r row, v string, in image.Rect
 		}
 		x += 40
 	}
-	b := image.Rect(in.Max.X-30, mid-15, in.Max.X, mid+15)
-	c := ui.Fade(w.Text, 0x80)
-	if w.Spot(b, func() { w.sel = i; w.removeItem(r) }) {
-		c = ui.Red
-		ui.RoundRect(img, b, 8, ui.Fade(w.Highlight, w.Highlight.A/2))
-	}
-	cx, cy := (b.Min.X+b.Max.X)/2, mid
-	for k := -5; k <= 5; k++ {
-		ui.RoundRect(img, image.Rect(cx+k-1, cy+k-1, cx+k+1, cy+k+1), 1, c)
-		ui.RoundRect(img, image.Rect(cx+k-1, cy-k-1, cx+k+1, cy-k+1), 1, c)
-	}
+	b := image.Rect(in.Max.X-ui.IconButtonSize, mid-ui.IconButtonSize/2, in.Max.X, mid+ui.IconButtonSize/2)
+	w.IconButton(img, b, iconRemove, ui.IconButtonStyle{Color: ui.Fade(w.Text, 0x80), Hover: ui.Red}, func() {
+		w.sel = i
+		w.removeItem(r)
+	})
 	right := b.Min.X - 10
 	if keys != "" {
-		width := w.Thin.Width(keys, 14) + 28
-		k := image.Rect(right-width, mid-16, right, mid+16)
 		if r.key == "hotkeys" {
-			c := ui.Fade(w.Highlight, w.Highlight.A/2)
-			if w.Spot(k, func() { w.activate(i) }) {
-				c = w.Highlight
-			}
-			ui.RoundRect(img, k, 8, c)
-			w.Thin.Center(img, keys, (k.Min.X+k.Max.X)/2, mid, 14, width, w.Text)
+			width := w.ButtonWidth(keys, ui.Tonal)
+			k := image.Rect(right-width, mid-ui.ButtonHeight/2, right, mid+ui.ButtonHeight/2)
+			w.Button(img, k, keys, func() { w.activate(i) })
+			right = k.Min.X - 10
 		} else {
-			w.Thin.Center(img, keys, (k.Min.X+k.Max.X)/2, mid, 12, width, ui.Fade(w.Text, 0x90))
+			width := w.TextWidth(keys, ui.Hint)
+			k := image.Rect(right-width, mid-12, right, mid+12)
+			w.LabelIn(img, k, keys, ui.Hint, ui.Left, color.NRGBA{})
+			right = k.Min.X - 10
 		}
-		right = k.Min.X - 10
 	}
-	w.Thin.Left(img, w.Thin.Clip(label, textPx, right-x), x, mid, textPx, w.Text)
+	w.LabelIn(img, image.Rect(x, mid-12, right, mid+12), w.ClipText(label, ui.Body, right-x), ui.Body, ui.Left, color.NRGBA{})
 }
 
 // dropAt is the place in the list where the dragged item would go.
@@ -568,8 +494,7 @@ func (w *window) drawDragged(img *image.RGBA) {
 			continue
 		}
 		at := w.places[i].Add(image.Pt(0, w.dragY))
-		ui.RoundRect(img, at.Inset(1), 10, ui.Fade(w.Accent, 0xff))
-		ui.RoundRect(img, at.Inset(2), 9, mixed(w.Background, w.Text, 0x20))
+		w.Card(img, at.Inset(2), ui.CardStyle{Fill: ui.Mixed(w.Background, w.Text, 0x20), Accent: ui.Fade(w.Accent, 0xff)})
 		in := image.Rect(at.Min.X+18, at.Min.Y, at.Max.X-18, at.Max.Y)
 		w.drawItem(img, i, r, r.all()[r.index], in, (in.Min.Y+in.Max.Y)/2)
 	}

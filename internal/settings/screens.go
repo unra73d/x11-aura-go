@@ -201,14 +201,14 @@ func (w *window) drawTrial(img *image.RGBA) {
 		return
 	}
 	r := image.Rect(navW+12, w.size.Y-64, w.size.X-12, w.size.Y-10)
-	ui.RoundRect(img, r, 10, ui.Fade(w.Accent, 0xff))
-	ui.RoundRect(img, r.Inset(2), 8, w.Background)
+	w.Card(img, r, ui.CardStyle{Fill: w.Background, Accent: ui.Fade(w.Accent, 0xff)})
 	left := max(0, int(time.Until(t.end).Round(time.Second)/time.Second))
 	mid := (r.Min.Y + r.Max.Y) / 2
 	w.Spot(r, func() {})
-	w.Thin.Left(img, fmt.Sprintf("Is the picture good? It goes back in %d s", left), r.Min.X+16, mid, textPx, w.Text)
-	w.Button(img, image.Rect(r.Max.X-200, mid-16, r.Max.X-106, mid+16), "Go back", func() { w.report(t.back()) })
-	w.Button(img, image.Rect(r.Max.X-100, mid-16, r.Max.X-10, mid+16), "Keep", func() { w.report(t.keep()) })
+	w.LabelIn(img, image.Rect(r.Min.X+16, r.Min.Y, r.Max.X-210, r.Max.Y),
+		fmt.Sprintf("Is the picture good? It goes back in %d s", left), ui.Body, ui.Left, color.NRGBA{})
+	w.Button(img, image.Rect(r.Max.X-200, mid-ui.ButtonHeight/2, r.Max.X-106, mid+ui.ButtonHeight/2), "Go back", func() { w.report(t.back()) })
+	w.Button(img, image.Rect(r.Max.X-100, mid-ui.ButtonHeight/2, r.Max.X-10, mid+ui.ButtonHeight/2), "Keep", func() { w.report(t.keep()) })
 }
 
 // drawMonitors shows how the monitors stand. They can be dragged around each other.
@@ -223,7 +223,7 @@ func (w *window) drawMonitors(img *image.RGBA, r image.Rectangle) {
 	if all.Empty() {
 		return
 	}
-	ui.RoundRect(img, r, 10, mixed(w.Background, color.NRGBA{A: 255}, 0x40))
+	w.Card(img, r, ui.CardStyle{Fill: ui.Mixed(w.Background, color.NRGBA{A: 255}, 0x40)})
 	scale := min(float64(r.Dx()-60)/float64(all.Dx()), float64(r.Dy()-40)/float64(all.Dy()), 0.16)
 	size := image.Pt(int(float64(all.Dx())*scale), int(float64(all.Dy())*scale))
 	origin := r.Min.Add(r.Size().Sub(size).Div(2))
@@ -257,15 +257,14 @@ func (w *window) drawMonitors(img *image.RGBA, r image.Rectangle) {
 				w.report(t.drop(i, centre.Add(by), small))
 			})
 		})
-		ui.RoundRect(img, b.Inset(-1), 7, ui.Fade(w.Text, 0x60))
-		c := mixed(w.Background, w.Text, 0x30)
+		c := ui.Mixed(w.Background, w.Text, 0x30)
 		if hover || w.moving == i+1 {
-			c = mixed(w.Background, w.Accent, 0x60)
+			c = ui.Mixed(w.Background, w.Accent, 0x60)
 		}
-		ui.RoundRect(img, b, 6, c)
+		w.Card(img, b, ui.CardStyle{Fill: c, Border: true})
 		mid := b.Min.Add(b.Size().Div(2))
-		w.Bold.Center(img, o.Name, mid.X, mid.Y-9, 15, b.Dx()-10, w.Text)
-		w.Thin.Center(img, fmt.Sprintf("%d × %d", o.Size().X, o.Size().Y), mid.X, mid.Y+12, 12, b.Dx()-10, ui.Fade(w.Text, 0xb0))
+		w.LabelIn(img, image.Rect(b.Min.X+5, b.Min.Y, b.Max.X-5, mid.Y+2), o.Name, ui.Title, ui.Center, color.NRGBA{})
+		w.LabelIn(img, image.Rect(b.Min.X+5, mid.Y, b.Max.X-5, b.Max.Y), fmt.Sprintf("%d × %d", o.Size().X, o.Size().Y), ui.Hint, ui.Center, ui.Fade(w.Text, 0xb0))
 	}
 }
 

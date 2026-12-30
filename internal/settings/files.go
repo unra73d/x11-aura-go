@@ -276,38 +276,23 @@ func (p preset) use() error {
 	}, false)
 }
 
-func mix(c, ground, a uint8) uint8 {
-	return uint8((int(c)*int(a) + int(ground)*(255-int(a))) / 255)
-}
-
-// mixed is a over b, both as solid colours; share is how much of b.
-func mixed(a, b color.NRGBA, share uint8) color.NRGBA {
-	return color.NRGBA{R: mix(b.R, a.R, share), G: mix(b.G, a.G, share), B: mix(b.B, a.B, share), A: 255}
-}
-
 func (w *window) drawPreset(img *image.RGBA, p preset, r image.Rectangle, use func()) {
 	c := func(s string) color.NRGBA { c, _ := conf.ParseColor(s); return c }
 	bg, text, accent, high := c(p.background), c(p.text), c(p.accent), c(p.highlight)
 	hover := w.Spot(r, use)
-	theme := w.real
-	switch {
-	case p.inUse(theme):
-		ui.RoundRect(img, r.Inset(-3), 12, w.Accent)
-		ui.RoundRect(img, r.Inset(-1), 10, w.Background)
-	case hover:
-		ui.RoundRect(img, r.Inset(-2), 11, w.Highlight)
+	style := ui.CardStyle{Fill: bg, Border: true, Hover: hover}
+	if p.inUse(w.real) {
+		style.Accent, style.Hover = w.Accent, false
 	}
-	ui.RoundRect(img, r, 9, ui.Fade(w.Text, 0x40))
+	w.Card(img, r, style)
 	in := r.Inset(1)
-	bg.A = 255
-	ui.RoundRect(img, in, 8, bg)
 	side := image.Rect(in.Min.X+7, in.Min.Y+8, in.Min.X+19, in.Max.Y-8)
 	ui.RoundRect(img, side, 4, high)
 	for i := range 3 {
 		ui.RoundRect(img, image.Rect(side.Min.X+2, side.Min.Y+4+i*12, side.Max.X-2, side.Min.Y+12+i*12), 3, ui.Fade(text, uint8(0xd0-i*0x30)))
 	}
 	x := side.Max.X + 9
-	w.Bold.Left(img, w.Bold.Clip(p.name, 13, in.Max.X-x-6), x, in.Min.Y+18, 13, text)
+	w.LabelIn(img, image.Rect(x, in.Min.Y+8, in.Max.X-6, in.Min.Y+28), p.name, ui.Title, ui.Left, text)
 	ui.RoundRect(img, image.Rect(x, in.Max.Y-27, in.Max.X-9, in.Max.Y-21), 3, high)
 	ui.RoundRect(img, image.Rect(x, in.Max.Y-15, x+(in.Max.X-9-x)*3/5, in.Max.Y-9), 3, accent)
 }

@@ -108,6 +108,8 @@ func (p *ColorPicker) closePicker() {
 func (p *ColorPicker) hold(f func(at image.Point, done bool)) {
 	if p.Hold != nil {
 		p.Hold(f)
+	} else if p.Paint.Hold != nil {
+		p.Paint.Hold(f)
 	}
 }
 
@@ -123,7 +125,7 @@ func ColorPickerSize(alpha bool) image.Point {
 // Draw shows the picker on img, at anchor or in the middle. A click outside it closes it.
 func (p *ColorPicker) Draw(img *image.RGBA, size image.Point) image.Rectangle {
 	const squareW, squareHigh = 264, 150
-	r := p.sheet(img, size, ColorPickerSize(p.Alpha))
+	r := p.Sheet(img, image.Rectangle{Max: ColorPickerSize(p.Alpha)}, p.Anchor, p.closePicker)
 	x, y := r.Min.X+16, r.Min.Y+16
 
 	sq := image.Rect(x, y, x+squareW, y+squareHigh)
@@ -189,7 +191,7 @@ func (p *ColorPicker) Draw(img *image.RGBA, size image.Point) image.Rectangle {
 	}
 	y += 28
 	f := image.Rect(x, y, x+126, y+32)
-	p.fieldBox(img, f)
+	p.FieldBox(img, f, &p.field, "", true, nil)
 	p.Button(img, image.Rect(x+squareW-62, y, x+squareW, y+32), "Done", p.closePicker)
 	p.Button(img, image.Rect(x+squareW-130, y, x+squareW-68, y+32), "Undo", func() {
 		if c, err := conf.ParseColor(p.was); err == nil {
@@ -198,35 +200,6 @@ func (p *ColorPicker) Draw(img *image.RGBA, size image.Point) image.Rectangle {
 		}
 	})
 	return r
-}
-
-// sheet draws the ground of the picker and returns where it is.
-func (p *ColorPicker) sheet(img *image.RGBA, size, pane image.Point) image.Rectangle {
-	s := pane
-	s.X, s.Y = min(s.X, size.X-20), min(s.Y, size.Y-20)
-	at := size.Sub(s).Div(2)
-	p.Spot(img.Rect, p.closePicker)
-	if p.Anchor.Empty() {
-		RoundRect(img, img.Rect, 0, color.NRGBA{A: 0x80})
-	} else {
-		at = image.Pt(p.Anchor.Max.X-s.X, p.Anchor.Max.Y+4)
-		if at.Y+s.Y > size.Y-10 {
-			at.Y = p.Anchor.Min.Y - 4 - s.Y
-		}
-		at.X, at.Y = max(10, min(at.X, size.X-10-s.X)), max(10, min(at.Y, size.Y-10-s.Y))
-	}
-	r := image.Rectangle{Min: at, Max: at.Add(s)}
-	RoundRect(img, r.Inset(-1), 13, Fade(p.Text, 0x50))
-	RoundRect(img, r, 12, p.Background)
-	RoundRect(img, r, 12, Fade(p.Text, 0x08))
-	p.Spot(r, func() {})
-	return r
-}
-
-func (p *ColorPicker) fieldBox(img *image.RGBA, r image.Rectangle) {
-	RoundRect(img, r, 8, Fade(p.Highlight, p.Highlight.A/2))
-	in := image.Rect(r.Min.X+12, r.Min.Y, r.Max.X-10, r.Max.Y)
-	p.field.Draw(img, p.Thin, in, 15, p.Text, p.Accent)
 }
 
 func mix(c, ground, a uint8) uint8 {

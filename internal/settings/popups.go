@@ -37,26 +37,8 @@ func (w *window) closePopup() {
 }
 
 // sheet draws the ground of a popup and returns where it is. A click outside closes the popup.
-func (w *window) sheet(img *image.RGBA, size, anchor image.Rectangle) image.Rectangle {
-	s := size.Size()
-	s.X, s.Y = min(s.X, w.size.X-20), min(s.Y, w.size.Y-20)
-	at := w.size.Sub(s).Div(2)
-	w.Spot(img.Rect, w.closePopup)
-	if anchor.Empty() {
-		ui.RoundRect(img, img.Rect, 0, color.NRGBA{A: 0x80})
-	} else {
-		at = image.Pt(anchor.Max.X-s.X, anchor.Max.Y+4)
-		if at.Y+s.Y > w.size.Y-10 {
-			at.Y = anchor.Min.Y - 4 - s.Y
-		}
-		at.X, at.Y = max(10, min(at.X, w.size.X-10-s.X)), max(10, min(at.Y, w.size.Y-10-s.Y))
-	}
-	r := image.Rectangle{Min: at, Max: at.Add(s)}
-	ui.RoundRect(img, r.Inset(-1), 13, ui.Fade(w.Text, 0x50))
-	ui.RoundRect(img, r, 12, w.Background)
-	ui.RoundRect(img, r, 12, ui.Fade(w.Text, 0x08))
-	w.Spot(r, func() {})
-	return r
+func (w *window) sheet(img *image.RGBA, pane, anchor image.Rectangle) image.Rectangle {
+	return w.Sheet(img, pane, anchor, w.closePopup)
 }
 
 // --- a list to choose from ---
@@ -83,10 +65,7 @@ type menu struct {
 	pick       func(*window, choice)
 }
 
-const (
-	menuRow   = 40
-	menuShort = 9 // so few lines need no search
-)
+const menuShort = 9 // so few lines need no search
 
 func newMenu(title string, all []choice, pick func(*window, choice)) *menu {
 	m := &menu{title: title, all: all, found: all, pick: pick, now: "\x00"}
@@ -162,75 +141,39 @@ func (m *menu) draw(w *window, img *image.RGBA) {
 	if !m.anchor.Empty() {
 		width = max(m.anchor.Dx(), 300)
 	}
-	m.rows = max(1, min(len(m.all), 9, (w.size.Y-head-40)/menuRow))
-	r := w.sheet(img, image.Rect(0, 0, width, head+m.rows*menuRow+8), m.anchor)
+	rowH := ui.ChoiceHeight
+	m.rows = max(1, min(len(m.all), 9, (w.size.Y-head-40)/rowH))
+	r := w.sheet(img, image.Rect(0, 0, width, head+m.rows*rowH+8), m.anchor)
 	y := r.Min.Y + 8
 	if m.title != "" {
-		w.Bold.Left(img, w.Bold.Clip(m.title, 16, r.Dx()-40), r.Min.X+18, y+20, 16, w.Text)
+		w.LabelIn(img, image.Rect(r.Min.X+18, y, r.Max.X-18, y+40), m.title, ui.Title, ui.Left, color.NRGBA{})
 		y += 40
 	}
 	if m.searches() {
-		w.drawField(img, image.Rect(r.Min.X+12, y+2, r.Max.X-12, y+38), &m.field, "Type to search")
+		w.FieldBox(img, image.Rect(r.Min.X+12, y+2, r.Max.X-12, y+38), &m.field, "Type to search", len(m.field.Text) > 0, nil)
 		y += 46
 	}
 	if len(m.found) == 0 {
-		w.Thin.Left(img, "Nothing was found", r.Min.X+22, y+menuRow/2, 14, ui.Fade(w.Text, 0x90))
+		w.LabelIn(img, image.Rect(r.Min.X+22, y, r.Max.X-22, y+rowH), "Nothing was found", ui.Body, ui.Left, ui.Fade(w.Text, 0x90))
 		return
 	}
 	m.top = max(0, min(m.top, len(m.found)-m.rows))
 	for i := m.top; i < min(len(m.found), m.top+m.rows); i++ {
 		c := m.found[i]
-		row := image.Rect(r.Min.X+8, y, r.Max.X-14, y+menuRow)
-		y += menuRow
-		if w.Spot(row, func() { m.at = i; m.choose(w) }) {
-			ui.RoundRect(img, row, 7, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
-		if i == m.at {
-			ui.RoundRect(img, row, 7, w.Highlight)
-		}
-		mid, x := (row.Min.Y+row.Max.Y)/2, row.Min.X+12
+		row := image.Rect(r.Min.X+ui.MenuInset, y, r.Max.X-ui.MenuInset, y+rowH)
+		y += rowH
+		var icon *image.RGBA
 		if m.icons {
-			if icon := w.icon(c.icon, c.label, 24); icon != nil {
-				ui.DrawIcon(img, icon, image.Rect(x-2, mid-12, x+22, mid+12))
-			}
-			x += 32
+			icon = w.icon(c.icon, c.label, ui.ChoiceIcon)
 		}
-		right := row.Max.X - 12
-		if c.id == m.now {
-			w.tick(img, right-14, mid)
-			right -= 24
-		}
-		hint := w.Thin.Clip(c.hint, 12, row.Dx()/3)
-		hw := w.Thin.Width(hint, 12)
-		w.Thin.Left(img, hint, right-hw, mid, 12, ui.Fade(w.Text, 0x90))
-		f := w.Thin
+		var f *ui.Fonts
 		if c.font != "" {
 			f = w.font(c.font)
 		}
-		f.Left(img, f.Clip(c.label, 15, right-hw-x-10), x, mid, 15, w.Text)
+		w.Choice(img, row, ui.ChoiceItem{Label: c.label, Hint: c.hint, Icon: icon, Font: f,
+			Chosen: c.id == m.now, Selected: i == m.at}, func() { m.at = i; m.choose(w) })
 	}
-	w.bar(img, image.Rect(r.Max.X-10, r.Min.Y+head, r.Max.X-6, r.Max.Y-8), m.top, m.rows, len(m.found))
-}
-
-// bar is a scroll bar for a list.
-func (w *window) bar(img *image.RGBA, r image.Rectangle, top, seen, all int) {
-	if all <= seen {
-		return
-	}
-	long := max(24, r.Dy()*seen/all)
-	y := r.Min.Y + (r.Dy()-long)*top/(all-seen)
-	ui.RoundRect(img, image.Rect(r.Min.X, y, r.Max.X, y+long), 2, w.Highlight)
-}
-
-// tick is a small mark for what is chosen.
-func (w *window) tick(img *image.RGBA, x, mid int) {
-	for i := range 9 {
-		dx, dy := i, i
-		if i > 3 {
-			dy = 6 - i
-		}
-		ui.RoundRect(img, image.Rect(x+dx, mid+dy, x+dx+3, mid+dy+3), 1.2, w.Accent)
-	}
+	w.ScrollBar(img, image.Rect(r.Max.X-10, r.Min.Y+head, r.Max.X-6, r.Max.Y-8), m.top, m.rows, len(m.found))
 }
 
 func (m *menu) choose(w *window) {
@@ -352,8 +295,8 @@ func newPrompt(title, value, ok string, done func(*window, string)) *prompt {
 
 func (p *prompt) draw(w *window, img *image.RGBA) {
 	r := w.sheet(img, image.Rect(0, 0, 480, 150), image.Rectangle{})
-	w.Bold.Left(img, p.title, r.Min.X+20, r.Min.Y+28, 16, w.Text)
-	w.drawField(img, image.Rect(r.Min.X+16, r.Min.Y+50, r.Max.X-16, r.Min.Y+88), &p.field, "")
+	w.LabelIn(img, image.Rect(r.Min.X+20, r.Min.Y+12, r.Max.X-20, r.Min.Y+44), p.title, ui.Title, ui.Left, color.NRGBA{})
+	w.FieldBox(img, image.Rect(r.Min.X+16, r.Min.Y+50, r.Max.X-16, r.Min.Y+88), &p.field, "", true, nil)
 	w.Button(img, image.Rect(r.Max.X-106, r.Max.Y-46, r.Max.X-16, r.Max.Y-14), p.ok, func() { p.finish(w) })
 	w.Button(img, image.Rect(r.Max.X-204, r.Max.Y-46, r.Max.X-114, r.Max.Y-14), "Cancel", w.closePopup)
 }
@@ -384,13 +327,13 @@ func (p *prompt) close(*window)   {}
 func (r *recorder) draw(w *window, img *image.RGBA) {
 	at := w.sheet(img, image.Rect(0, 0, 420, 190), image.Rectangle{})
 	x := (at.Min.X + at.Max.X) / 2
-	w.Bold.Center(img, r.title, x, at.Min.Y+32, 16, at.Dx()-40, w.Text)
-	w.Thin.Center(img, "Press the keys", x, at.Min.Y+78, 22, at.Dx()-40, w.Accent)
+	w.LabelIn(img, image.Rect(at.Min.X+20, at.Min.Y+16, at.Max.X-20, at.Min.Y+48), r.title, ui.Title, ui.Center, color.NRGBA{})
+	w.LabelIn(img, image.Rect(at.Min.X+20, at.Min.Y+58, at.Max.X-20, at.Min.Y+98), "Press the keys", ui.Title, ui.Center, w.Accent)
 	if r.bad != "" {
-		w.Thin.Center(img, r.bad, x, at.Min.Y+110, 13, at.Dx()-40, ui.Red)
+		w.LabelIn(img, image.Rect(at.Min.X+20, at.Min.Y+98, at.Max.X-20, at.Min.Y+122), r.bad, ui.Small, ui.Center, ui.Red)
 	}
-	w.Button(img, image.Rect(x-126, at.Max.Y-50, x-6, at.Max.Y-16), "No hotkey", func() { w.closePopup(); r.done(w, "none") })
-	w.Button(img, image.Rect(x+6, at.Max.Y-50, x+126, at.Max.Y-16), "Cancel", w.closePopup)
+	w.Button(img, image.Rect(x-126, at.Max.Y-50, x-6, at.Max.Y-18), "No hotkey", func() { w.closePopup(); r.done(w, "none") })
+	w.Button(img, image.Rect(x+6, at.Max.Y-50, x+126, at.Max.Y-18), "Cancel", w.closePopup)
 }
 
 // --- a colour ---
@@ -460,9 +403,9 @@ func (g *gallery) visit(w *window, dir string) {
 func (g *gallery) draw(w *window, img *image.RGBA) {
 	cols := max(2, min(thumbCols, (w.size.X-70)/thumbStep))
 	r := w.sheet(img, image.Rect(0, 0, cols*thumbStep+36, w.size.Y-60), image.Rectangle{})
-	w.Bold.Left(img, "Wallpaper", r.Min.X+20, r.Min.Y+28, 16, w.Text)
-	w.Button(img, image.Rect(r.Max.X-86, r.Min.Y+12, r.Max.X-16, r.Min.Y+44), "Close", w.closePopup)
-	w.Button(img, image.Rect(r.Max.X-206, r.Min.Y+12, r.Max.X-94, r.Min.Y+44), "No picture", func() { w.closePopup(); w.save(g.o, "") })
+	w.LabelIn(img, image.Rect(r.Min.X+20, r.Min.Y+12, r.Max.X-220, r.Min.Y+44), "Wallpaper", ui.Title, ui.Left, color.NRGBA{})
+	w.Button(img, image.Rect(r.Max.X-86, r.Min.Y+12, r.Max.X-16, r.Min.Y+12+ui.ButtonHeight), "Close", w.closePopup)
+	w.Button(img, image.Rect(r.Max.X-206, r.Min.Y+12, r.Max.X-94, r.Min.Y+12+ui.ButtonHeight), "No picture", func() { w.closePopup(); w.save(g.o, "") })
 
 	// Places to look, then the way to the folder.
 	x, y := r.Min.X+18, r.Min.Y+56
@@ -471,17 +414,12 @@ func (g *gallery) draw(w *window, img *image.RGBA) {
 		if !dirExists(p[1]) || p[0] == "Pictures" && p[1] == conf.Home() {
 			continue
 		}
-		b := image.Rect(x, y, x+w.Thin.Width(p[0], 14)+24, y+30)
-		on := w.Spot(b, func() { g.visit(w, p[1]) })
-		c := ui.Fade(w.Highlight, w.Highlight.A/2)
-		if on || g.dir == filepath.Clean(p[1]) {
-			c = w.Highlight
-		}
-		ui.RoundRect(img, b, 15, c)
-		w.Thin.Left(img, p[0], b.Min.X+12, y+15, 14, w.Text)
+		b := image.Rect(x, y, x+w.ButtonWidth(p[0], ui.Chip), y+ui.ChipHeight)
+		on := g.dir == filepath.Clean(p[1])
+		w.ButtonAs(img, b, p[0], ui.ButtonStyle{Kind: ui.Chip, On: on}, func() { g.visit(w, p[1]) })
 		x = b.Max.X + 8
 	}
-	w.Thin.Left(img, w.Thin.Clip(shortPath(g.dir), 13, r.Max.X-x-30), x+8, y+15, 13, ui.Fade(w.Text, 0x90))
+	w.LabelIn(img, image.Rect(x+8, y, r.Max.X-30, y+ui.ChipHeight), shortPath(g.dir), ui.Small, ui.Left, ui.Fade(w.Text, 0x90))
 
 	v := image.Rect(r.Min.X+18, r.Min.Y+98, r.Max.X-8, r.Max.Y-14)
 	part := img.SubImage(v).(*image.RGBA)
@@ -518,13 +456,13 @@ func (g *gallery) draw(w *window, img *image.RGBA) {
 			}
 			g.visit(w, c.path)
 		})
-		switch {
-		case c.path == now:
-			ui.RoundRect(part, b.Inset(-3), 9, w.Accent)
-		case hover:
-			ui.RoundRect(part, b.Inset(-2), 8, w.Highlight)
+		style := ui.CardStyle{Fill: ui.Mixed(w.Background, w.Text, 0x18)}
+		if c.path == now {
+			style.Accent = w.Accent
+		} else if hover {
+			style.Hover = true
 		}
-		ui.RoundRect(part, b, 7, mixed(w.Background, w.Text, 0x18))
+		w.Card(part, b, style)
 		if c.kind == "picture" {
 			if t := w.thumb(c.path); t != nil {
 				s := t.Rect.Size()
@@ -543,22 +481,22 @@ func (g *gallery) draw(w *window, img *image.RGBA) {
 				w.folder(part, b, c.kind == "up")
 			}
 		}
-		w.Thin.Center(part, w.Thin.Clip(ui.Printable(c.name), 12, thumbW-6), (b.Min.X+b.Max.X)/2, b.Max.Y+13, 12, thumbW, ui.Fade(w.Text, 0xc0))
+		w.LabelIn(part, image.Rect(b.Min.X, b.Max.Y+2, b.Max.X, b.Max.Y+24), ui.Printable(c.name), ui.Hint, ui.Center, ui.Fade(w.Text, 0xc0))
 	}
 	if len(g.pictures) == 0 {
-		w.Thin.Left(part, "No pictures in this folder", v.Min.X+4, v.Max.Y-12, 13, ui.Fade(w.Text, 0x90))
+		w.LabelIn(part, image.Rect(v.Min.X+4, v.Max.Y-24, v.Max.X, v.Max.Y), "No pictures in this folder", ui.Small, ui.Left, ui.Fade(w.Text, 0x90))
 	}
 	w.ClipSpots(from, v)
-	w.bar(img, image.Rect(r.Max.X-10, v.Min.Y, r.Max.X-6, v.Max.Y), g.top, g.rows, g.all)
+	w.ScrollBar(img, image.Rect(r.Max.X-10, v.Min.Y, r.Max.X-6, v.Max.Y), g.top, g.rows, g.all)
 }
 
 func (w *window) folder(img *image.RGBA, b image.Rectangle, up bool) {
 	c := b.Min.Add(b.Size().Div(2))
 	col := ui.Fade(w.Accent, 0xff)
-	ui.RoundRect(img, image.Rect(c.X-24, c.Y-18, c.X-2, c.Y), 4, mixed(col, w.Background, 0x50))
+	ui.RoundRect(img, image.Rect(c.X-24, c.Y-18, c.X-2, c.Y), 4, ui.Mixed(w.Background, col, 0x50))
 	ui.RoundRect(img, image.Rect(c.X-24, c.Y-12, c.X+24, c.Y+18), 5, col)
 	if up {
-		w.Bold.Center(img, "↑", c.X, c.Y+3, 20, 40, w.Background)
+		w.LabelIn(img, image.Rect(c.X-20, c.Y-12, c.X+20, c.Y+18), "↑", ui.Title, ui.Center, w.Background)
 	}
 }
 
