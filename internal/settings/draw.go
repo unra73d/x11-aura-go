@@ -364,7 +364,7 @@ func (w *window) drawValue(img *image.RGBA, i int, r row, at image.Rectangle, bo
 			sq := image.Rect(b.Min.X+7, mid-11, b.Min.X+29, mid+11)
 			ui.RoundRect(img, sq.Inset(-1), 6, ui.Fade(w.Text, 0x70))
 			ui.RoundRect(img, sq, 5, ui.Fade(c, 255))
-			w.Thin.Left(img, hexColour(ui.Fade(c, 255)), b.Min.X+40, mid, 14, w.Text)
+			w.Thin.Left(img, ui.HexColour(ui.Fade(c, 255)), b.Min.X+40, mid, 14, w.Text)
 		}
 	case hotkey:
 		width := w.Thin.Width(r.text(), 14) + 28

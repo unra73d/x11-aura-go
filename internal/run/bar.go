@@ -553,9 +553,10 @@ func (b *Bar) choose() {
 	b.Close()
 }
 
-// shoot takes a screenshot while the bar stays open.
+// shoot takes a screenshot with the bar in it. The bar closes when the picture is taken, so the
+// editor can be used.
 func (b *Bar) shoot() {
-	if err := apps.Start("", "aura-shot", "-screen"); err != nil {
+	if err := apps.Start("", "aura-shot", "-screen", "-notify", fmt.Sprint(b.win)); err != nil {
 		b.failure = err.Error()
 		b.drawBar()
 	}
@@ -696,6 +697,13 @@ func (b *Bar) Handle(ev xgb.Event) {
 	case xproto.ExposeEvent:
 		if b.open && e.Count == 0 {
 			b.drawBar()
+		}
+	case xproto.PropertyNotifyEvent:
+		if e.Window == b.win && e.Atom == b.x.Atom("_AURA_SHOT") && e.State == xproto.PropertyNewValue {
+			xproto.DeleteProperty(b.x.Conn, b.win, e.Atom)
+			if b.open {
+				b.Close()
+			}
 		}
 	case xproto.MappingNotifyEvent:
 		if e.Request != xproto.MappingPointer {

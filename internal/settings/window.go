@@ -391,7 +391,7 @@ func (w *window) activate(i int) {
 	case chooser, button:
 		r.open(w)
 	case colour:
-		w.popup = newPalette(r.option, w.control)
+		w.popup = newPalette(w, r.option, w.control)
 	case hotkey:
 		w.record(r.label, r.get(), func(w *window, v string) { w.save(r.option, v) })
 	case list:

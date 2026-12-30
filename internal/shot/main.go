@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/png"
 	"log"
 	"os"
@@ -27,18 +28,19 @@ func Main() {
 	window := flag.Bool("window", false, "take the active window")
 	delay := flag.Int("delay", 0, "seconds to wait first")
 	out := flag.String("o", "", "the file to write, or - for none; by default a new one in Pictures/Screenshots")
+	notify := flag.Uint("notify", 0, "the window to tell when the picture is taken")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-shot: ")
 	time.Sleep(time.Duration(*delay) * time.Second)
-	if err := run(*screen, *window, *out); err != nil {
+	if err := run(*screen, *window, *out, xproto.Window(*notify)); err != nil {
 		log.Fatal(err)
 	}
 }
 
 var errStopped = errors.New("stopped")
 
-func run(screen, window bool, out string) error {
+func run(screen, window bool, out string, notify xproto.Window) error {
 	x, err := ui.Open()
 	if err != nil {
 		return err
@@ -47,6 +49,10 @@ func run(screen, window bool, out string) error {
 	shot, err := capture(x, x.Whole())
 	if err != nil {
 		return err
+	}
+	if notify != 0 { // the picture is taken, so the bar that asked may close
+		x.Set32(notify, "_AURA_SHOT", xproto.AtomCardinal, 1)
+		x.Sync()
 	}
 	area := shot.Rect
 	switch {
@@ -67,9 +73,23 @@ func run(screen, window bool, out string) error {
 	if area.Empty() {
 		return errors.New("there is nothing to take")
 	}
+	if out != "" {
+		return save(x, events, out, shot.SubImage(area))
+	}
+	pic := image.NewRGBA(image.Rectangle{Max: area.Size()})
+	draw.Draw(pic, pic.Rect, shot, area.Min, draw.Src)
+	marked, err := edit(x, events, pic)
+	if err != nil || marked == nil {
+		return err
+	}
+	return save(x, events, "", marked)
+}
+
+// save writes the picture and offers it in the clipboard. An empty out names a new file.
+func save(x *ui.X, events <-chan xgb.Event, out string, img image.Image) error {
 	var b bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&b, shot.SubImage(area)); err != nil {
+	if err := enc.Encode(&b, img); err != nil {
 		return err
 	}
 	if out == "" {

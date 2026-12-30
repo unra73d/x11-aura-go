@@ -136,12 +136,13 @@ func askedShot(d *desktop, bar *thing) *image.RGBA {
 	})
 }
 
-// shot forgets the old pictures, does what saves one, and waits for the picture it saved.
+// shot forgets the old pictures, does what opens the editor, clicks OK, and waits for the picture it saved.
 func shot(d *desktop, do func()) *image.RGBA {
 	d.Helper()
 	dir := filepath.Join(d.home, "Pictures", "Screenshots")
 	d.must(os.RemoveAll(dir))
 	do()
+	shotLabel(d, waitEditor(d), "OK").click()
 	return waitFor(d, "a screenshot is saved", func() (*image.RGBA, string, bool) {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.png"))
 		if len(files) == 0 {

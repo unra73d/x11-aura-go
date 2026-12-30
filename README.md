@@ -291,6 +291,12 @@ Print and Shift+Print start it. The picture goes to `Pictures/Screenshots` and t
 A click on the notification opens the picture. Without a choice it gives up after a minute. The picture leaves the clipboard after a minute too; the file
 and the clipboard history still have it.
 
+The picture opens for marking first, in the middle of the screen. Drag on it to draw a line and click to draw a dot.
+The panel holds the colour, three thicknesses, Undo and Redo, then Cancel and OK. Ctrl+Z takes back a line
+and Ctrl+Shift+Z brings it again. The colour opens the picker of the settings, without transparency.
+OK saves and copies the picture; Cancel, Escape or closing the window throws the shot away.
+With `-o FILE` it is saved at once and no editor opens.
+
 # aura-auth
 
 The desktop waits for polkit, and starts this program only to ask, so the password never is in the memory

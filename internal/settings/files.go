@@ -276,6 +276,10 @@ func (p preset) use() error {
 	}, false)
 }
 
+func mix(c, ground, a uint8) uint8 {
+	return uint8((int(c)*int(a) + int(ground)*(255-int(a))) / 255)
+}
+
 // mixed is a over b, both as solid colours; share is how much of b.
 func mixed(a, b color.NRGBA, share uint8) color.NRGBA {
 	return color.NRGBA{R: mix(b.R, a.R, share), G: mix(b.G, a.G, share), B: mix(b.B, a.B, share), A: 255}

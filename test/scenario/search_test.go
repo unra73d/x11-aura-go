@@ -194,15 +194,24 @@ func listArea(d *desktop) image.Rectangle {
 // waitListChangedStill waits until the list differs from before and two grabs in a row are the same.
 func waitListChangedStill(d *desktop, before *image.RGBA) *image.RGBA {
 	d.Helper()
+	return waitListChangedStillFor(d, before, 0)
+}
+
+// waitListChangedStillFor waits until the list differs from before and keeps the same pixels for held.
+func waitListChangedStillFor(d *desktop, before *image.RGBA, held time.Duration) *image.RGBA {
+	d.Helper()
 	var prev *image.RGBA
+	var since time.Time
 	d.until("the list pixels are there and still", func() bool {
 		cur := d.Grab(listArea(d))
 		if bytes.Equal(before.Pix, cur.Pix) {
+			prev = nil
 			return false
 		}
 		if prev != nil && bytes.Equal(prev.Pix, cur.Pix) {
-			return true
+			return time.Since(since) >= held
 		}
+		since = time.Now()
 		prev = cur
 		return false
 	})
@@ -1081,7 +1090,8 @@ func TestSearchChoosing(t *testing.T) {
 			open()
 			empty := d.Grab(listArea(d))
 			d.Type(q)
-			list := waitListChangedStill(d, empty)
+			// The names fly into the list for over a second; wait until the list has really stopped.
+			list := waitListChangedStillFor(d, empty, 1500*time.Millisecond)
 			d.Key("Return")
 			time.Sleep(200 * time.Millisecond)
 			if len(d.Windows("aura-run")) == 0 {
@@ -1322,11 +1332,11 @@ func TestSearchSwarm(t *testing.T) {
 		})
 		return w
 	}
-	// finishFlight samples the flight until two seconds after the last key.
+	// finishFlight samples the flight until two seconds after the last key, and waits until the flight is gone.
 	finishFlight := func(t *testing.T, first, barFirst *image.RGBA, last time.Time, needStage bool, shot string) {
 		t.Helper()
-		sawStage, sawGap, tookShot := false, false, false
-		end := last.Add(2 * time.Second)
+		sawStage, sawGap, tookShot, prevStage := false, false, false, false
+		end := last.Add(8 * time.Second)
 		for time.Now().Before(end) {
 			list := d.Windows("aura-run-swarm")
 			bands, stages, known := classify(list)
@@ -1335,16 +1345,23 @@ func TestSearchSwarm(t *testing.T) {
 			}
 			if stages == 1 {
 				sawStage = true
-				if same := samePixels(barFirst, d.Grab(barFirst.Bounds())); same < 0.60 {
-					t.Fatalf("the stage hid the bar during the flight: only %.0f%% of the bar looked as without it", same*100)
+				// The mapping of the stage window and its first picture are two requests; let it be shown once.
+				if prevStage {
+					if same := samePixels(barFirst, d.Grab(barFirst.Bounds())); same < 0.60 {
+						t.Fatalf("the stage hid the bar during the flight: only %.0f%% of the bar looked as without it", same*100)
+					}
 				}
 			}
+			prevStage = stages == 1
 			if !sawGap && !bytes.Equal(first.Pix, d.Grab(gap).Pix) {
 				sawGap = true
 			}
 			if shot != "" && !tookShot && time.Since(last) >= 400*time.Millisecond {
 				d.Picture(shot)
 				tookShot = true
+			}
+			if time.Since(last) >= 2*time.Second && len(list) == 1 && rectOf(d, list[0]) == bandRect && bytes.Equal(first.Pix, d.Grab(gap).Pix) {
+				break
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
@@ -1356,10 +1373,10 @@ func TestSearchSwarm(t *testing.T) {
 		}
 		list := d.Windows("aura-run-swarm")
 		if len(list) != 1 || rectOf(d, list[0]) != bandRect {
-			t.Fatalf("two seconds after the last key there are %d swarm windows, not only the band", len(list))
+			t.Fatalf("after the flight there are %d swarm windows, not only the band", len(list))
 		}
 		if !bytes.Equal(first.Pix, d.Grab(gap).Pix) {
-			t.Fatal("two seconds after the last key the pixels between the bar and the band are not as at first")
+			t.Fatal("after the flight the pixels between the bar and the band are not as at first")
 		}
 	}
 

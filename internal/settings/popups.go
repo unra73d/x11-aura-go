@@ -4,7 +4,6 @@ import (
 	"errors"
 	"image"
 	"image/color"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -396,206 +395,30 @@ func (r *recorder) draw(w *window, img *image.RGBA) {
 
 // --- a colour ---
 
+// palette is the shared colour picker as a popup of the settings.
 type palette struct {
-	o       *option
-	anchor  image.Rectangle
-	h, s, v float64 // 0 to 1
-	a       uint8
-	field   ui.Field
-	square  *image.RGBA // the picture of the hue squareH
-	squareH float64
-	was     string
+	o *option
+	p *ui.ColorPicker
 }
 
-var swatches = []string{"#ffffff", "#d0d0d0", "#808080", "#404040", "#000000", "#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#8fc7ff", "#3e63dd", "#8e4ec6", "#d6409f"}
-
-func newPalette(o *option, anchor image.Rectangle) *palette {
-	p := &palette{o: o, anchor: anchor, squareH: -1, was: o.get()}
-	c, _ := conf.ParseColor(p.was)
-	p.take(c)
+func newPalette(w *window, o *option, anchor image.Rectangle) *palette {
+	p := &palette{o: o}
+	c, _ := conf.ParseColor(o.get())
+	p.p = ui.NewColorPicker(w.Paint, c, o.key == "background" || o.key == "highlight", anchor)
+	p.p.Hold = w.hold
+	p.p.Changed = func(c color.NRGBA, done bool) {
+		if done {
+			w.save(p.o, ui.HexColour(c))
+		}
+	}
+	p.p.Closed = w.closePopup
 	return p
 }
 
-func (p *palette) take(c color.NRGBA) {
-	h, s, v := toHSV(c)
-	if s > 0 && v > 0 {
-		p.h = h // a grey has no hue, so the old one stays
-	}
-	p.s, p.v, p.a = s, v, c.A
-	p.field = ui.NewField(hexColour(c))
-}
-
-func (p *palette) colour() color.NRGBA {
-	c := fromHSV(p.h, p.s, p.v)
-	c.A = p.a
-	return c
-}
-
-func hexColour(c color.NRGBA) string {
-	const digits = "0123456789abcdef"
-	b := []byte{'#'}
-	for _, v := range []uint8{c.R, c.G, c.B, c.A} {
-		b = append(b, digits[v>>4], digits[v&15])
-	}
-	if c.A == 0xff {
-		b = b[:7]
-	}
-	return string(b)
-}
-
-func toHSV(c color.NRGBA) (h, s, v float64) {
-	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
-	hi, lo := max(r, g, b), min(r, g, b)
-	d := hi - lo
-	if d == 0 {
-		return 0, 0, hi
-	}
-	switch hi {
-	case r:
-		h = math.Mod((g-b)/d+6, 6)
-	case g:
-		h = (b-r)/d + 2
-	default:
-		h = (r-g)/d + 4
-	}
-	return h / 6, d / hi, hi
-}
-
-func fromHSV(h, s, v float64) color.NRGBA {
-	f := func(n float64) uint8 {
-		k := math.Mod(n+h*6, 6)
-		return uint8(math.Round(255 * (v - v*s*max(0, min(k, 4-k, 1)))))
-	}
-	return color.NRGBA{R: f(5), G: f(3), B: f(1), A: 255}
-}
-
-// clear reports whether transparency means something for the option.
-func (p *palette) clear() bool { return p.o.key == "background" || p.o.key == "highlight" }
-
-func (p *palette) draw(w *window, img *image.RGBA) {
-	const squareW, squareHigh = 264, 150
-	high := 288
-	if p.clear() {
-		high += 28
-	}
-	r := w.sheet(img, image.Rect(0, 0, squareW+32, high), p.anchor)
-	x, y := r.Min.X+16, r.Min.Y+16
-
-	sq := image.Rect(x, y, x+squareW, y+squareHigh)
-	if p.squareH != p.h {
-		p.squareH, p.square = p.h, image.NewRGBA(image.Rect(0, 0, squareW, squareHigh))
-		for j := range squareHigh {
-			for i := range squareW {
-				c := fromHSV(p.h, float64(i)/(squareW-1), 1-float64(j)/(squareHigh-1))
-				o := p.square.PixOffset(i, j)
-				p.square.Pix[o], p.square.Pix[o+1], p.square.Pix[o+2], p.square.Pix[o+3] = c.R, c.G, c.B, 255
-			}
-		}
-	}
-	ui.DrawIcon(img, p.square, sq)
-	w.Spot(sq, func() {
-		w.hold(func(at image.Point, done bool) {
-			p.s = clamp(float64(at.X-sq.Min.X) / float64(squareW-1))
-			p.v = 1 - clamp(float64(at.Y-sq.Min.Y)/float64(squareHigh-1))
-			p.changed(w, done)
-		})
-	})
-	knob(img, sq.Min.X+int(p.s*(squareW-1)), sq.Min.Y+int((1-p.v)*(squareHigh-1)), p.colour())
-	y = sq.Max.Y + 12
-
-	line := func(fill func(share float64) color.NRGBA, at float64, set func(float64)) {
-		b := image.Rect(x, y, x+squareW, y+14)
-		for i := range squareW {
-			c := fill(float64(i) / (squareW - 1))
-			for j := b.Min.Y; j < b.Max.Y; j++ {
-				g := uint8(0x50)
-				if (i/7+(j-b.Min.Y)/7)%2 == 0 {
-					g = 0x90
-				}
-				img.SetRGBA(b.Min.X+i, j, color.RGBA{mix(c.R, g, c.A), mix(c.G, g, c.A), mix(c.B, g, c.A), 255})
-			}
-		}
-		w.Spot(b.Inset(-4), func() {
-			w.hold(func(to image.Point, done bool) {
-				set(clamp(float64(to.X-b.Min.X) / float64(squareW-1)))
-				p.changed(w, done)
-			})
-		})
-		knob(img, b.Min.X+int(at*(squareW-1)), (b.Min.Y+b.Max.Y)/2, fill(at))
-		y += 28
-	}
-	line(func(s float64) color.NRGBA { return fromHSV(s, 1, 1) }, p.h, func(s float64) { p.h = min(s, 0.9999) })
-	if p.clear() {
-		line(func(s float64) color.NRGBA { c := p.colour(); c.A = uint8(s * 255); return c }, float64(p.a)/255,
-			func(s float64) { p.a = uint8(math.Round(s * 255)) })
-	}
-	for i, s := range swatches {
-		c, _ := conf.ParseColor(s)
-		b := image.Rect(x+i%14*19, y, x+i%14*19+16, y+16)
-		if w.Spot(b.Inset(-1), func() { c.A = p.a; p.take(c); p.changed(w, true) }) {
-			ui.RoundRect(img, b.Inset(-2), 6, w.Text)
-		}
-		ui.RoundRect(img, b.Inset(-1), 5, ui.Fade(w.Text, 0x50))
-		ui.RoundRect(img, b, 4, c)
-	}
-	y += 28
-	f := image.Rect(x, y, x+126, y+32)
-	w.drawField(img, f, &p.field, "")
-	w.Button(img, image.Rect(x+squareW-62, y, x+squareW, y+32), "Done", w.closePopup)
-	w.Button(img, image.Rect(x+squareW-130, y, x+squareW-68, y+32), "Undo", func() {
-		if c, err := conf.ParseColor(p.was); err == nil {
-			p.take(c)
-			p.changed(w, true)
-		}
-	})
-}
-
-func mix(c, ground, a uint8) uint8 {
-	return uint8((int(c)*int(a) + int(ground)*(255-int(a))) / 255)
-}
-
-func clamp(v float64) float64 { return max(0, min(1, v)) }
-
-func knob(img *image.RGBA, x, y int, c color.NRGBA) {
-	c.A = 255
-	at := image.Rect(x-8, y-8, x+8, y+8)
-	ui.RoundRect(img, at.Inset(-1), 9, color.NRGBA{A: 0x90})
-	ui.RoundRect(img, at, 8, color.NRGBA{255, 255, 255, 255})
-	ui.RoundRect(img, at.Inset(3), 5, c)
-}
-
-// changed shows the colour, and saves it when the button is up.
-func (p *palette) changed(w *window, done bool) {
-	p.field = ui.NewField(hexColour(p.colour()))
-	if done {
-		w.save(p.o, hexColour(p.colour()))
-	}
-}
-
-func (p *palette) typed(w *window) {
-	if c, err := conf.ParseColor(strings.TrimSpace(p.field.String())); err == nil {
-		at := p.field.At
-		p.take(c)
-		p.field.At = min(at, len(p.field.Text))
-		w.save(p.o, hexColour(c))
-	}
-}
-
-func (p *palette) key(w *window, k ui.Key, e xproto.KeyPressEvent) {
-	switch k.Sym {
-	case ui.KeyEscape, ui.KeyReturn:
-		w.closePopup()
-	default:
-		before := p.field.String()
-		p.field.Press(w.x, w.win, k, e.Time)
-		if s := p.field.String(); s != before && (len(s) == 7 || len(s) == 9) {
-			p.typed(w)
-		}
-	}
-}
-
-func (p *palette) paste(w *window) { p.field.Paste(w.x, w.win); p.typed(w) }
-func (p *palette) close(*window)   {}
+func (p *palette) draw(w *window, img *image.RGBA)                 { p.p.Draw(img, w.size) }
+func (p *palette) key(w *window, k ui.Key, e xproto.KeyPressEvent) { p.p.Key(w.x, w.win, k, e) }
+func (p *palette) paste(w *window)                                 { p.p.Paste(w.x, w.win) }
+func (p *palette) close(*window)                                   {}
 
 // --- a picture ---
 
