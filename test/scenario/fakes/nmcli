@@ -1,0 +1,105 @@
+#!/bin/sh
+# A pretend nmcli, as NetworkManager answers it. Each answer comes when the work is done: a scan takes about a
+# second and a join about two. The state is in the folder of this program: networks (signal|security|name), saved
+# (uuid:name, the connections that are kept), current (the name joined). Each call writes its arguments to args, and
+# each line that it reads from standard input to input. A password that begins with "wrong" is refused. "radio
+# wifi" sets the switch of the kernel, as NetworkManager does.
+d=$(dirname "$0")
+cmd="$*"
+echo "$cmd" >> "$d/args"
+
+# known NAME: is there a network of this name.
+known() { while IFS='|' read -r s f n; do [ "$n" = "$1" ] && return 0; done < "$d/networks"; return 1; }
+# security NAME prints the security of a network, empty when it is open.
+security() { while IFS='|' read -r s f n; do [ "$n" = "$1" ] && echo "$f"; done < "$d/networks"; }
+# is_saved NAME: is the connection kept.
+is_saved() { while IFS=: read -r u s; do [ "$s" = "$1" ] && return 0; done < "$d/saved"; return 1; }
+# keep NAME adds a kept connection with a new uuid.
+keep() { n=$(wc -l < "$d/saved"); printf '00000000-0000-0000-0000-%012d:%s\n' "$((n + 1))" "$1" >> "$d/saved"; }
+
+case "$cmd" in
+  *"RUNNING general"*) echo running ;;
+  *"802-11-wireless.ssid connection show uuid "*)
+    for uuid; do :; done
+    while IFS=: read -r u s; do [ "$u" = "$uuid" ] && echo "$s"; done < "$d/saved"
+    exit 0 ;;
+  *"connection show"*)
+    case "$cmd" in
+      *"NAME,UUID,TYPE"*) while IFS=: read -r u s; do [ -n "$u" ] && printf '%s:%s:802-11-wireless\n' "$s" "$u"; done < "$d/saved" ;;
+      *"UUID,NAME,TYPE"*) while IFS=: read -r u s; do [ -n "$u" ] && printf '%s:%s:802-11-wireless\n' "$u" "$s"; done < "$d/saved" ;;
+      *"NAME,TYPE"*) while IFS=: read -r u s; do [ -n "$u" ] && printf '%s:802-11-wireless\n' "$s"; done < "$d/saved" ;;
+      *) while IFS=: read -r u s; do [ -n "$u" ] && printf '%s:802-11-wireless\n' "$u"; done < "$d/saved" ;;
+    esac ;;
+  *"device wifi list"*)
+    sleep 1
+    # With the switch off there is no card, so no network is found.
+    [ "$(cat /sys/class/rfkill/rfkill0/soft 2>/dev/null)" = 1 ] && exit 0
+    cur=$(cat "$d/current" 2>/dev/null)
+    while IFS='|' read -r sig sec ssid; do
+      [ -n "$ssid" ] || continue
+      mark=''; [ "$ssid" = "$cur" ] && mark='*'
+      printf '%s:%s:%s:%s\n' "$mark" "$sig" "$sec" "$ssid"
+    done < "$d/networks" ;;
+  *"device wifi connect "* | *"wifi connect "*)
+    ssid=''; pass=''; asked=0; prev=''
+    for a in "$@"; do
+      case "$prev" in
+      connect) ssid=$a ;;
+      password) pass=$a; asked=1 ;;
+      esac
+      prev=$a
+    done
+    known "$ssid" || { echo "Error: No network with SSID '$ssid' found." >&2; exit 10; }
+    sec=$(security "$ssid")
+    # Without a password on the command line, the password comes on standard input, as it is asked for.
+    if [ "$asked" = 0 ] && [ -n "$sec" ] && ! is_saved "$ssid"; then
+      IFS= read -r pass || true
+      printf '%s\n' "$pass" >> "$d/input"
+    fi
+    : > "$d/current"
+    sleep 2
+    if [ -n "$sec" ] && ! is_saved "$ssid" && { [ -z "$pass" ] || [ "${pass#wrong}" != "$pass" ]; }; then
+      # As NetworkManager does, it goes back to a saved network by itself.
+      head -n 1 "$d/saved" | cut -d: -f2 > "$d/current"
+      echo "Error: Connection activation failed: (7) Secrets were required, but not provided." >&2
+      exit 4
+    fi
+    printf '%s\n' "$ssid" > "$d/current"
+    is_saved "$ssid" || keep "$ssid"
+    echo "Device 'wlan0' successfully activated"
+    exit 0 ;;
+  *"connection add"* | *"connection modify"*)
+    for a in "$@"; do
+      if known "$a" && ! is_saved "$a"; then keep "$a"; fi
+    done
+    echo OK; exit 0 ;;
+  *"connection up"* | *"device connect"*)
+    name=''
+    for a in "$@"; do
+      while IFS=: read -r u s; do
+        if [ "$a" = "$u" ] || [ "$a" = "$s" ]; then name=$s; fi
+      done < "$d/saved"
+    done
+    if [ -z "$name" ]; then echo "Error: unknown connection" >&2; exit 10; fi
+    : > "$d/current"; sleep 2
+    printf '%s\n' "$name" > "$d/current"
+    echo "Connection successfully activated"; exit 0 ;;
+  *"connection down"* | *"device disconnect"*)
+    : > "$d/current"; echo OK; exit 0 ;;
+  *"radio wifi on"*) echo 0 > /sys/class/rfkill/rfkill0/soft; exit 0 ;;
+  *"radio wifi off"*) echo 1 > /sys/class/rfkill/rfkill0/soft; exit 0 ;;
+  *"radio wifi"*)
+    if [ "$(cat /sys/class/rfkill/rfkill0/soft 2>/dev/null)" = 1 ]; then echo disabled; else echo enabled; fi
+    exit 0 ;;
+  *"device status"* | *"general"*)
+    state=disconnected; [ -s "$d/current" ] && state=connected
+    # The switch of the radio blocks the card, as the kernel tells NetworkManager.
+    [ "$(cat /sys/class/rfkill/rfkill0/soft 2>/dev/null)" = 1 ] && state=unavailable
+    case "$cmd" in
+      *"STATE general"*) echo "$state" ;;
+      *"DEVICE,STATE,TYPE"*) echo "wlan0:$state:wifi" ;;
+      *) echo "wlan0:wifi:$state" ;;
+    esac
+    exit 0 ;;
+  *) exit 0 ;;
+esac

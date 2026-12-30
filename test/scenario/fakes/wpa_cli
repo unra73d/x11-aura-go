@@ -1,0 +1,110 @@
+#!/bin/sh
+# A pretend wpa_cli, which talks to a pretend wpa_supplicant as the real pair does. A scan ends about a second later
+# with an event, and a join takes about two seconds: the name of the network shows at once, and a password that is
+# wrong (one that begins with "wrong") comes later as CTRL-EVENT-SSID-TEMP-DISABLED with reason=WRONG_KEY. Events
+# go to the interactive connection, the one that has no command. An ssid comes in hex, as the real one takes it.
+# While it joins, it answers a scan with FAIL-BUSY. A saved network that is enabled is joined if there is no other.
+# The state is in the folder of this program: networks (signal|security|name), saved (uuid:name, kept by save_config),
+# current (the name joined or joining), next (the id of the next new network) and tmp/ID (ssid and psk of a new one).
+# Each call writes its arguments to args, and each line that comes in on standard input to input.
+d=$(dirname "$0")
+say() { echo "<3>$1" >> "$d/events"; }
+echo "$*" >> "$d/args"
+
+# security NAME prints the security of a network, empty when it is open.
+security() { while IFS='|' read -r s f n; do [ "$n" = "$1" ] && echo "$f"; done < "$d/networks"; }
+
+# saved_name ID prints the name of a saved network, by its place in the list.
+saved_name() { n=0; while IFS=: read -r u s; do [ "$n" = "$1" ] && echo "$s"; n=$((n + 1)); done < "$d/saved"; }
+
+# join NAME SECURITY PASSWORD ID: the name shows at once, the password is checked two seconds later.
+join() {
+	printf '%s\n' "$1" > "$d/current"
+	: > "$d/joining"
+	(sleep 2
+	rm -f "$d/joining"
+	if { [ -n "$2" ] && [ -z "$3" ]; } || [ "${3#wrong}" != "$3" ]; then
+		: > "$d/current"
+		say "CTRL-EVENT-SSID-TEMP-DISABLED id=$4 ssid=\"$1\" auth_failures=1 duration=10 reason=WRONG_KEY"
+	else
+		say "CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:00:01 completed [id=$4 id_str=]"
+	fi) >/dev/null 2>&1 &
+}
+
+# select_id ID joins a new network, which has its own ssid and psk, or a saved one, which needs no password.
+select_id() {
+	if [ -f "$d/tmp/$1/ssid" ]; then
+		ssid=$(cat "$d/tmp/$1/ssid")
+		join "$ssid" "$(security "$ssid")" "$(cat "$d/tmp/$1/psk" 2>/dev/null)" "$1"
+	else
+		join "$(saved_name "$1")" "" "" "$1"
+	fi
+}
+
+one() {
+	c=$1; [ $# -eq 0 ] || shift
+	case "$c" in
+	scan)
+		if [ -f "$d/joining" ]; then echo FAIL-BUSY; return; fi
+		echo OK; (sleep 1; say "CTRL-EVENT-SCAN-RESULTS") >/dev/null 2>&1 & ;;
+	scan_results)
+		echo "bssid / frequency / signal level / flags / ssid"
+		[ "$(cat /sys/class/rfkill/rfkill0/soft 2>/dev/null)" = 1 ] && exit 0
+		while IFS='|' read -r s f n; do
+			[ -n "$n" ] || continue
+			flags='[ESS]'; [ -n "$f" ] && flags='[WPA2-PSK-CCMP][ESS]'
+			printf '02:00:00:00:00:01\t2412\t-%s\t%s\t%s\n' "$((100 - s / 2))" "$flags" "$n"
+		done < "$d/networks" ;;
+	status)
+		if [ "$(cat /sys/class/rfkill/rfkill0/soft 2>/dev/null)" = 1 ]; then echo wpa_state=INTERFACE_DISABLED
+		elif [ -s "$d/current" ]; then printf 'wpa_state=COMPLETED\nssid=%s\n' "$(cat "$d/current")"
+		else echo wpa_state=DISCONNECTED; fi ;;
+	list_networks)
+		echo "network id / ssid / bssid / flags"
+		cur=$(cat "$d/current" 2>/dev/null); n=0
+		while IFS=: read -r u s; do
+			[ -n "$s" ] || continue
+			flags=''; [ "$s" = "$cur" ] && flags='[CURRENT]'
+			printf '%s\t%s\tany\t%s\n' "$n" "$s" "$flags"; n=$((n + 1))
+		done < "$d/saved" ;;
+	add_network)
+		n=$(cat "$d/next" 2>/dev/null || echo 100)
+		echo $((n + 1)) > "$d/next"; mkdir -p "$d/tmp/$n"; echo "$n" ;;
+	set_network)
+		mkdir -p "$d/tmp/$1"
+		case "$2" in
+		ssid) case "$3" in
+			\"*) printf '%s\n' "$3" | tr -d '"' ;;
+			*) perl -e 'print pack("H*", shift)' "$3" ;;
+			esac > "$d/tmp/$1/ssid" ;;
+		psk) printf '%s\n' "$3" | tr -d '"' > "$d/tmp/$1/psk" ;;
+		esac
+		echo OK ;;
+	remove_network) rm -rf "$d/tmp/$1"; echo OK ;;
+	select_network) select_id "$1"; echo OK ;;
+	enable_network) [ -s "$d/current" ] || select_id "$1"; echo OK ;;
+	save_config)
+		ssid=$(cat "$d/current" 2>/dev/null)
+		if [ -n "$ssid" ] && ! grep -q ":$ssid\$" "$d/saved"; then
+			n=$(wc -l < "$d/saved")
+			printf '00000000-0000-0000-0000-%012d:%s\n' "$((n + 1))" "$ssid" >> "$d/saved"
+		fi
+		echo OK ;;
+	disconnect) : > "$d/current"; echo OK ;;
+	ping) echo PONG ;;
+	*) echo OK ;;
+	esac
+}
+
+case "$1" in -i | -p) shift 2 ;; esac
+if [ $# -gt 0 ]; then one "$@"; exit; fi
+# Interactive: each line is a command, and the events of the programs come as they happen.
+: >> "$d/events"
+tail -n 0 -f "$d/events" & t=$!
+trap 'kill $t 2>/dev/null' EXIT
+trap exit TERM INT HUP
+while IFS= read -r line; do
+	printf '%s\n' "$line" >> "$d/input"
+	set -- $line
+	one "$@"
+done

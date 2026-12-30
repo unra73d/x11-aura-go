@@ -11,8 +11,8 @@ import (
 	"github.com/jezek/xgb/dpms"
 	"github.com/jezek/xgb/screensaver"
 	"github.com/jezek/xgb/xproto"
-	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/notice"
+	"github.com/unra73d/x11-aura-go/internal/status"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -154,7 +154,7 @@ func (h holder) Lock() *dbus.Error { go h.i.lock(); return nil }
 func watchBattery(stop <-chan struct{}) {
 	warn := &warner{}
 	for {
-		pct, _, discharging, ok := dock.Battery(dock.PowerSupply)
+		pct, _, discharging, ok := status.Battery(status.PowerSupply)
 		if !ok {
 			return
 		}

@@ -1,12 +1,10 @@
 # Dock
 
-The dock and the panel, and what the user does on their widgets.
+The dock and the panel: two bars that hold widgets, and the icons of programs.
 
-## wheel: Scrolling over a widget follows the hand
-Why: With natural scrolling only on the touchpad, one movement must not mean louder on it and quieter on the mouse.
-- Over the volume, up is louder and down is quieter, whether the device has natural scrolling or not.
-- Only the device that scrolls counts, also when another one is set up differently or its setting has just changed.
-- The volume stays between 0 and 100%.
-- Over the keyboard layout, down is the next layout and up the one before, around the ends of the list.
-- A quick swipe of many steps switches the layout only once.
-- The panel does the same as the dock.
+## wheel: The wheel over a widget follows the hand
+Why: With natural scrolling only on the touchpad, one movement must not mean up on it and down on the mouse.
+- When the hand goes up, the widget gets up, whether the device has natural scrolling or not.
+- When another device is set up differently, only the one that scrolls counts.
+- When the setting of the device has just changed, the next step follows the new one.
+- When the bar is the panel, all this is the same as in the dock.

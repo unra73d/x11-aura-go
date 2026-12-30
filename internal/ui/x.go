@@ -164,12 +164,16 @@ func (x *X) upload(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, at imag
 	if b.Empty() {
 		return
 	}
-	rows := max(1, 200000/(b.Dx()*4))
+	widthBytes := b.Dx() * 4
+	rows := max(1, 200000/widthBytes)
 	for y := 0; y < b.Dy(); y += rows {
 		n := min(rows, b.Dy()-y)
-		src := img.Pix[y*img.Stride : (y+n)*img.Stride]
-		buf := make([]byte, len(src))
-		pix.Swap(buf, src)
+		buf := make([]byte, n*widthBytes)
+		for r := 0; r < n; r++ {
+			off := img.PixOffset(b.Min.X, b.Min.Y+y+r)
+			row := img.Pix[off : off+widthBytes]
+			pix.Swap(buf[r*widthBytes:(r+1)*widthBytes], row)
+		}
 		xproto.PutImage(x.Conn, xproto.ImageFormatZPixmap, xproto.Drawable(w), gc,
 			uint16(b.Dx()), uint16(n), int16(at.X), int16(at.Y+y), 0, depth, buf)
 	}

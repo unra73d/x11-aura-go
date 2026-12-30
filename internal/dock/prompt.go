@@ -6,38 +6,67 @@ import (
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/internal/widget"
 )
 
-// Prompt asks for a Wi-Fi password in the menu window.
+// Prompt asks the user for a text, as a widget asked with aura.ask.
 type Prompt struct {
-	net  network
+	ask  *widget.Ask
 	text []byte
 	show bool
+	err  string
+	busy bool
 }
 
 const promptW, promptH = 300, 96
 
-func (d *Dock) openPrompt(it *Item, n network, t uint32) {
+func (d *Dock) openWidgetAsk(it *Item, a *widget.Ask) {
 	i := d.indexOf(it)
-	if i < 0 {
+	if i < 0 || a == nil {
 		return
 	}
-	d.showMenu(&Menu{item: it, prompt: &Prompt{net: n}, hover: -1, rect: d.beside(i, promptW, promptH)}, xproto.Timestamp(t))
+	if d.menu != nil {
+		d.closeMenu()
+	}
+	p := &Prompt{ask: a, show: !a.Secret}
+	d.showMenu(&Menu{item: it, prompt: p, hover: -1, rect: d.beside(i, promptW, promptH)}, 0)
+	if d.menu != nil && d.menu.prompt != p {
+		// the menu could not take the pointer
+		return
+	}
 }
 
-func validPassword(n int) bool { return n >= 8 && n <= 63 }
+func (p *Prompt) clear() {
+	for i := range p.text {
+		p.text[i] = 0
+	}
+	p.text = nil
+}
 
 func (d *Dock) drawPrompt(img *image.RGBA) {
 	p, w := d.menu.prompt, img.Rect.Dx()
 	const pad = 12
-	d.fonts.Left(img, d.fonts.Clip("Password for "+p.net.label(), menuPx, w-2*pad-36), pad, 18, menuPx, d.cfg.Text)
+	a := p.ask
+	title := "Text"
+	action := "OK"
+	if a != nil {
+		title = a.Title
+		if title == "" {
+			title = "Text"
+		}
+		action = a.Action
+		if action == "" {
+			action = "OK"
+		}
+	}
+	d.fonts.Left(img, d.fonts.Clip(title, menuPx, w-2*pad-36), pad, 18, menuPx, d.cfg.Text)
 	lang := d.x.LayoutName(d.group)
 	d.fonts.Left(img, lang, w-pad-d.fonts.Width(lang, 12), 18, 12, d.cfg.Accent)
 
 	field := image.Rect(pad, 34, w-pad, 62)
 	ui.RoundRect(img, field, 5, d.cfg.Highlight)
 	text := string(p.text)
-	if !p.show {
+	if a != nil && a.Secret && !p.show {
 		text = strings.Repeat("•", len(p.text))
 	}
 	for d.fonts.Width(text, menuPx) > field.Dx()-20 { // keep the end visible
@@ -47,17 +76,24 @@ func (d *Dock) drawPrompt(img *image.RGBA) {
 	x := field.Min.X + 9 + d.fonts.Width(text, menuPx)
 	ui.RoundRect(img, image.Rect(x, 40, x+2, 56), 0, d.cfg.Accent)
 
-	hint := "Enter: connect   Tab: show   Esc: cancel"
-	if !validPassword(len(p.text)) {
-		hint = "8 to 63 characters   Tab: show   Esc: cancel"
+	hint := "Enter: " + action + "   Esc: cancel"
+	if a != nil && a.Secret {
+		hint = "Enter: " + action + "   Tab: show   Esc: cancel"
 	}
 	c := d.cfg.Text
 	c.A = 0x90
+	if p.err != "" {
+		hint = p.err
+		c = ui.Red
+	}
 	d.fonts.Left(img, d.fonts.Clip(hint, 11, w-2*pad), pad, 79, 11, c)
 }
 
 func (d *Dock) promptKey(e xproto.KeyPressEvent) {
 	p := d.menu.prompt
+	if p == nil || p.busy {
+		return
+	}
 	key := d.x.Key(e)
 	k := key.Sym
 	switch {
@@ -65,14 +101,13 @@ func (d *Dock) promptKey(e xproto.KeyPressEvent) {
 		if len(p.text) > 0 {
 			p.text = p.text[:len(p.text)-1]
 		}
+		p.err = ""
 	case k == ui.KeyTab:
-		p.show = !p.show
-	case k == ui.KeyReturn:
-		if validPassword(len(p.text)) {
-			n, text := p.net, string(p.text)
-			d.closeMenu()
-			d.joinWifi(n, text)
+		if p.ask != nil && p.ask.Secret {
+			p.show = !p.show
 		}
+	case k == ui.KeyReturn:
+		d.submitPrompt(p)
 		return
 	case e.State&xproto.ModMaskControl != 0:
 		if e.Detail == 55 { // V, in any layout
@@ -81,28 +116,62 @@ func (d *Dock) promptKey(e xproto.KeyPressEvent) {
 		}
 		return
 	case key.Text >= ' ' && key.Text <= '~':
-		p.add(string(key.Text))
+		p.add(key, string(key.Text))
 	default:
 		return
 	}
 	d.drawMenu()
 }
 
-// add appends printable ASCII, the only characters a WPA password can have.
-func (p *Prompt) add(s string) {
+func (d *Dock) submitPrompt(p *Prompt) {
+	text := string(p.text)
+	a := p.ask
+	if a == nil {
+		d.closeMenu()
+		return
+	}
+	p.busy = true
+	p.err = ""
+	widget.Shared().AskCheck(a, text, func(msg string, err error) {
+		if d.menu == nil || d.menu.prompt != p {
+			return
+		}
+		p.busy = false
+		if err != nil {
+			p.err = err.Error()
+			d.drawMenu()
+			return
+		}
+		if msg != "" {
+			p.err = msg
+			d.drawMenu()
+			return
+		}
+		d.closeMenu()
+		widget.Shared().AskDone(a, text)
+	})
+}
+
+// add appends printable ASCII, up to what the question allows.
+func (p *Prompt) add(key ui.Key, s string) {
+	maxLen := 4096
+	if p.ask != nil && p.ask.Max > 0 {
+		maxLen = p.ask.Max
+	}
 	for _, r := range strings.TrimRight(s, "\r\n") {
-		if r >= ' ' && r <= '~' && len(p.text) < 63 {
+		if r >= ' ' && r <= '~' && len(p.text) < maxLen {
 			p.text = append(p.text, byte(r))
 		}
 	}
+	p.err = ""
 }
 
 func (d *Dock) paste() {
-	p := d.menu.prompt
-	if p == nil {
+	if d.menu == nil || d.menu.prompt == nil {
 		return
 	}
-	p.add(string(d.x.Prop(d.menuWin, "AURA_PASTE", 256)))
+	p := d.menu.prompt
+	p.add(ui.Key{}, string(d.x.Prop(d.menuWin, "AURA_PASTE", 256)))
 	xproto.DeleteProperty(d.x.Conn, d.menuWin, d.x.Atom("AURA_PASTE"))
 	d.drawMenu()
 }

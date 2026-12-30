@@ -75,6 +75,27 @@ func (f *File) Set(key string, vals ...string) {
 	f.lines = out
 }
 
+// Delete removes every line of a key.
+func (f *File) Delete(key string) {
+	out := f.lines[:0]
+	for _, l := range f.lines {
+		if k, _, ok := split(l); !ok || k != key {
+			out = append(out, l)
+		}
+	}
+	f.lines = out
+}
+
+// Has reports whether the file has a line with this key.
+func (f *File) Has(key string) bool {
+	for _, l := range f.lines {
+		if k, _, ok := split(l); ok && k == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Save writes a new file and moves it into place, so a crash cannot leave half of it.
 func (f *File) Save() error {
 	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {

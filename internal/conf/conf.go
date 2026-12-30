@@ -89,16 +89,21 @@ func Load(path string, set func(k, v string) error) error {
 	if err != nil {
 		return err
 	}
+	return LoadText(path, string(b), set)
+}
+
+// LoadText is Load for a text that is already in memory, such as a default config.
+func LoadText(name, text string, set func(k, v string) error) error {
 	var bad []error
-	for i, line := range strings.Split(string(b), "\n") {
+	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' {
 			continue
 		}
 		if k, v, ok := split(line); !ok {
-			bad = append(bad, fmt.Errorf("%s:%d: expected key = value", path, i+1))
+			bad = append(bad, fmt.Errorf("%s:%d: expected key = value", name, i+1))
 		} else if err := set(k, v); err != nil {
-			bad = append(bad, fmt.Errorf("%s:%d: %w", path, i+1, err))
+			bad = append(bad, fmt.Errorf("%s:%d: %w", name, i+1, err))
 		}
 	}
 	return errors.Join(bad...)

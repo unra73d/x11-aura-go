@@ -28,11 +28,13 @@ type Config struct {
 	Menu       map[string][]Command // item id, or * for every app
 
 	// Only for the panel
-	Panel       bool
-	Height      int
-	MenuButton  bool
-	Title       bool
-	ClockCenter bool
+	Panel      bool
+	Height     int
+	MenuButton bool
+	Title      bool
+	Left       []string
+	Center     []string
+	Right      []string
 }
 
 func loadConfig(path string) (*Config, error) {
@@ -46,19 +48,56 @@ func loadConfig(path string) (*Config, error) {
 	return c, conf.LoadThemed(path, &c.Theme, c.set)
 }
 
-// PanelItems is what a new panel holds, in its order.
-var PanelItems = []string{"wifi", "volume", "keyboard", "battery", "clock"}
-
 func loadPanel(path string) (*Config, error) {
-	c := &Config{Panel: true, Position: "top", Height: 28, MenuButton: true, Title: true, ClockCenter: true,
-		ShowDelay: 50 * time.Millisecond, HideDelay: 600 * time.Millisecond, Animation: 120 * time.Millisecond,
-		Fill: true, Tooltips: true, Tray: true, Icons: map[string]string{}, Menu: map[string][]Command{}}
+	c := newPanelConfig()
 	if _, err := os.Stat(path); err != nil {
-		c.Items = slices.Clone(PanelItems)
+		// Before the panel has ever run, show what its default file holds.
+		if t, terr := conf.LoadTheme(); terr == nil {
+			c.Theme = t
+		}
+		err := conf.LoadText("panel.default", string(defaultPanel), c.setPanelLine)
+		c.IconSize = c.Height
+		return c, err
 	}
 	err := conf.LoadThemed(path, &c.Theme, c.set)
 	c.IconSize = c.Height
 	return c, err
+}
+
+func newPanelConfig() *Config {
+	return &Config{Panel: true, Position: "top", Height: 28, MenuButton: true, Title: true,
+		ShowDelay: 50 * time.Millisecond, HideDelay: 600 * time.Millisecond, Animation: 120 * time.Millisecond,
+		Fill: true, Tooltips: true, Tray: true, Icons: map[string]string{}, Menu: map[string][]Command{}}
+}
+
+// PanelDefaults are the lines of one zone of the panel before it has ever run.
+func PanelDefaults(zone string) []string {
+	c := newPanelConfig()
+	_ = conf.LoadText("panel.default", string(defaultPanel), c.setPanelLine)
+	switch zone {
+	case "left":
+		return slices.Clone(c.Left)
+	case "center":
+		return slices.Clone(c.Center)
+	case "right":
+		return slices.Clone(c.Right)
+	}
+	return nil
+}
+
+// MigratePanel turns the old item lines of a panel file into right lines, and drops clock_center.
+func MigratePanel(f *conf.File) {
+	if !f.Has("item") && !f.Has("clock_center") {
+		return
+	}
+	f.Set("right", append(f.All("right"), f.All("item")...)...)
+	f.Delete("item")
+	f.Delete("clock_center")
+}
+
+func (c *Config) setPanelLine(k, v string) error {
+	_, err := c.setPanel(k, v)
+	return err
 }
 
 // setPanel handles the keys that only the panel has, or that mean something else in it.
@@ -75,13 +114,16 @@ func (c *Config) setPanel(k, v string) (known bool, err error) {
 		err = conf.SetBool(&c.MenuButton, v)
 	case "title":
 		err = conf.SetBool(&c.Title, v)
-	case "clock_center":
-		err = conf.SetBool(&c.ClockCenter, v)
+	case "left":
+		c.Left = append(c.Left, v)
+	case "center":
+		c.Center = append(c.Center, v)
+	case "right":
+		c.Right = append(c.Right, v)
 	case "item":
-		if FindWidget(v) == nil {
-			return true, fmt.Errorf("the panel has only widgets, not %q", v)
-		}
-		c.Items = append(c.Items, v)
+		c.Right = append(c.Right, v)
+	case "clock_center":
+		// Only older versions had it; the zones say where the clock is now.
 	default:
 		return false, nil
 	}

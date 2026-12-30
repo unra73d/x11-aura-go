@@ -17,6 +17,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/internal/widget"
 )
 
 type kind int
@@ -155,10 +156,13 @@ func pages(t *trial) []page {
 			{kind: number, file: "panel", key: "height", basic: true, label: "Height", value: "28", low: 20, high: 80, step: 2, from: 20, to: 60, show: pixels},
 			{kind: toggle, file: "panel", key: "menu", basic: true, label: "Menu button", help: "Programs, settings and ways to leave", value: "true"},
 			{kind: toggle, file: "panel", key: "title", basic: true, label: "Title of the active window", value: "true"},
-			{kind: toggle, file: "panel", key: "clock_center", basic: true, label: "Clock in the middle", value: "true"},
 			{kind: toggle, file: "panel", key: "autohide", basic: true, label: "Hide when not in use", value: "false"},
-			{kind: heading, label: "In the panel", help: "What is here is left out of the dock"},
-			{kind: list, file: "panel", key: "item", basic: true, check: panelItem, lines: panelLines, add: []adder{{"Add a widget", addWidget}}},
+			{kind: heading, label: "On the left", help: "Drag to change the order, here or in the panel"},
+			{kind: list, file: "panel", key: "left", basic: true, label: "Left widgets", check: panelItem, lines: panelZoneLines("left"), store: panelStore("left"), add: []adder{{"Add a widget", addWidget}}},
+			{kind: heading, label: "In the middle"},
+			{kind: list, file: "panel", key: "center", basic: true, label: "Middle widgets", check: panelItem, lines: panelZoneLines("center"), store: panelStore("center"), add: []adder{{"Add a widget", addWidget}}},
+			{kind: heading, label: "On the right"},
+			{kind: list, file: "panel", key: "right", basic: true, label: "Right widgets", check: panelItem, lines: panelZoneLines("right"), store: panelStore("right"), add: []adder{{"Add a widget", addWidget}}},
 		}},
 		{name: "Notifications", options: []option{
 			{kind: toggle, file: "session", key: "notify", label: "Show notifications", value: "true"},
@@ -346,28 +350,38 @@ func fileName(s string) string {
 }
 
 func panelItem(s string) error {
-	if dock.FindWidget(s) == nil {
+	if !widget.Exists(s) {
 		return errors.New("no such widget")
 	}
 	return nil
 }
 
-// panelLines are the widgets of the panel, also before it has run for the first time.
-func panelLines() []string {
-	p := conf.Path("panel")
-	if _, err := os.Stat(p); err != nil {
-		return slices.Clone(dock.PanelItems)
+// panelZoneLines reads one zone of the panel, also before it has run for the first time,
+// and turns an old panel into the three zones while reading.
+func panelZoneLines(zone string) func() []string {
+	return func() []string {
+		p := conf.Path("panel")
+		if _, err := os.Stat(p); err != nil {
+			return dock.PanelDefaults(zone)
+		}
+		f, err := conf.Open(p)
+		if err != nil {
+			return nil
+		}
+		dock.MigratePanel(f)
+		return slices.DeleteFunc(f.All(zone), func(s string) bool { return s == "" })
 	}
-	f, err := conf.Open(p)
-	if err != nil {
-		return nil
+}
+
+func panelStore(zone string) func([]string) error {
+	return func(vals []string) error {
+		return save("panel", func(f *conf.File) { f.Set(zone, vals...) }, false)
 	}
-	return f.All("item")
 }
 
 func dockItem(s string) error {
-	if dock.FindWidget(s) == nil && apps.Find(s) == nil {
-		return errors.New("no such program")
+	if !widget.Exists(s) && apps.Find(s) == nil {
+		return errors.New("no such program or widget")
 	}
 	return nil
 }
@@ -433,6 +447,9 @@ func save(file string, change func(*conf.File), quiet bool) error {
 	f, err := conf.Open(conf.Path(file))
 	if err != nil {
 		return err
+	}
+	if file == "panel" {
+		dock.MigratePanel(f)
 	}
 	change(f)
 	if err := f.Save(); err != nil || quiet {

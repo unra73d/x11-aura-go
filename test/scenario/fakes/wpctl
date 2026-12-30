@@ -1,0 +1,18 @@
+#!/bin/sh
+d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/args"
+case "$1" in
+get-volume)
+  m=''
+  [ -f "$d/muted" ] && [ "$(cat "$d/muted")" = yes ] && m=' [MUTED]'
+  printf 'Volume: %s%s\n' "$(cat "$d/volume")" "$m" ;;
+set-volume)
+  printf '%s\n' "$3" > "$d/volume" ;;
+set-mute)
+  case "$3" in
+    toggle) if [ "$(cat "$d/muted" 2>/dev/null)" = yes ]; then echo no > "$d/muted"; else echo yes > "$d/muted"; fi ;;
+    1|true|on) echo yes > "$d/muted" ;;
+    0|false|off) echo no > "$d/muted" ;;
+  esac ;;
+*) exit 1 ;;
+esac

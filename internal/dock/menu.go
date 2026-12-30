@@ -5,11 +5,11 @@ import (
 	"image"
 	"log"
 	"slices"
-	"time"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/internal/widget"
 )
 
 const (
@@ -38,8 +38,7 @@ type entry struct {
 
 type Menu struct {
 	item    *Item
-	prompt  *Prompt   // replaces the entries when set
-	month   time.Time // shown as a calendar when set
+	prompt  *Prompt // replaces the entries when set
 	entries []entry
 	rect    image.Rectangle // on the screen
 	hover   int
@@ -81,16 +80,7 @@ func (d *Dock) menuEntries(it *Item) (list []entry) {
 			run: func(t uint32) { d.activate(w, xproto.Timestamp(t)) }})
 	}
 	section(wins)
-
-	var nets []entry
-	if it.widget == "wifi" {
-		var actions []entry
-		actions, nets = d.wifiEntries(it)
-		section(actions)
-	}
-
 	section(d.commandEntries(it))
-	section(nets)
 
 	var std []entry
 	if it.app != nil {
@@ -162,15 +152,15 @@ func (e entry) height() int {
 func (d *Dock) indexOf(it *Item) int { return slices.Index(d.items, it) }
 
 func (d *Dock) openMenu(i int, t xproto.Timestamp) {
-	it := d.items[i]
-	if it.widget == "wifi" {
-		d.scanWifi()
+	if i < 0 || i >= len(d.items) {
+		return
 	}
+	it := d.items[i]
 	d.showEntries(i, d.menuEntries(it), t)
 }
 
 func (d *Dock) showEntries(i int, list []entry, t xproto.Timestamp) {
-	if len(list) == 0 {
+	if len(list) == 0 || i < 0 || i >= len(d.items) {
 		return
 	}
 	w, h := d.layoutMenu(list)
@@ -195,7 +185,43 @@ func (d *Dock) layoutMenu(list []entry) (w, h int) {
 // updateMenu rebuilds the open menu. The top edge stays put if the screen has room.
 func (d *Dock) updateMenu() {
 	m, s := d.menu, d.screen
+	if m == nil {
+		return
+	}
 	list := d.menuEntries(m.item)
+	d.setMenuEntries(list)
+	_ = s
+}
+
+func (d *Dock) updateWidgetMenu(it *Item) {
+	if d.menu == nil || d.menu.item != it {
+		return
+	}
+	ws := it.wgt
+	st := d.widgetState(it, ws.part)
+	widget.Shared().Menu(ws.copy, st, func(list []widget.MenuEntry, err error) {
+		if d.menu == nil || d.menu.item != it {
+			return
+		}
+		if err != nil {
+			ws.err = err.Error()
+			d.paintItem(it)
+			return
+		}
+		entries := d.widgetEntries(it, list)
+		if len(entries) == 0 {
+			d.closeMenu()
+			return
+		}
+		d.setMenuEntries(entries)
+	})
+}
+
+func (d *Dock) setMenuEntries(list []entry) {
+	m, s := d.menu, d.screen
+	if m == nil {
+		return
+	}
 	w, h := d.layoutMenu(list)
 	at := image.Pt(m.rect.Min.X, max(s.Min.Y, min(m.rect.Min.Y, s.Max.Y-h)))
 	switch d.cfg.Position {
@@ -211,8 +237,9 @@ func (d *Dock) updateMenu() {
 	d.drawMenu()
 }
 
-// showMenu puts m on the screen and takes over the pointer and the keyboard.
+// showMenu puts m on the screen and takes over the pointer and the keys.
 func (d *Dock) showMenu(m *Menu, t xproto.Timestamp) {
+	d.closePopup()
 	d.setHover(-1)
 	d.closePreview()
 	d.x.Move(d.menuWin, m.rect)
@@ -234,10 +261,13 @@ func (d *Dock) closeMenu() {
 	if d.menu == nil {
 		return
 	}
-	if p := d.menu.prompt; p != nil {
-		clear(p.text)
-	} else if d.menu.item.widget == "wifi" {
-		d.wifi.err = "" // it has been seen now
+	m := d.menu
+	if p := m.prompt; p != nil {
+		p.clear()
+	} else if m.item != nil && m.item.wgt != nil {
+		it := m.item
+		st := d.widgetState(it, it.wgt.part)
+		widget.Shared().MenuOpen(it.wgt.copy, st, false, nil)
 	}
 	d.menu = nil
 	xproto.UngrabKeyboard(d.x.Conn, 0)
@@ -256,11 +286,6 @@ func (d *Dock) drawMenu() {
 	ui.Bordered(img, img.Rect, 8, bg, d.cfg.Text)
 	if m.prompt != nil {
 		d.drawPrompt(img)
-		d.x.Put(d.menuWin, d.menuGC, img)
-		return
-	}
-	if !m.month.IsZero() {
-		d.drawCalendar(img)
 		d.x.Put(d.menuWin, d.menuGC, img)
 		return
 	}
@@ -334,16 +359,8 @@ func (d *Dock) menuEvent(ev any) bool {
 		m.armed = p.In(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
 		if !m.armed {
 			d.closeMenu()
-		} else if !m.month.IsZero() && (e.Detail == 4 || e.Detail == 5) {
-			d.turnMonth(2*int(e.Detail) - 9)
 		}
 	case xproto.ButtonReleaseEvent:
-		if !m.month.IsZero() {
-			if m.armed && e.Detail == 1 {
-				d.clickCalendar(e.EventX, e.EventY)
-			}
-			return true
-		}
 		if i := m.at(e.EventX, e.EventY); m.armed && i >= 0 && e.Detail == 1 {
 			run := m.entries[i].run
 			d.closeMenu()

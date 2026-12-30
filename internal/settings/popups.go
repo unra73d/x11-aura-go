@@ -12,9 +12,9 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
-	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/internal/widget"
 )
 
 func errText(s string) error { return errors.New(s) }
@@ -307,7 +307,7 @@ func addDockProgram(w *window, o *option) {
 func inFrontOfWidgets(have []string, id string) []string {
 	at := len(have)
 	for at > 0 {
-		if dock.FindWidget(have[at-1]) == nil {
+		if !widget.Exists(have[at-1]) {
 			break
 		}
 		at--
@@ -318,13 +318,11 @@ func inFrontOfWidgets(have []string, id string) []string {
 func addWidget(w *window, o *option) {
 	have := o.all()
 	var list []choice
-	for _, v := range dock.Widgets {
-		if !slices.Contains(have, v.ID) {
-			list = append(list, choice{id: v.ID, label: v.Name, icon: v.Icon})
-		}
+	for _, v := range widget.List() {
+		list = append(list, choice{id: v.ID, label: v.Name, icon: v.Icon, words: v.ID})
 	}
 	if len(list) == 0 {
-		w.fail("All widgets are there already")
+		w.fail("There are no widgets")
 		return
 	}
 	w.popup = newMenu("Add a widget", list, func(w *window, c choice) { w.save(o, append(have, c.id)...) })

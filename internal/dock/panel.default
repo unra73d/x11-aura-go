@@ -6,15 +6,15 @@ height = 28
 # A button with the menu of the desktop, and the title of the active window
 menu = true
 title = true
-clock_center = true
 autohide = false
 tooltips = true
 
-# clock, battery, keyboard, wifi, volume. What is here is left out of the dock
-item = wifi
-item = volume
-item = keyboard
-item = battery
-item = clock
+# Widgets in the three zones, from left to right. Put a file into ~/.config/aura/widgets
+# and write its name after left, center or right, once for each copy.
+center = clock
+right = wifi
+right = volume
+right = keyboard
+right = battery
 
 # menu.<item> = Label | shell command, as in the dock

@@ -5,11 +5,8 @@ import (
 	"image"
 	"image/color"
 	"log"
-	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,15 +17,18 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/internal/widget"
 	"golang.org/x/image/draw"
 )
 
-// Item is one slot: an app, a widget (clock, battery, keyboard, wifi, volume), or a tray icon.
+// Item is one slot: an app, a widget, or a tray icon.
 type Item struct {
 	id     string // the name in the config
 	widget string
+	zone   string // left, center or right in the panel
 	app    *apps.App
 	tray   *trayIcon
+	wgt    *wstate
 	name   string
 	icon   *image.RGBA
 	pinned bool
@@ -74,20 +74,21 @@ type Dock struct {
 	previewWant  *Item
 	thumbs       map[xproto.Window]*image.RGBA
 
-	hover     int
-	group     int
-	lastWheel time.Time
-	menu      *Menu // nil when closed
+	hover int
+	group int
+	menu  *Menu // nil when closed
+	popup *wpopup
 
-	wifi     wifiState
-	wifiSeen wifiLook
-	volume   volumeState
 	tray     *Tray // nil when it is off or not ready
 	trayBusy bool
 	trayTry  int
 	posts    chan func() // results of background work
 
-	showT, hideT, tickT, wifiT, volumeT, previewT *time.Timer
+	mouse       image.Point
+	base, frame *image.RGBA
+	frameValid  bool
+
+	showT, hideT, previewT *time.Timer
 }
 
 func newTimer() *time.Timer { t := time.NewTimer(time.Hour); t.Stop(); return t }
@@ -99,10 +100,10 @@ func newDock(p *part.Part, cfg *Config, path string) (*Dock, error) {
 	}
 	c := x.Conn
 	d := &Dock{p: p, x: x, cfg: cfg, path: path, hover: -1,
-		clients: map[xproto.Window]*client{}, showT: newTimer(), hideT: newTimer(), tickT: newTimer(), wifiT: newTimer(),
-		volumeT: newTimer(), previewT: newTimer(), thumbs: map[xproto.Window]*image.RGBA{}, posts: make(chan func())}
+		clients: map[xproto.Window]*client{}, showT: newTimer(), hideT: newTimer(),
+		previewT: newTimer(), thumbs: map[xproto.Window]*image.RGBA{}, posts: make(chan func(), 256)}
 	if d.xkb, err = ui.NewXkb(c); err != nil {
-		log.Print("keyboard widget disabled: ", err)
+		log.Print("layout support disabled: ", err)
 	}
 	if d.xi, err = ui.NewXInput(x); err != nil {
 		log.Print("wheel direction disabled: ", err)
@@ -139,42 +140,46 @@ func newDock(p *part.Part, cfg *Config, path string) (*Dock, error) {
 
 // apply builds everything that depends on the config.
 func (d *Dock) apply() {
+	d.closePopup()
+	d.closeMenu()
 	d.fonts, d.thin = ui.OpenFonts(d.cfg.Font, true), ui.OpenFonts(d.cfg.Font, false)
+	host := widget.Shared()
+	host.Reload()
+	host.SetFont(d.cfg.Font)
+	for _, it := range d.items {
+		if it.wgt != nil {
+			host.RemoveCopy(it.wgt.copy)
+		}
+	}
 	d.items = nil
+	d.frame, d.base, d.frameValid = nil, nil, false
 	apps.ForgetIcons()
 	d.other = nil
 	if d.cfg.Panel {
-		if d.cfg.MenuButton {
-			d.items = append(d.items, &Item{widget: "menu", pinned: true})
-		}
-		if d.cfg.Title {
-			d.items = append(d.items, &Item{widget: "title", pinned: true})
-		}
+		d.addPanelWidgets()
 	} else {
 		d.other = usedPanel()
-	}
-	for _, s := range d.cfg.Items {
-		if d.other != nil && FindWidget(s) != nil && slices.Contains(d.other.Items, s) {
-			continue
-		}
-		it := &Item{id: s, pinned: true}
-		if FindWidget(s) != nil {
-			it.widget = s
-		} else {
+		for _, s := range d.cfg.Items {
+			if host.Has(s) {
+				if it := d.newWidgetItem(s, ""); it != nil {
+					d.items = append(d.items, it)
+				}
+				continue
+			}
+			it := &Item{id: s, pinned: true}
 			it.app = apps.Find(s)
 			if it.app == nil {
-				log.Printf("item %q: no such .desktop file", s)
+				log.Printf("item %q: no such .desktop file or widget", s)
 				continue
 			}
 			it.name = it.app.Name
 			it.icon = d.appIcon(it.app, 0)
+			d.items = append(d.items, it)
 		}
-		d.items = append(d.items, it)
 	}
 	if d.xkb != nil {
 		d.group = d.xkb.Group()
 	}
-	d.syncVolume()
 	d.setupTray()
 	d.readClients()
 	d.readActive()
@@ -183,6 +188,31 @@ func (d *Dock) apply() {
 		d.show()
 	}
 	debug.FreeOSMemory()
+}
+
+func (d *Dock) addPanelWidgets() {
+	if d.cfg.MenuButton {
+		d.items = append(d.items, &Item{widget: "menu", pinned: true})
+	}
+	for _, s := range d.cfg.Left {
+		if it := d.newWidgetItem(s, "left"); it != nil {
+			d.items = append(d.items, it)
+		}
+	}
+	if d.cfg.Title {
+		d.items = append(d.items, &Item{widget: "title", pinned: true})
+	}
+	for _, s := range d.cfg.Center {
+		if it := d.newWidgetItem(s, "center"); it != nil {
+			d.items = append(d.items, it)
+		}
+	}
+	for _, s := range d.cfg.Right {
+		if it := d.newWidgetItem(s, "right"); it != nil {
+			d.items = append(d.items, it)
+		}
+	}
+	panelSort(d.items)
 }
 
 func (d *Dock) appIcon(a *apps.App, w xproto.Window) *image.RGBA {
@@ -428,27 +458,22 @@ func (d *Dock) show() {
 	d.place()
 	xproto.UnmapWindow(d.x.Conn, d.edge)
 	xproto.MapWindow(d.x.Conn, d.win)
+	d.setWidgetsVisible(true)
 	d.animate(true)
-	d.schedule()
-	if d.hasWidget("wifi") {
-		d.refreshWifi()
-		d.pollWifi()
-	}
-	d.pollVolume()
+	d.refreshWidgets()
 	if d.cfg.Autohide {
 		d.hideT.Reset(d.cfg.HideDelay) // in case the pointer has already gone
 	}
 }
 
 func (d *Dock) hide() {
+	d.closePopup()
 	d.closeMenu()
 	d.closePreview()
 	d.drag = nil
 	d.hideT.Stop()
-	d.tickT.Stop()
-	d.wifiT.Stop()
-	d.volumeT.Stop()
 	d.setHover(-1)
+	d.setWidgetsVisible(false)
 	if d.shown {
 		d.animate(false)
 	}
@@ -507,98 +532,21 @@ func (d *Dock) pointerInside() bool {
 	return p.In(d.rect) || d.preview != nil && p.In(d.preview.rect)
 }
 
-// schedule wakes the dock for the next minute. A hidden dock never wakes up on its own.
-func (d *Dock) schedule() {
-	now := time.Now()
-	d.tickT.Reset(now.Truncate(time.Minute).Add(time.Minute + 50*time.Millisecond).Sub(now))
-}
-
 // --- drawing ---
 
 func (d *Dock) redraw() {
 	if d.shown {
-		d.x.Put(d.win, d.gc, d.render())
+		d.paintAll()
 	}
 }
 
+// render paints the whole bar and gives the picture, for the animation.
 func (d *Dock) render() *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, d.w, d.h))
-	rad := float64(d.cfg.IconSize) / 4
-	if d.cfg.Fill {
-		rad = 0
+	d.paintAll()
+	if d.frame == nil {
+		return image.NewRGBA(image.Rect(0, 0, max(1, d.w), max(1, d.h)))
 	}
-	ui.RoundRect(img, img.Rect, rad, d.cfg.Background)
-	lay := d.layout()
-	if lay.tray >= 0 {
-		d.shade(img, lay.tray)
-	}
-	order := make([]int, 0, len(d.items))
-	held := -1
-	for i, it := range d.items {
-		if d.drag != nil && d.drag.moved && d.drag.item == it {
-			held = i
-		} else {
-			order = append(order, i)
-		}
-	}
-	if held >= 0 { // above the others
-		order = append(order, held)
-	}
-	for _, i := range order {
-		it, s, size := d.items[i], lay.slots[i], d.cfg.IconSize
-		if s.Empty() {
-			continue
-		}
-		if i == held && !d.drag.out {
-			s = d.heldSlot(s)
-		}
-		small := d.inTray(it)
-		if small {
-			size = d.smallIcon()
-		}
-		size = min(size, s.Dx(), s.Dy())
-		c := s.Min.Add(s.Size().Div(2))
-		at := image.Rect(c.X-size/2, c.Y-size/2, c.X-size/2+size, c.Y-size/2+size)
-		mark := at.Inset(-size / 12)
-		if small {
-			mark = s.Inset(1)
-			if it.widget == "clock" {
-				at = s.Inset(3)
-			}
-		}
-		active := slices.Contains(it.wins, d.active)
-		if active {
-			ui.RoundRect(img, mark, float64(size)/6, d.cfg.Highlight)
-		}
-		if i == d.hover && it.widget != "title" {
-			h := d.cfg.Highlight
-			h.A /= 2
-			ui.RoundRect(img, mark, float64(size)/6, h)
-		}
-		switch w := FindWidget(it.widget); {
-		case it.widget == "title":
-			d.panelTitle(img, s)
-		case it.widget == "menu":
-			d.panelMenu(img, at)
-		case w == nil:
-			icon := it.icon
-			if i == held && d.drag.out {
-				icon = fadedIcon(icon)
-			}
-			ui.DrawIcon(img, icon, at)
-			if it.tray != nil && it.tray.props.status == "NeedsAttention" {
-				d.drawAttention(img, at)
-			}
-		case d.cfg.Panel && w.panel != nil:
-			w.panel(d, img, s)
-		case small:
-			w.small(d, img, at)
-		default:
-			w.draw(d, img, at)
-		}
-		d.drawMarks(img, s, it, active)
-	}
-	return img
+	return d.frame
 }
 
 // drawMarks draws a bar for the active app and a dot per window (up to three) for the others.
@@ -633,123 +581,6 @@ func (d *Dock) drawMarks(img *image.RGBA, s image.Rectangle, it *Item, active bo
 	}
 }
 
-func (d *Dock) drawClock(img *image.RGBA, r image.Rectangle) {
-	now, s := time.Now(), r.Dx()
-	cx := r.Min.X + s/2
-	d.fonts.Center(img, now.Format("15:04"), cx, r.Min.Y+s*38/100, s*42/100, s+s/6, d.cfg.Text)
-	d.fonts.Center(img, now.Format("02.01"), cx, r.Min.Y+s*78/100, s*27/100, s, d.cfg.Text)
-}
-
-// PowerSupply is where the kernel tells about the batteries.
-const PowerSupply = "/sys/class/power_supply"
-
-// Battery adds up the batteries of the computer; those of mice and the like do not count. It is plugged in when
-// none of them is discharging and one says that it charges or is full.
-func Battery(dir string) (pct int, plugged, discharging, ok bool) {
-	dirs, _ := filepath.Glob(filepath.Join(dir, "BAT*"))
-	sum, n := 0, 0
-	for _, d := range dirs {
-		b, err := os.ReadFile(filepath.Join(d, "capacity"))
-		if err != nil {
-			continue
-		}
-		c, err := strconv.Atoi(strings.TrimSpace(string(b)))
-		if err != nil {
-			continue
-		}
-		st, _ := os.ReadFile(filepath.Join(d, "status"))
-		switch strings.TrimSpace(string(st)) {
-		case "Discharging":
-			discharging = true
-		case "Charging", "Full", "Not charging":
-			plugged = true
-		}
-		sum, n = sum+min(c, 100), n+1
-	}
-	if n == 0 {
-		return 0, false, false, false
-	}
-	return sum / n, plugged && !discharging, discharging, true
-}
-
-func battery() (percent int, charging, ok bool) {
-	percent, charging, _, ok = Battery(PowerSupply)
-	return
-}
-
-// plate is the dark face of a drawn icon.
-var plate = color.NRGBA{0x2e, 0x34, 0x36, 0xff}
-
-func (d *Dock) drawBattery(img *image.RGBA, r image.Rectangle) {
-	pct, charging, ok := battery()
-	s := r.Dx()
-	body := image.Rect(r.Min.X+s*4/100, r.Min.Y+s*26/100, r.Max.X-s*10/100, r.Max.Y-s*26/100)
-	line := max(2, s/20)
-	ui.RoundRect(img, image.Rect(body.Max.X, r.Min.Y+s*41/100, body.Max.X+s*7/100, r.Max.Y-s*41/100), 1, d.cfg.Text)
-	ui.RoundRect(img, body, float64(s)/9, d.cfg.Text)
-	in := body.Inset(line)
-	ui.RoundRect(img, in, float64(s)/9-float64(line), plate)
-	text := "?"
-	if ok {
-		col := color.NRGBA{0x5a, 0x6b, 0x7d, 0xff}
-		switch {
-		case charging:
-			col = color.NRGBA{0x3d, 0x99, 0x50, 0xff}
-		case pct <= 15:
-			col = color.NRGBA{0xc8, 0x3c, 0x3c, 0xff}
-		}
-		fill := in
-		fill.Max.X = in.Min.X + in.Dx()*pct/100
-		ui.RoundRect(img, fill, float64(s)/9-float64(line), col)
-		text = strconv.Itoa(pct)
-	}
-	d.fonts.Center(img, text, (body.Min.X+body.Max.X)/2, r.Min.Y+s/2, s*32/100, in.Dx(), color.White)
-}
-
-// pollWifi repaints the icon if the connection has changed, and runs only while the dock is visible.
-func (d *Dock) pollWifi() {
-	if !d.shown {
-		return
-	}
-	if now := d.wifiLook(); now != d.wifiSeen {
-		d.wifiSeen = now
-		d.refreshWifi()
-	}
-	d.wifiT.Reset(d.pollEvery(2 * time.Second))
-}
-
-type wifiLook struct{ on, connected bool }
-
-func (d *Dock) wifiLook() wifiLook { return wifiLook{readRadio().on, wifiConnected()} }
-
-func (d *Dock) drawWifi(img *image.RGBA, r image.Rectangle) {
-	look, s := d.wifiLook(), float64(r.Dx())
-	col := d.cfg.Text
-	switch {
-	case d.wifi.busy != "" && look.on:
-		col = d.cfg.Accent
-	case !look.on || !look.connected:
-		col.A = uint8(int(col.A) * 2 / 5)
-	}
-	ui.Fan(img, float64(r.Min.X)+s/2, float64(r.Min.Y)+s*.76, s, col)
-	if !look.on {
-		ui.Slash(img, r, s*.05, d.cfg.Text)
-	}
-	if d.wifi.err != "" {
-		q := r.Dx() / 5
-		ui.RoundRect(img, image.Rect(r.Max.X-q-2, r.Max.Y-q-4, r.Max.X-2, r.Max.Y-4), float64(q), color.NRGBA{0xe5, 0x48, 0x4d, 0xff})
-	}
-}
-
-func (d *Dock) drawKeyboard(img *image.RGBA, r image.Rectangle) {
-	text, s := d.x.LayoutName(d.group), r.Dx()
-	key := image.Rect(r.Min.X+s*6/100, r.Min.Y+s*18/100, r.Max.X-s*6/100, r.Max.Y-s*18/100)
-	line := max(2, s/20)
-	ui.RoundRect(img, key, float64(s)*.14, d.cfg.Text)
-	ui.RoundRect(img, key.Inset(line), float64(s)*.14-float64(line), plate)
-	d.fonts.Center(img, text, r.Min.X+s/2, r.Min.Y+s/2, s*38/100, key.Dx()-2*line, d.cfg.Text)
-}
-
 // --- tooltip ---
 
 func (d *Dock) setHover(i int) {
@@ -757,7 +588,11 @@ func (d *Dock) setHover(i int) {
 		i = -1
 	}
 	if i == d.hover {
+		d.hoverWidgetPart(i, d.mouse)
 		return
+	}
+	if d.hover >= 0 && d.hover < len(d.items) && d.items[d.hover].wgt != nil {
+		d.leaveWidget(d.items[d.hover])
 	}
 	d.hover = i
 	xproto.UnmapWindow(d.x.Conn, d.tip)
@@ -775,6 +610,10 @@ func (d *Dock) setHover(i int) {
 	} else {
 		d.closePreview()
 	}
+	if it.wgt != nil {
+		d.hoverWidgetPart(i, d.mouse)
+		return
+	}
 	if !d.cfg.Tooltips {
 		return
 	}
@@ -784,36 +623,6 @@ func (d *Dock) setHover(i int) {
 		text = "Menu"
 	case "title":
 		return
-	case "clock":
-		text = time.Now().Format("Monday, 2 January 2006")
-	case "battery":
-		text = "No battery"
-		if p, charging, ok := battery(); ok {
-			text = fmt.Sprintf("Battery %d%%", p)
-			if charging {
-				text += ", plugged in"
-			}
-		}
-	case "keyboard":
-		text = "Keyboard layout"
-	case "volume":
-		text = d.volume.describe()
-	case "wifi":
-		look := d.wifiLook()
-		switch {
-		case d.wifi.busy != "":
-			text = "Connecting to " + ui.Printable(d.wifi.busy) + "…"
-		case d.wifi.err != "":
-			text = "Wi-Fi: " + d.wifi.err
-		case !look.on:
-			text = "Wi-Fi is off"
-		case !look.connected:
-			text = "Wi-Fi: not connected"
-		case d.wifi.ssid != "":
-			text = "Wi-Fi: " + ui.Printable(d.wifi.ssid)
-		default:
-			text = "Wi-Fi: connected"
-		}
 	default:
 		if len(it.wins) == 1 {
 			text = d.x.Title(it.wins[0])
@@ -863,6 +672,7 @@ func (d *Dock) beside(i, w, h int) image.Rectangle {
 // --- input ---
 
 func (d *Dock) click(e xproto.ButtonPressEvent) {
+	d.mouse = image.Pt(int(e.EventX), int(e.EventY))
 	i := d.itemAt(e.EventX, e.EventY)
 	if i < 0 || d.drag != nil {
 		return
@@ -876,7 +686,7 @@ func (d *Dock) click(e xproto.ButtonPressEvent) {
 		d.clickPanel(it, e)
 		return
 	}
-	if e.Detail == 1 && !d.inTray(it) {
+	if e.Detail == 1 {
 		at := image.Pt(int(e.EventX), int(e.EventY))
 		d.drag = &drag{item: it, from: at, at: at} // the click comes when the button is let go
 		return
@@ -898,30 +708,15 @@ func (d *Dock) hand(button byte) int {
 
 // press does what a mouse button does on an item.
 func (d *Dock) press(it *Item, button byte, t xproto.Timestamp) {
-	if button == 3 || (button == 1 && it.widget == "wifi") {
+	if it.wgt != nil {
+		d.pressWidget(it, button)
+		return
+	}
+	if button == 3 {
 		d.openMenu(d.indexOf(it), t)
 		return
 	}
-	switch it.widget {
-	case "":
-	case "clock":
-		if button == 1 {
-			d.openCalendar(d.indexOf(it), t)
-		}
-		return
-	case "keyboard":
-		if button == 1 {
-			if n := len(d.x.Layouts()); n > 0 && d.xkb != nil {
-				d.xkb.Lock((d.group + 1) % n)
-			}
-		} else if dir := d.hand(button); dir != 0 {
-			d.scrollLayout(dir)
-		}
-		return
-	case "volume":
-		d.clickVolume(button)
-		return
-	default:
+	if it.widget != "" {
 		return
 	}
 	d.closePreview()
@@ -950,24 +745,6 @@ func (d *Dock) press(it *Item, button byte, t xproto.Timestamp) {
 	}
 }
 
-// scrollLayout goes to the next layout when the hand goes down and to the one before when it goes up.
-// Steps of one quick swipe switch it only once.
-func (d *Dock) scrollLayout(dir int) {
-	if d.xkb == nil {
-		return
-	}
-	now := time.Now()
-	if !d.lastWheel.IsZero() && now.Sub(d.lastWheel) < 200*time.Millisecond {
-		d.lastWheel = now
-		return
-	}
-	d.lastWheel = now
-	if n := len(d.x.Layouts()); n > 1 {
-		next := ((d.group-dir)%n + n) % n
-		d.xkb.Lock(next)
-	}
-}
-
 func (d *Dock) topmost(wins []xproto.Window) xproto.Window {
 	for _, w := range slices.Backward(d.stack) {
 		if slices.Contains(wins, w) {
@@ -982,6 +759,9 @@ func (d *Dock) activate(w xproto.Window, t xproto.Timestamp) {
 }
 
 func (d *Dock) handle(ev xgb.Event) {
+	if d.popupEvent(ev) {
+		return
+	}
 	if d.menuEvent(ev) {
 		return
 	}
@@ -996,6 +776,7 @@ func (d *Dock) handle(ev xgb.Event) {
 			}
 		} else {
 			d.hideT.Stop()
+			d.mouse = image.Pt(int(e.EventX), int(e.EventY))
 			d.setHover(d.itemAt(e.EventX, e.EventY))
 		}
 	case xproto.LeaveNotifyEvent:
@@ -1009,8 +790,9 @@ func (d *Dock) handle(ev xgb.Event) {
 		}
 	case xproto.MotionNotifyEvent:
 		d.hideT.Stop()
+		d.mouse = image.Pt(int(e.EventX), int(e.EventY))
 		if d.drag != nil {
-			d.dragTo(image.Pt(int(e.EventX), int(e.EventY)))
+			d.dragTo(d.mouse)
 			return
 		}
 		d.setHover(d.itemAt(e.EventX, e.EventY))
@@ -1030,7 +812,7 @@ func (d *Dock) handle(ev xgb.Event) {
 		if e.Kind == ui.XkbStateNotify && int(e.Group) != d.group {
 			d.group = int(e.Group)
 			d.redraw()
-			if d.menu != nil && d.menu.prompt != nil {
+			if d.menu != nil {
 				d.drawMenu()
 			}
 		}

@@ -7,8 +7,8 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
-	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/unra73d/x11-aura-go/internal/widget"
 )
 
 // view is the part of the window where the rows are.
@@ -429,12 +429,14 @@ func (w *window) segments(o *option) (widths []int) {
 // item is how a line of a list looks.
 func (w *window) item(o *option, v string) (label, icon, keys string) {
 	switch o.key {
-	case "item":
-		if w := dock.FindWidget(v); w != nil {
+	case "item", "left", "center", "right":
+		if w, ok := widget.Info(v); ok {
 			return w.Name, w.Icon, ""
 		}
-		if a := apps.Find(v); a != nil {
-			return a.Local, a.Icon, ""
+		if o.key == "item" {
+			if a := apps.Find(v); a != nil {
+				return a.Local, a.Icon, ""
+			}
 		}
 		return v + " (not installed)", "", ""
 	case "hotkeys":

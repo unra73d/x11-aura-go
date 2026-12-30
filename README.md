@@ -71,7 +71,8 @@ To try it without installing, run `./build.sh` and put this into `~/.xinitrc`, t
 ## Config
 
 The settings are in `~/.config/aura`: `session`, `dock`, `panel`, `run`, `wm`, `switch`, `ring`, `notify`, `clip`, `files`,
-`monitors` and `theme`, which has the colours, the icons and the font for all of them. `aura-settings` changes the files and keeps your comments.
+`view`, `listen`, `mcp`, `monitors`, `theme`, which has the colours, the icons and the font for all of them, and `widgets`, the folder
+with the widget files. `aura-settings` changes the files and keeps your comments.
 
 The file `theme` also has the colours of every light: at the edge of the screen, around notifications, in
 screenshots and around the microphone. `aura_shape` is
@@ -270,7 +271,7 @@ its edges. A strip at the bottom shows what else is in the folder.
 | Ctrl+C | Copy the picture |
 
 In Aura it opens all of these but SVG, unless you have chosen another program. SVG pictures are drawn without
-text and filters. HEIC, AVIF and moving WebP are not supported.
+filters and masks. HEIC, AVIF and moving WebP are not supported.
 
 # aura-clip
 
@@ -360,6 +361,129 @@ A new arrangement of the monitors goes back after 15 seconds unless you keep it.
 
 The page Mouse and touchpad shows the settings of the devices that are plugged in, with what they use now and their defaults for Reset.
 
+# Widgets
+
+Aura comes with five widgets for the dock and the panel: `clock`, `battery`, `volume`, `keyboard` and `wifi`.
+Add them in the settings, or with a line in the config: `item = clock` in the file `dock`, and `left`, `center` or
+`right = clock` in the file `panel`. A widget can be in a list more than once; each place is a copy, and all
+copies share the same data.
+
+| Action | Result |
+|---|---|
+| Left click on the clock | A calendar. The wheel and the arrows turn the months, and a click on the name comes back |
+| Left click on the keyboard widget | Next layout |
+| Wheel on the keyboard widget | The next layout when the hand goes down, the one before when it goes up; a quick swipe changes it once |
+| Left click on the Wi-Fi widget | Its menu, the same as right click |
+| Left click on the volume widget | Mute or unmute |
+| Wheel on the volume widget | Change the volume by 5%: up is louder, down is quieter, following the hand of the device |
+
+### Wi-Fi
+
+The widget `wifi` shows whether Wi-Fi is connected. Opening its menu starts a scan.
+From the menu you can join a network, disconnect, and turn Wi-Fi off and on.
+
+The widget uses NetworkManager (through `nmcli`) if it is running, and
+`wpa_cli` of `wpa_supplicant` otherwise. The NetworkManager part has only been
+tested against a fake `nmcli`.
+
+For `wpa_supplicant`, the config file needs these two lines, and you must be in
+the group it names:
+
+    ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev
+    update_config=1
+
+The file holds passwords, so make it readable by root only (`chmod 600`).
+Turning Wi-Fi off and on writes to `/dev/rfkill`, so it needs write access to it.
+
+WPA-Enterprise and WEP networks can be joined only if they are already set up.
+
+### Volume
+
+The widget `volume` shows the volume of the default output, crossed out when muted.
+The number is in the tooltip, or in the dock itself with `tray = false`. The wheel does not go above 100%. It uses `wpctl` of
+WirePlumber, or `pactl` where only PulseAudio runs.
+
+### Write your own
+
+A widget is a Lua file, and so are the five of Aura, which are in [internal/widget/widgets](internal/widget/widgets).
+Put yours into `~/.config/aura/widgets/NAME.lua`; if its name is one of ours, it replaces ours. To load changed
+files, run `aura-session reload`. The settings window offers every file in that folder. A widget is a program with all
+your rights, so use only files that you trust.
+
+This one shows how busy the computer is, and starts a program at a click:
+
+```lua
+-- Load
+local load = "?"
+
+local function refresh()
+  local f = io.open("/proc/loadavg")
+  if not f then return end
+  load = f:read("*l"):match("^%S+")
+  f:close()
+  aura.redraw()
+end
+
+aura.every(3, refresh)
+refresh()
+
+return {
+  draw = function(c)
+    return string.format([[<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">
+      <text x="%g" y="%g" font-size="%g" text-anchor="middle" dominant-baseline="central" fill="%s">%s</text></svg>]],
+      c.w, c.h, c.w, c.h, c.w / 2, c.h / 2, c.h * 0.4, c.theme.text, aura.escape(load))
+  end,
+  tip = function(c, part) return "Load " .. load end,
+  click = function(c, part, button) aura.start("xterm -e top", function() end) end,
+}
+```
+
+Start the file with a comment to give it a readable name, such as `-- Wi-Fi`. The file returns a table of
+functions. Only `draw` is required. `c` is the copy that Aura asks about.
+
+| Function | What it returns or does |
+|---|---|
+| `draw(c)` | Returns an SVG of the size `c.w` x `c.h`. Aura calls it again when the pointer enters or leaves a part |
+| `width(c, height, most)` | Returns the width that you want, in pixels. `most` is the space that is still free. Without this function, the widget is a square |
+| `click(c, part, button)` | Reacts to a click. `button` is `"left"` or `"middle"` |
+| `scroll(c, part, up)` | Reacts to one step of the wheel. `up` is true if the hand moves up |
+| `tip(c, part)` | Returns the text of the tooltip |
+| `menu(c)` | Returns the entries for the right button. No entries mean no menu |
+| `menu_open(c, open)` | Is called before the menu opens and after it closes |
+
+`part` is the `id` of the SVG element under the pointer. If elements overlap, it is the last one in the
+SVG. Besides the fields above, `c` has `c.part` (the part under the pointer, or nil) and `c.theme` (the colours `text`, `accent`, `highlight` and
+`background`, written as `#rrggbb`).
+
+A menu entry has `label`, `hint`, `marked`, `tone` (`"faint"` or `"alert"`) and `run`, the function to
+call. `{}` is a line between groups. Commands from the config come after the first group. Among the small
+icons of the dock, a widget that is wider than a square gets its own line.
+
+All functions are in the table `aura`; the standard libraries of Lua 5.1 are there too.
+
+| To do this | Call |
+|---|---|
+| Draw all copies again, and update an open tooltip, menu or popup | `redraw()` |
+| Repeat something while the widget is visible, and do it once when it appears again | `every(seconds, f)` |
+| Do something once, later. It also works while the widget is hidden. It returns a function that cancels it | `after(seconds, f)` |
+| Run a command and get its result | `run(command, f, input)` calls `f(output, ok)`. `output` includes error messages. It stops the command after 30 seconds. `input` is optional |
+| Talk with a program that keeps running | `start(command, f)` calls `f(line)` for each line and `f(nil)` at the end. It returns an object with `write(text)` and `stop()` |
+| Measure short times | `now()` returns seconds with fractions |
+| Open the menu | `open_menu(c)` |
+| Show a larger picture beside the widget | `popup(c, p)`. `p` has `w`, `h`, `draw`, `click` and `scroll` |
+| Ask the user for a text | `ask(c, q)`. `q` has `title`, `action`, `secret`, `max`, `check(text)` and `done(text)`. `check` returns what is wrong, or nil |
+| Measure a text in pixels | `text_width(text, size, bold)` |
+| Use a text from outside in an SVG | `escape(text)` |
+| Use a text from outside in a command | `quote(text)` |
+| Read or change the keyboard layout | `layouts()` lists them, `layout()` returns the current number, counted from 1, `set_layout(n)` changes it, `on_layout(f)` reports a change |
+
+Commands are lines for the shell. Aura calls the functions of a widget one after another, never two at
+once. While one of them waits, for example in `io.popen`, the others wait too. If a function takes longer
+than 5 seconds, Aura stops the widget and shows the error sign; the tooltip says what is wrong. A bad
+widget does not stop the bars or the other widgets. `io.popen` and `os.execute` stop their program at the same limit. The
+SVG of a widget can use text with `x`, `y`, `font-size`, `font-weight`, `text-anchor`, `fill`, `opacity`
+and `dominant-baseline="central"`.
+
 # aura-dock
 
 ### Mouse
@@ -371,14 +495,8 @@ The page Mouse and touchpad shows the settings of the devices that are plugged i
 | Drag along the dock | Change the order. An app that is only running stays in the dock from then on |
 | Drag away from the dock | Remove the app or the widget |
 | Pointer on an icon | Pictures of its windows: click one to go to it, or its cross to close it |
-| Left click on the clock | A calendar. The wheel and the arrows turn the months, and a click on the name comes back |
 | Right click | Menu, where `Keep in dock` and `Remove from dock` are too |
 | Wheel | Switch between the app's windows |
-| Left click on the keyboard widget | Next layout |
-| Wheel on the keyboard widget | The next layout when the hand goes down, the one before when it goes up; a quick swipe changes it once |
-| Left click on the Wi-Fi widget | Its menu, the same as right click |
-| Left click on the volume widget | Mute or unmute |
-| Wheel on the volume widget | Change the volume by 5%: up is louder, down is quieter, following the hand of the device |
 
 ### Menu
 
@@ -399,10 +517,10 @@ adds the command to every app, but not to widgets.
 ### Tray
 
 The end of the dock is a tray: the widgets are small icons there, and the icons
-of programs that run in the background appear before them. The clock is always
-last. The background is less transparent under the tray. Battery and volume
-percentages are in the tooltips. `tray = false` in the config makes the widgets
-full-size items again and turns the program icons off.
+of programs that run in the background appear before them. Two small widgets
+share a line; a widget that asks for more width than a square gets a line of its
+own. The background is less transparent under the tray. `tray = false` in the
+config makes the widgets full-size items again and turns the program icons off.
 
 | Action | Result |
 |---|---|
@@ -422,45 +540,24 @@ program reports.
 ### Panel
 
 `panel = true` in the file `session` shows a bar at the top with a menu, the title of the active window,
-the clock, the widgets and the tray. A right click on the title opens the menu of the window. It is a
-second copy of the dock, `aura-dock -panel`, with its own file `panel`:
+the widgets in three zones and the tray. A right click on the title opens the menu of the window. It has
+its own file `panel`:
 
     position = top          # or bottom
     height = 28
     menu = true
     title = true
-    clock_center = true
     autohide = false
-    item = wifi
+    left = battery
+    center = clock
+    right = wifi
+    right = volume
 
-The widgets that are in the panel are left out of the dock, and the tray moves to the panel. They come
-back when the panel is off. Programs that look for a tray only when they start need a restart after that.
-
-### Wi-Fi
-
-`item = wifi` shows whether Wi-Fi is connected. Opening its menu starts a scan.
-From the menu you can join a network, disconnect, and turn Wi-Fi off and on.
-
-The widget uses NetworkManager (through `nmcli`) if it is running, and the
-control socket of `wpa_supplicant` otherwise. The NetworkManager part has only
-been tested against a fake `nmcli`.
-
-For `wpa_supplicant`, the config file needs these two lines, and you must be in
-the group it names:
-
-    ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev
-    update_config=1
-
-The file holds passwords, so make it readable by root only (`chmod 600`).
-Turning Wi-Fi off and on needs write access to `/dev/rfkill`.
-
-WPA-Enterprise and WEP networks can be joined only if they are already set up.
-
-### Volume
-
-`item = volume` shows the volume of the default output, crossed out when muted.
-The number is in the tooltip, or in the dock itself with `tray = false`. The wheel does not go above 100%. It uses `wpctl` of
-WirePlumber, or `pactl` where only PulseAudio runs.
+The zones are on the left, in the middle and on the right, from left to right inside each zone. Write a
+line once for each copy; drag a widget between the zones to change the file. A panel from an older version
+with `item` lines is read with every widget on the right, in the order of the lines, and written in the new form at the first change. Its `clock_center` line is ignored; drag the clock where you want it.
+A widget can be in both the dock and the panel at the same time; they share its state. The tray moves to
+the panel while it is on. Programs that look for a tray only when they start need a restart after that.
 
 ### Icons
 
@@ -468,12 +565,12 @@ WirePlumber, or `pactl` where only PulseAudio runs.
 PNG and SVG files in `~/.config/aura/icons` and `~/.icons` are found by name before
 the icon theme.
 
-PNG and SVG files work. SVG icons are drawn without text, filters and masks. An app
+PNG and SVG files work. SVG icons are drawn without filters and masks. An app
 without an icon gets a tile with the first letter of its name.
 
 ### Limits
 
-Icons cannot be dragged into the dock from other programs, and the small icons of the tray cannot be moved.
+Icons cannot be dragged into the dock from other programs, and the icons of programs in the tray cannot be moved.
 The pictures of windows need a compositor. A minimized window shows its last picture, or its icon if
 there is none yet. `previews = false` turns them off.
 The edge trigger is off while a fullscreen window is active.

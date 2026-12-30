@@ -28,9 +28,11 @@ import (
 type desktop struct {
 	*testing.T
 	*desk.Screen
-	home    string
-	session *exec.Cmd
-	started bool
+	home     string
+	stepName string
+	limit    time.Duration // how long an expectation waits; zero means three seconds
+	session  *exec.Cmd
+	started  bool
 }
 
 // newDesktop starts no program of Aura yet.
@@ -221,16 +223,31 @@ type device struct {
 	id byte
 }
 
-// mouse is the only pointer that is not of the server itself.
-func (d *desktop) mouse() device {
+// mouse is the other pointer, which the scenario does not scroll with.
+func (d *desktop) mouse() device { return d.deviceNamed("Xvfb mouse") }
+
+// pointer is the pointer of the test: its clicks and wheel come from it.
+func (d *desktop) pointer() device { return d.deviceNamed("Virtual core XTEST pointer") }
+
+// deviceNamed is a device of the X server called name.
+func (d *desktop) deviceNamed(name string) device {
 	d.Helper()
 	r, err := xproto.QueryExtension(d.X.Conn, 15, "XInputExtension").Reply()
 	d.must(err)
-	out, err := exec.Command("xinput", "list", "--id-only", "Xvfb mouse").Output()
+	out, err := exec.Command("xinput", "list", "--id-only", name).Output()
 	d.must(err)
 	id, err := strconv.Atoi(strings.TrimSpace(string(out)))
 	d.must(err)
 	return device{d, r.MajorOpcode, byte(id)}
+}
+
+// setNatural turns the natural scrolling of the device on or off, as its settings do.
+func (v device) setNatural(on bool) { v.give("libinput Natural Scrolling Enabled", on) }
+
+// natural tells whether the natural scrolling of the device is on.
+func (v device) natural() bool {
+	on, _ := v.has("libinput Natural Scrolling Enabled").(bool)
+	return on
 }
 
 func (v device) request(minor byte, reply bool, body []byte) ([]byte, error) {

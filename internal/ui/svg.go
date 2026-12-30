@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/image/colornames"
 	"golang.org/x/image/draw"
+	"golang.org/x/image/font"
 	"golang.org/x/image/vector"
 )
 
@@ -55,17 +57,26 @@ const (
 )
 
 type svg struct {
-	ids   map[string]*node
-	rules []cssRule
-	img   *image.RGBA
-	depth int
-	left  int // shapes that may still be drawn, so that a bad file ends
-	apart int // layers that are held at once, each as large as the picture
+	ids     map[string]*node
+	rules   []cssRule
+	img     *image.RGBA
+	depth   int
+	left    int // shapes that may still be drawn, so that a bad file ends
+	apart   int // layers that are held at once, each as large as the picture
+	parts   []Part
+	regular *Fonts
+	bold    *Fonts
 }
 
 type cssRule struct {
 	selector string
 	props    map[string]string
+}
+
+// Part is the box of an element that has an id, in the pixels of the picture.
+type Part struct {
+	ID   string
+	Rect image.Rectangle
 }
 
 // DrawSVG draws an icon into a square.
@@ -74,8 +85,37 @@ func DrawSVG(r io.Reader, size int) (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	img, _ := drawRoot(root, size)
+	img, _, _ := drawRoot(root, size)
 	return img, nil
+}
+
+// DrawSVGWidget draws a widget picture of exactly w by h pixels, and gives the boxes of its ids.
+func DrawSVGWidget(r io.Reader, w, h int, regular, bold *Fonts) (*image.RGBA, []Part, error) {
+	root, err := parseSVG(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	if regular == nil || bold == nil {
+		regular, bold = defaultSVGFonts()
+	}
+	img, _, parts := drawRootSize(root, w, h, true, regular, bold)
+	return img, parts, nil
+}
+
+var defaultFontsOnce sync.Once
+var svgThin, svgBold *Fonts
+
+func defaultSVGFonts() (*Fonts, *Fonts) {
+	defaultFontsOnce.Do(func() {
+		svgThin, svgBold = OpenFonts("", false), OpenFonts("", true)
+	})
+	return svgThin, svgBold
 }
 
 // DrawSVGWhole draws a picture whose longer side gets the given size. It also tells the size that it asks for.
@@ -84,7 +124,7 @@ func DrawSVGWhole(r io.Reader, size int) (*image.RGBA, image.Point, error) {
 	if err != nil {
 		return nil, image.Point{}, err
 	}
-	img, box := drawRoot(root, size)
+	img, box, _ := drawRoot(root, size)
 	w, h := box.X, box.Y
 	k := float64(size) / max(w, h)
 	at := image.Rect(0, 0, min(size, max(1, int(w*k+.5))), min(size, max(1, int(h*k+.5))))
@@ -99,22 +139,36 @@ func DrawSVGWhole(r io.Reader, size int) (*image.RGBA, image.Point, error) {
 
 type extent struct{ X, Y float64 }
 
-func drawRoot(root *node, size int) (*image.RGBA, extent) {
-	s := &svg{ids: map[string]*node{}, img: image.NewRGBA(image.Rect(0, 0, size, size)), left: 20000}
+func drawRoot(root *node, size int) (*image.RGBA, extent, []Part) {
+	return drawRootSize(root, size, size, false, nil, nil)
+}
+
+// drawRootSize draws root into outW by outH. with stretch, the viewBox fills the whole picture.
+func drawRootSize(root *node, outW, outH int, stretch bool, regular, bold *Fonts) (*image.RGBA, extent, []Part) {
+	if regular == nil || bold == nil {
+		regular, bold = defaultSVGFonts()
+	}
+	s := &svg{ids: map[string]*node{}, img: image.NewRGBA(image.Rect(0, 0, outW, outH)), left: 20000, regular: regular, bold: bold}
 	s.index(root)
 	w, h := length(root.attr["width"], 0), length(root.attr["height"], 0)
 	box := numbers(root.attr["viewBox"])
 	if len(box) != 4 || box[2] <= 0 || box[3] <= 0 {
 		if w <= 0 || h <= 0 {
-			w, h = float64(size), float64(size)
+			w, h = float64(outW), float64(outH)
 		}
 		box = []float64{0, 0, w, h}
 	}
-	k := float64(size) / math.Max(box[2], box[3])
-	m := matrix{k, 0, 0, k, (float64(size)-box[2]*k)/2 - box[0]*k, (float64(size)-box[3]*k)/2 - box[1]*k}
+	var m matrix
+	if stretch {
+		kx, ky := float64(outW)/box[2], float64(outH)/box[3]
+		m = matrix{kx, 0, 0, ky, -box[0] * kx, -box[1] * ky}
+	} else {
+		k := float64(min(outW, outH)) / math.Max(box[2], box[3])
+		m = matrix{k, 0, 0, k, (float64(outW)-box[2]*k)/2 - box[0]*k, (float64(outH)-box[3]*k)/2 - box[1]*k}
+	}
 	st := style{"fill": "black", "stroke": "none", "stroke-width": "1", "color": "#dddddd"}
 	s.group(root, m, s.style(root, st), s.img)
-	return s.img, extent{box[2], box[3]}
+	return s.img, extent{box[2], box[3]}, s.parts
 }
 
 func parseSVG(r io.Reader) (*node, error) {
@@ -142,7 +196,7 @@ func parseSVG(r io.Reader) (*node, error) {
 			}
 			stack = append(stack, n)
 		case xml.CharData:
-			if len(stack) > 0 && stack[len(stack)-1].name == "style" {
+			if len(stack) > 0 {
 				stack[len(stack)-1].text += string(t)
 			}
 		case xml.EndElement:
@@ -192,7 +246,8 @@ func properties(text string) map[string]string {
 type style map[string]string
 
 var inherited = []string{"fill", "stroke", "stroke-width", "color", "fill-opacity", "stroke-opacity", "fill-rule",
-	"stroke-linecap", "stroke-linejoin", "visibility", "stroke-miterlimit"}
+	"stroke-linecap", "stroke-linejoin", "visibility", "stroke-miterlimit",
+	"font-size", "font-weight", "text-anchor", "dominant-baseline"}
 
 // own gives the properties of one element: attributes, then rules, then the style attribute.
 func (s *svg) own(n *node) map[string]string {
@@ -232,13 +287,30 @@ func (s *svg) style(n *node, parent style) style {
 	return st
 }
 
-func (s *svg) group(n *node, m matrix, st style, to *image.RGBA) {
+func (s *svg) group(n *node, m matrix, st style, to *image.RGBA) (image.Rectangle, bool) {
+	var box image.Rectangle
+	has := false
 	for _, k := range n.kids {
-		s.element(k, m, st, to)
+		if b, ok := s.element(k, m, st, to); ok {
+			box, has = unionBox(box, has, b), true
+		}
 	}
+	return box, has
 }
 
-func (s *svg) element(n *node, m matrix, parent style, to *image.RGBA) {
+func unionBox(a image.Rectangle, has bool, b image.Rectangle) image.Rectangle {
+	if !has {
+		return b
+	}
+	return a.Union(b)
+}
+
+// bounds turns two corners in picture pixels into a box.
+func bounds(lo, hi pt) image.Rectangle {
+	return image.Rect(int(math.Floor(lo.x)), int(math.Floor(lo.y)), int(math.Ceil(hi.x)), int(math.Ceil(hi.y)))
+}
+
+func (s *svg) element(n *node, m matrix, parent style, to *image.RGBA) (bbox image.Rectangle, has bool) {
 	if s.left--; s.left < 0 || s.depth > 40 {
 		return
 	}
@@ -254,6 +326,12 @@ func (s *svg) element(n *node, m matrix, parent style, to *image.RGBA) {
 	alpha := clamp(fraction(own["opacity"], 1))
 	if alpha <= 0 {
 		return
+	}
+	id := n.attr["id"]
+	part := -1
+	if id != "" {
+		part = len(s.parts)
+		s.parts = append(s.parts, Part{ID: id})
 	}
 	var clip *node
 	if id, ok := strings.CutPrefix(own["clip-path"], "url("); ok {
@@ -283,28 +361,190 @@ func (s *svg) element(n *node, m matrix, parent style, to *image.RGBA) {
 	}
 	switch n.name {
 	case "g", "a", "switch":
-		s.group(n, m, st, target)
+		bbox, has = s.group(n, m, st, target)
 	case "svg":
-		s.group(n, m.mul(matrix{1, 0, 0, 1, length(n.attr["x"], 0), length(n.attr["y"], 0)}), st, target)
+		bbox, has = s.group(n, m.mul(matrix{1, 0, 0, 1, length(n.attr["x"], 0), length(n.attr["y"], 0)}), st, target)
 	case "use":
 		if o := s.ids[strings.TrimPrefix(n.attr["href"], "#")]; o != nil {
-			m = m.mul(matrix{1, 0, 0, 1, length(n.attr["x"], 0), length(n.attr["y"], 0)})
+			um := m.mul(matrix{1, 0, 0, 1, length(n.attr["x"], 0), length(n.attr["y"], 0)})
 			if o.name == "symbol" {
 				if b := numbers(o.attr["viewBox"]); len(b) == 4 && b[2] > 0 && b[3] > 0 {
 					w, h := length(n.attr["width"], b[2]), length(n.attr["height"], b[3])
 					k := math.Min(w/b[2], h/b[3])
-					m = m.mul(matrix{k, 0, 0, k, -b[0] * k, -b[1] * k})
+					um = um.mul(matrix{k, 0, 0, k, -b[0] * k, -b[1] * k})
 				}
-				s.group(o, m, s.style(o, st), target)
+				bbox, has = s.group(o, um, s.style(o, st), target)
 			} else {
-				s.element(o, m, st, target)
+				bbox, has = s.element(o, um, st, target)
 			}
 		}
+	case "text":
+		bbox, has = s.text(n, m, st, target)
 	default:
-		if p := outline(n); len(p) > 0 && st["visibility"] != "hidden" {
-			s.shape(p, m, st, target)
+		if p := outline(n); len(p) > 0 {
+			bbox, has = s.shapeBox(p, m, st)
+			if has && st["visibility"] != "hidden" {
+				s.shape(p, m, st, target)
+			}
 		}
 	}
+	if part >= 0 {
+		if has {
+			s.parts[part].Rect = bbox
+		} else if id != "" && n.name == "rect" {
+			// an empty rect marks a place that still reacts
+			own := s.own(n)
+			if r := shapeRect(n, m); !r.Empty() {
+				s.parts[part].Rect = r
+			}
+			_ = own
+		}
+	}
+	return
+}
+
+// shapeRect is the box of a rect after its transform, even if it is empty.
+func shapeRect(n *node, m matrix) image.Rectangle {
+	if n.name != "rect" {
+		return image.Rectangle{}
+	}
+	x, y := length(n.attr["x"], 0), length(n.attr["y"], 0)
+	w, h := length(n.attr["width"], 0), length(n.attr["height"], 0)
+	if w <= 0 || h <= 0 {
+		return image.Rectangle{}
+	}
+	pts := []pt{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}
+	lo, hi := pt{math.Inf(1), math.Inf(1)}, pt{math.Inf(-1), math.Inf(-1)}
+	for _, p := range pts {
+		q := m.at(p)
+		lo, hi = pt{math.Min(lo.x, q.x), math.Min(lo.y, q.y)}, pt{math.Max(hi.x, q.x), math.Max(hi.y, q.y)}
+	}
+	return bounds(lo, hi)
+}
+
+func (s *svg) shapeBox(lines []line, m matrix, st style) (image.Rectangle, bool) {
+	lo, hi := pt{math.Inf(1), math.Inf(1)}, pt{math.Inf(-1), math.Inf(-1)}
+	found := false
+	for _, l := range lines {
+		for _, p := range l.pts {
+			q := m.at(p)
+			lo, hi = pt{math.Min(lo.x, q.x), math.Min(lo.y, q.y)}, pt{math.Max(hi.x, q.x), math.Max(hi.y, q.y)}
+			found = true
+		}
+	}
+	if !found {
+		return image.Rectangle{}, false
+	}
+	width := length(st["stroke-width"], 1)
+	if st["stroke"] != "none" && st["stroke"] != "" && width > 0 {
+		scale := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
+		pad := width * scale / 2
+		lo, hi = pt{lo.x - pad, lo.y - pad}, pt{hi.x + pad, hi.y + pad}
+	}
+	return bounds(lo, hi), true
+}
+
+func (s *svg) textColor(st style) color.NRGBA {
+	v := st["fill"]
+	if v == "none" {
+		return color.NRGBA{}
+	}
+	if v == "currentColor" {
+		v = st["color"]
+	}
+	if id, ok := strings.CutPrefix(v, "url("); ok {
+		id, rest, _ := strings.Cut(id, ")")
+		id = strings.TrimPrefix(strings.Trim(id, `"' `), "#")
+		if g := s.ids[id]; g != nil {
+			for _, k := range g.kids {
+				if k.name == "stop" {
+					o := s.own(k)
+					cv := o["stop-color"]
+					if cv == "currentColor" {
+						cv = st["color"]
+					}
+					if c, ok := svgColor(cv); ok {
+						return c
+					}
+				}
+			}
+		}
+		v = strings.TrimSpace(rest)
+	}
+	c, ok := svgColor(v)
+	if !ok {
+		c = color.NRGBA{A: 255}
+	}
+	a := clamp(fraction(st["fill-opacity"], 1))
+	c.A = uint8(float64(c.A)*a + .5)
+	return c
+}
+
+func (s *svg) text(n *node, m matrix, st style, to *image.RGBA) (image.Rectangle, bool) {
+	text := n.text
+	if strings.TrimSpace(text) == "" {
+		return image.Rectangle{}, false
+	}
+	if !strings.Contains(text, "\n") {
+		text = strings.TrimSpace(text)
+	}
+	x, y := length(n.attr["x"], 0), length(n.attr["y"], 0)
+	fontSz := length(st["font-size"], 16)
+	if fontSz <= 0 {
+		return image.Rectangle{}, false
+	}
+	p := m.at(pt{x, y})
+	scale := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
+	px := int(math.Round(fontSz * scale))
+	if px < 1 {
+		return image.Rectangle{}, false
+	}
+	fonts := s.regular
+	if strings.EqualFold(n.attr["font-weight"], "bold") || strings.EqualFold(st["font-weight"], "bold") {
+		fonts = s.bold
+	} else if w, err := strconv.Atoi(st["font-weight"]); err == nil && w >= 600 {
+		fonts = s.bold
+	}
+	if fonts == nil || fonts.font == nil {
+		return image.Rectangle{}, false
+	}
+	anchor := st["text-anchor"]
+	central := st["dominant-baseline"] == "central"
+	c := s.textColor(st)
+	if c.A == 0 {
+		return image.Rectangle{}, false
+	}
+	w := fonts.Width(text, px)
+	left := p.x
+	switch anchor {
+	case "middle":
+		left -= float64(w) / 2
+	case "end":
+		left -= float64(w)
+	}
+	caps, _ := font.BoundString(fonts.face(px), "H")
+	capH := caps.Max.Y.Round() - caps.Min.Y.Round()
+	if capH <= 0 {
+		capH = px * 3 / 4
+	}
+	leftI := int(math.Round(left))
+	cy := p.y
+	if central {
+		cy = p.y
+	} else {
+		cy = p.y - float64(capH)/2
+	}
+	fonts.Left(to, text, leftI, int(math.Round(cy)), px, c)
+	top, bottom := p.y-float64(capH)/2, p.y+float64(capH)/2
+	if !central {
+		top, bottom = p.y-float64(capH), p.y+float64(px)/4
+	}
+	box := bounds(pt{left, top}, pt{left + float64(w), bottom})
+	// a text element that is only used as a click target may have no fill; still record its place
+	if box.Empty() {
+		return image.Rectangle{}, false
+	}
+	return box, true
 }
 
 // --- shapes ---

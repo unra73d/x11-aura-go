@@ -152,21 +152,30 @@ func (s *Screen) Title(class string) string {
 	return ""
 }
 
-// drawn tells whether a window has more than a few colours.
-func (s *Screen) drawn(w xproto.Window) bool {
+// Rect is where a window is on the screen.
+func (s *Screen) Rect(w xproto.Window) image.Rectangle {
 	g, err := xproto.GetGeometry(s.X.Conn, xproto.Drawable(w)).Reply()
 	if err != nil {
-		return false
+		return image.Rectangle{}
 	}
 	p, err := xproto.TranslateCoordinates(s.X.Conn, w, s.X.Root, 0, 0).Reply()
 	if err != nil {
+		return image.Rectangle{}
+	}
+	at := image.Pt(int(p.DstX), int(p.DstY))
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(int(g.Width), int(g.Height)))}
+}
+
+// drawn tells whether a window has anything besides its background.
+func (s *Screen) drawn(w xproto.Window) bool {
+	img := s.Grab(s.Rect(w))
+	if img.Rect.Empty() {
 		return false
 	}
-	img := s.Grab(image.Rect(int(p.DstX), int(p.DstY), int(p.DstX)+int(g.Width), int(p.DstY)+int(g.Height)))
 	seen := map[color.RGBA]bool{}
 	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
 		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
-			if seen[img.RGBAAt(x, y)] = true; len(seen) > 12 {
+			if seen[img.RGBAAt(x, y)] = true; len(seen) > 1 {
 				return true
 			}
 		}

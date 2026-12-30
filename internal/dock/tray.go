@@ -442,6 +442,7 @@ func (d *Dock) syncTray() {
 	}
 	if len(d.items) != n || !same {
 		d.setHover(-1)
+		d.invalidate()
 		if !d.cfg.Fill {
 			d.place()
 		}

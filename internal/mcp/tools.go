@@ -15,11 +15,11 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
-	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/session"
 	"github.com/unra73d/x11-aura-go/internal/settings"
 	"github.com/unra73d/x11-aura-go/internal/sound"
+	aurastatus "github.com/unra73d/x11-aura-go/internal/status"
 )
 
 var emotions = []string{"neutral", "excited", "angry", "happy", "annoyed", "sad", "surprised", "thoughtful", "curious",
@@ -254,7 +254,7 @@ func status(context.Context, args) (any, error) {
 	if v, err := session.Brightness(); err == nil {
 		out["brightness"] = v
 	}
-	if w := dock.WifiName(); w != "" {
+	if w := aurastatus.WifiName(); w != "" {
 		out["wifi"] = w
 	}
 	if b := battery("/sys/class/power_supply"); b != nil {

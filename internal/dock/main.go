@@ -111,10 +111,6 @@ func Run(p *part.Part, path string, panel bool) error {
 			d.handle(ev)
 		case done := <-d.posts:
 			done()
-		case <-d.wifiT.C:
-			d.pollWifi()
-		case <-d.volumeT.C:
-			d.pollVolume()
 		case <-d.showT.C:
 			d.show()
 		case <-d.hideT.C:
@@ -123,11 +119,6 @@ func Run(p *part.Part, path string, panel bool) error {
 			}
 		case <-d.previewT.C:
 			d.previewTick()
-		case <-d.tickT.C:
-			if d.shown {
-				d.redraw()
-				d.schedule()
-			}
 		case <-p.Reload:
 			cfg := conf.Logged(load(d.path))
 			d.hide()
