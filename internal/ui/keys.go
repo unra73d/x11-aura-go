@@ -25,6 +25,7 @@ const (
 	KeyCapsLock  = 0xffe5
 
 	keyLeftTab = 0xfe20
+	keySysReq  = 0xff15
 	keyKPEnter = 0xff8d
 	keyKP0     = 0xffb0
 )
@@ -87,6 +88,8 @@ func (x *X) Key(e xproto.KeyPressEvent) Key {
 		k.Sym = KeyReturn
 	case k.Sym == keyLeftTab:
 		k.Sym = KeyTab
+	case k.Sym == keySysReq: // the Print key with Shift
+		k.Sym = KeyPrint
 	case k.Sym >= keyKP0 && k.Sym <= keyKP0+9:
 		k.Sym = '0' + k.Sym - keyKP0
 		k.Other = rune(k.Sym)

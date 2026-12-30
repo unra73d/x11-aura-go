@@ -140,7 +140,7 @@ func (d *Dock) popupEvent(ev any) bool {
 			}
 		}
 	case xproto.KeyPressEvent:
-		if e.Detail == escapeKey {
+		if e.Detail == escapeKey || d.shoot(e) {
 			d.closePopup()
 		}
 	case xproto.ExposeEvent:

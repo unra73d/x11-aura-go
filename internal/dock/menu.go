@@ -5,6 +5,7 @@ import (
 	"image"
 	"log"
 	"slices"
+	"time"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
@@ -278,6 +279,25 @@ func (d *Dock) closeMenu() {
 	}
 }
 
+// shoot takes a screenshot if e is the Print key, and reports whether it was. The session does not get its hotkeys
+// while a menu or a popup holds the keyboard.
+func (d *Dock) shoot(e xproto.KeyPressEvent) bool {
+	k := d.x.Key(e)
+	if k.Sym != ui.KeyPrint {
+		return false
+	}
+	args := []string{"aura-shot"}
+	if k.Shift {
+		args = append(args, "-window")
+	}
+	if err := apps.Start("", args...); err != nil {
+		log.Print(err)
+		return true
+	}
+	time.Sleep(500 * time.Millisecond) // it reads the screen first, then waits for the keyboard
+	return true
+}
+
 func (d *Dock) drawMenu() {
 	m := d.menu
 	img := image.NewRGBA(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
@@ -368,6 +388,8 @@ func (d *Dock) menuEvent(ev any) bool {
 		}
 	case xproto.KeyPressEvent:
 		if e.Detail == escapeKey {
+			d.closeMenu()
+		} else if d.shoot(e) {
 			d.closeMenu()
 		} else if m.prompt != nil {
 			d.promptKey(e)

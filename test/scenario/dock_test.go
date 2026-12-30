@@ -1,6 +1,18 @@
 package scenario
 
-import "testing"
+import (
+	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/unra73d/x11-aura-go/test/desk"
+)
 
 // spec: dock/wheel
 func TestDockWheel(t *testing.T) {
@@ -68,4 +80,103 @@ func changeCounts(d *desktop, w *thing) {
 	turn(d, w, up)
 	pointer.setNatural(false)
 	turn(d, w, up)
+}
+
+// spec: dock/screenshot
+func TestDockScreenshot(t *testing.T) {
+	d := start(t, dock("probe"), widgets("probe"))
+	bar := d.bar("dock")
+	top := bar.wait().Min.Y // the menus and popups of the dock open above it, where the dock gives no words
+
+	d.step("When a menu of a bar is open, Print takes a screenshot that shows it.")
+	bar.colour("red").click(right)
+	d.text("Run it").isThere()
+	pic := askedShot(d, bar)
+	d.inPicture(above(pic, top), "Run it")
+
+	d.step("When a popup of a widget is open, Print does the same.")
+	bar.colour("blue").click()
+	d.colour("purple").isThere()
+	pic = askedShot(d, bar)
+	if colorBounds(above(pic, top), palette["purple"], 16).Empty() {
+		d.fail("the purple popup above the dock in the picture", "no purple")
+	}
+
+	d.step("When it is Shift+Print, the picture is of the active window, as always.")
+	d.colour("purple").isGone()
+	s := &screen{T: t, x: d.X}
+	win := s.open("shot", image.Pt(400, 300), nil)
+	s.until("the window is active", s.isActive(win))
+	s.until("the window has its frame", func() bool { return len(d.X.Prop32(win, "_NET_FRAME_EXTENTS")) == 4 })
+	e := d.X.Prop32(win, "_NET_FRAME_EXTENTS") // left, right, top, bottom: the frame is part of the window the user sees
+	want := s.rect(win).Size().Add(image.Pt(int(e[0]+e[1]), int(e[2]+e[3])))
+	bar.colour("red").click(right)
+	d.text("Run it").isThere()
+	pic = shot(d, func() { d.Key("Shift", "Print") })
+	if got := pic.Rect.Size(); got != want {
+		d.fail(fmt.Sprintf("a picture of the window with its frame, %v", want), fmt.Sprint(got))
+	}
+}
+
+// askedShot presses Print, which darkens the screen and asks, waits until the screen has come to rest, and takes the whole screen with Return.
+func askedShot(d *desktop, bar *thing) *image.RGBA {
+	return shot(d, func() {
+		bar.changes(func() { d.Key("Print") })
+		full := image.Rect(0, 0, 1<<15, 1<<15)
+		d.patience(10 * time.Second)
+		prev := d.Grab(full)
+		waitFor(d, "the screen comes to rest", func() (bool, string, bool) {
+			time.Sleep(time.Second)
+			now := d.Grab(full)
+			same := pixelsDifferent(prev, now) == 0
+			prev = now
+			return true, "still changing", same
+		})
+		d.Key("Return")
+	})
+}
+
+// shot forgets the old pictures, does what saves one, and waits for the picture it saved.
+func shot(d *desktop, do func()) *image.RGBA {
+	d.Helper()
+	dir := filepath.Join(d.home, "Pictures", "Screenshots")
+	d.must(os.RemoveAll(dir))
+	do()
+	return waitFor(d, "a screenshot is saved", func() (*image.RGBA, string, bool) {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.png"))
+		if len(files) == 0 {
+			return nil, "none", false
+		}
+		f, err := os.Open(files[0])
+		d.must(err)
+		defer f.Close()
+		src, err := png.Decode(f)
+		if err != nil {
+			return nil, "an unfinished file", false
+		}
+		img := image.NewRGBA(src.Bounds())
+		draw.Draw(img, img.Rect, src, src.Bounds().Min, draw.Src)
+		return img, "", true
+	})
+}
+
+// above is the part of the picture over the top of the bar.
+func above(pic *image.RGBA, top int) *image.RGBA {
+	return pic.SubImage(image.Rect(pic.Rect.Min.X, pic.Rect.Min.Y, pic.Rect.Max.X, top)).(*image.RGBA)
+}
+
+// inPicture fails unless OCR reads the words s somewhere in the picture.
+func (d *desktop) inPicture(pic *image.RGBA, s string) {
+	d.Helper()
+	lines, err := desk.OCR(pic)
+	d.must(err)
+	q := strings.ReplaceAll(norm(s), " ", "")
+	var read []string
+	for _, line := range lines {
+		if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
+			return
+		}
+		read = append(read, line.Text)
+	}
+	d.fail(fmt.Sprintf("the words %q in the picture", s), fmt.Sprintf("%q", read))
 }
