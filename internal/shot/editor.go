@@ -2,10 +2,12 @@ package shot
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jezek/xgb"
@@ -17,19 +19,26 @@ import (
 )
 
 const (
-	panelH = 64 // the strip with the buttons along the bottom
+	panelH = 56 // the strip with the buttons along the bottom
 	minW   = 680 // room for the controls, also on a small picture
-	btnH   = 40 // the height of a button in the panel
-	btnTh  = 40 // the width of a thickness button
-	btnCol = 44 // the width of the colour button
+	btn    = 34  // the square of an icon button, as in the picture viewer
 )
 
 // thickness is one of the three buttons for the width of a line.
 type thickness struct {
-	width float64
+	width  float64
+	stroke float64 // how thick the line on its icon looks
 }
 
-var thicknesses = []thickness{{3}, {6}, {12}}
+var thicknesses = []thickness{{3, 2.4}, {6, 3.8}, {12, 6.2}}
+
+const (
+	iconUndo      = `<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H12"/>`
+	iconRedo      = `<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H12"/>`
+	iconCheck     = `<path d="M5 12.5l4.5 4.5L19 7"/>`
+	iconCross     = `<path d="M6 6l12 12M18 6L6 18"/>`
+	iconThickness = `<path d="M4 12h16"/>`
+)
 
 // red is the colour of a line until the picker is used.
 var red = color.NRGBA{R: 0xe5, G: 0x48, B: 0x4d, A: 0xff}
@@ -229,43 +238,35 @@ func (e *editor) drawPanel(img *image.RGBA) {
 	p := image.Rect(0, e.size.Y-panelH, e.size.X, e.size.Y)
 	ui.RoundRect(img, p, 0, ui.Fade(e.Background, 0xc8))
 	ui.RoundRect(img, image.Rect(p.Min.X, p.Min.Y, p.Max.X, p.Min.Y+1), 0, ui.Fade(e.Text, 0x18))
-	y := p.Min.Y + (panelH-btnH)/2
+	y := p.Min.Y + (panelH-btn)/2
 	x := 16
-	e.colourButton(img, image.Rect(x, y, x+btnCol, y+btnH))
-	x += btnCol + 12
+	e.colourButton(img, image.Rect(x, y, x+btn, y+btn))
+	x += btn + 16
 	for _, th := range thicknesses {
-		r := image.Rect(x, y, x+btnTh, y+btnH)
+		r := image.Rect(x, y, x+btn, y+btn)
 		hover := e.Spot(r, func() { e.width = th.width; e.redraw() })
 		chosen := e.width == th.width
-		fill := ui.Fade(e.Highlight, e.Highlight.A*2/3)
 		if chosen || hover {
-			fill = e.Highlight
+			ui.RoundRect(img, r, 8, e.Highlight)
 		}
-		if chosen {
-			ui.RoundRect(img, r.Inset(-2), 12, e.Text)
-		}
-		ui.RoundRect(img, r, 10, e.shade(fill))
-		ink := ui.Fade(e.Text, 0xc0)
+		c := ui.Fade(e.Text, 0xc0)
 		if chosen || hover {
-			ink = e.Text
+			c = e.Text
 		}
-		cx, cy := (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2
-		h := int(th.width)
-		ui.RoundRect(img, image.Rect(cx-11, cy-h/2, cx+11, cy-h/2+h), float64(h)/2, ink)
-		x += btnTh + 8
+		e.icon(img, iconThickness, centre(r), 20, c, th.stroke)
+		x += btn + 4
 	}
-	x += 8
-	undoR := image.Rect(x, y, x+78, y+btnH)
-	x += 78 + 4
-	redoR := image.Rect(x, y, x+78, y+btnH)
-	e.action(img, undoR, "Undo", len(e.marks) > 0 && !e.drawing, e.undo)
-	e.action(img, redoR, "Redo", len(e.redo) > 0 && !e.drawing, e.redo1)
+	x += 12
+	undoR := image.Rect(x, y, x+btn, y+btn)
+	x += btn + 4
+	redoR := image.Rect(x, y, x+btn, y+btn)
+	e.action(img, undoR, iconUndo, len(e.marks) > 0 && !e.drawing, e.undo)
+	e.action(img, redoR, iconRedo, len(e.redo) > 0 && !e.drawing, e.redo1)
 
-	cancelW, okW := 92, 76
-	okR := image.Rect(p.Max.X-16-okW, y, p.Max.X-16, y+btnH)
-	cancelR := image.Rect(okR.Min.X-8-cancelW, y, okR.Min.X-8, y+btnH)
-	e.pill(img, cancelR, "Cancel", false, func() { e.ok, e.done = false, true })
-	e.pill(img, okR, "OK", true, func() { e.ok, e.done = true, true })
+	okR := image.Rect(p.Max.X-16-btn, y, p.Max.X-16, y+btn)
+	cancelR := image.Rect(okR.Min.X-4-btn, y, okR.Min.X-4, y+btn)
+	e.action(img, cancelR, iconCross, true, func() { e.ok, e.done = false, true })
+	e.action(img, okR, iconCheck, true, func() { e.ok, e.done = true, true })
 }
 
 // dark is the colour around the picture, as in the picture viewer.
@@ -274,32 +275,15 @@ func (e *editor) dark() color.NRGBA {
 	return color.NRGBA{R: b.R / 2, G: b.G / 2, B: b.B / 2, A: 0xff}
 }
 
-// shade is c laid over an opaque panel, so a button keeps its colour and its edge.
-func (e *editor) shade(c color.NRGBA) color.NRGBA {
-	return over(over(e.dark(), ui.Fade(e.Background, 0xc8)), c)
-}
-
-func over(dst, src color.NRGBA) color.NRGBA {
-	if src.A == 0 {
-		return dst
-	}
-	if src.A == 255 {
-		return src
-	}
-	a, inv := uint32(src.A), uint32(255-src.A)
-	mix := func(s, d uint8) uint8 { return uint8((uint32(s)*a + uint32(d)*inv + 127) / 255) }
-	return color.NRGBA{R: mix(src.R, dst.R), G: mix(src.G, dst.G), B: mix(src.B, dst.B), A: 0xff}
-}
-
 // colourButton shows the current colour and opens the picker.
 func (e *editor) colourButton(img *image.RGBA, r image.Rectangle) {
 	if e.Spot(r, e.openColour) {
-		ui.RoundRect(img, r, 12, e.Highlight)
+		ui.RoundRect(img, r, 8, e.Highlight)
 	}
 	cx, cy := (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2
-	at := image.Rect(cx-14, cy-14, cx+14, cy+14)
-	ui.RoundRect(img, at.Inset(-2), 16, ui.Fade(e.Text, 0x60))
-	ui.RoundRect(img, at, 14, e.colour)
+	at := image.Rect(cx-13, cy-13, cx+13, cy+13)
+	ui.RoundRect(img, at.Inset(-2), 15, ui.Fade(e.Text, 0x60))
+	ui.RoundRect(img, at, 13, e.colour)
 }
 
 // openColour opens the settings picker over the editor, with the current colour.
@@ -324,37 +308,32 @@ func (e *editor) openColour() {
 	e.redraw()
 }
 
-func (e *editor) label(img *image.RGBA, r image.Rectangle, s string, c color.NRGBA) {
-	e.Bold.Center(img, s, (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, 15, r.Dx()-6, c)
+func centre(r image.Rectangle) image.Point {
+	return image.Pt((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2)
 }
 
-// action draws a quiet button that is faded and does nothing when it cannot act.
-func (e *editor) action(img *image.RGBA, r image.Rectangle, label string, on bool, do func()) {
+// icon draws a line icon in the style of the picture viewer.
+func (e *editor) icon(img *image.RGBA, path string, at image.Point, size int, c color.NRGBA, stroke float64) {
+	svg := fmt.Sprintf(`<svg viewBox="0 0 24 24" fill="none" stroke="#%02x%02x%02x" stroke-opacity="%.3f" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
+		c.R, c.G, c.B, float64(c.A)/255, stroke, path)
+	if i, err := ui.DrawSVG(strings.NewReader(svg), size); err == nil {
+		p := at.Sub(image.Pt(size/2, size/2))
+		pix.Draw(img, i.Rect.Add(p), i, image.Point{})
+	}
+}
+
+// action draws an icon button that is faded and does nothing when it cannot act.
+func (e *editor) action(img *image.RGBA, r image.Rectangle, path string, on bool, do func()) {
 	if !on {
-		e.label(img, r, label, ui.Fade(e.Text, 0x78))
+		e.icon(img, path, centre(r), 20, ui.Fade(e.Text, 0x70), 1.8)
 		return
 	}
 	c := e.Text
 	if e.Spot(r, do) {
-		ui.RoundRect(img, r, 10, e.Highlight)
+		ui.RoundRect(img, r, 8, e.Highlight)
 		c = ui.Bright(e.Text)
 	}
-	e.label(img, r, label, c)
-}
-
-// pill is a rounded button with a faint edge, like the controls of the picture viewer.
-func (e *editor) pill(img *image.RGBA, r image.Rectangle, label string, strong bool, do func()) {
-	hover := e.Spot(r, do)
-	rad := float64(r.Dy()) / 2
-	bg, c := ui.Fade(e.Background, 0x90), e.Text
-	if strong {
-		bg = ui.Fade(e.Highlight, e.Highlight.A/2)
-	}
-	if hover {
-		bg, c = e.Highlight, ui.Bright(e.Text)
-	}
-	ui.Bordered(img, r, rad, bg, e.Text)
-	e.label(img, r, label, c)
+	e.icon(img, path, centre(r), 20, c, 1.8)
 }
 
 // toPic maps a place in the window to picture coordinates, at the middle of its pixel.

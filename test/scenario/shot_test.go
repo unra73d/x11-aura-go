@@ -340,15 +340,15 @@ func readShotWordsPicture(img *image.RGBA, psm string) []shotWordBox {
 	return words
 }
 
-// shotLabel is a word of the editor, such as OK or Undo.
+// shotLabel is a button of the editor by its name, such as OK or Undo.
 func shotLabel(d *desktop, w xproto.Window, label string) *thing {
-	return &thing{d: d, desc: fmt.Sprintf("the %s label of the editor", label), find: func() (image.Rectangle, bool) {
-		for _, b := range readShotWords(d, w) {
-			if norm(b.text) == norm(label) {
-				return b.rect, true
-			}
+	index := map[string]int{"colour": 0, "thin": 1, "middle": 2, "thick": 3, "undo": 4, "redo": 5, "cancel": 6, "ok": 7}[norm(label)]
+	return &thing{d: d, desc: fmt.Sprintf("the %s button of the editor", label), find: func() (image.Rectangle, bool) {
+		b := editorButtons(d, w)
+		if index < 0 || index >= len(b) || len(b) != 8 {
+			return image.Rectangle{}, false
 		}
-		return image.Rectangle{}, false
+		return b[index], true
 	}}
 }
 
@@ -511,102 +511,114 @@ func expectShotLines(d *desktop, img *image.RGBA, has, hasNot []float64) {
 	}
 }
 
-func panelRow(d *desktop, editor xproto.Window) (image.Rectangle, image.Rectangle) {
+// panelBand is the bottom strip of the editor, without its faint top line.
+func panelBand(d *desktop, editor xproto.Window) image.Rectangle {
 	d.Helper()
-	undo := shotLabel(d, editor, "Undo").wait()
 	er := d.Rect(editor)
-	return undo, image.Rect(er.Min.X, undo.Min.Y-undo.Dy(), er.Max.X, undo.Max.Y+undo.Dy())
+	x := er.Min.X + 3
+	col := d.Grab(image.Rect(x, er.Min.Y, x+1, er.Max.Y))
+	bottom := col.RGBAAt(x, er.Max.Y-1)
+	bottom.A = 255
+	y := er.Max.Y - 1
+	for y > er.Min.Y {
+		c := col.RGBAAt(x, y-1)
+		c.A = 255
+		if colorDiff(c, bottom) > 2 {
+			break
+		}
+		y--
+	}
+	return image.Rect(er.Min.X, y, er.Max.X, er.Max.Y)
 }
 
-// colourButton is the patch of the current colour at the left of the panel.
+// editorButtons lists the icon buttons of the bottom panel from left to right:
+// colour, thin, middle, thick, Undo, Redo, Cancel and OK.
+func editorButtons(d *desktop, editor xproto.Window) []image.Rectangle {
+	d.Helper()
+	band := panelBand(d, editor)
+	img := d.Grab(band)
+	bg := img.RGBAAt(band.Min.X+3, band.Min.Y+band.Dy()/2)
+	bg.A = 255
+	diff := func(c color.RGBA) int {
+		c.A = 255
+		return colorDiff(c, color.RGBA{bg.R, bg.G, bg.B, 255})
+	}
+	scan := func(from, to int) []image.Rectangle {
+		var cols []bool
+		for x := from; x < to; x++ {
+			lit := false
+			for y := band.Min.Y; y < band.Max.Y; y++ {
+				if diff(img.RGBAAt(x, y)) > 24 {
+					lit = true
+					break
+				}
+			}
+			cols = append(cols, lit)
+		}
+		var boxes []image.Rectangle
+		for i := 0; i < len(cols); {
+			if !cols[i] {
+				i++
+				continue
+			}
+			start, end, j, gap := i, i+1, i+1, 0
+			for j < len(cols) {
+				if cols[j] {
+					end, gap = j+1, 0
+					j++
+					continue
+				}
+				gap++
+				if gap > 2 {
+					break
+				}
+				j++
+			}
+			if end-start >= 6 {
+				minY, maxY := band.Max.Y, band.Min.Y
+				for x := from + start; x < from+end; x++ {
+					for y := band.Min.Y; y < band.Max.Y; y++ {
+						if diff(img.RGBAAt(x, y)) > 24 {
+							minY, maxY = min(minY, y), max(maxY, y)
+						}
+					}
+				}
+				boxes = append(boxes, image.Rect(from+start, minY, from+end, maxY+1))
+			}
+			i = j
+		}
+		return boxes
+	}
+	// Controls are only at the two ends of the panel; the middle may be covered by a dock.
+	left := scan(band.Min.X, min(band.Max.X, band.Min.X+420))
+	right := scan(max(band.Min.X, band.Max.X-160), band.Max.X)
+	return append(left, right...)
+}
+
+// colourButton is the colour control at the left of the panel.
 func colourButton(d *desktop, editor xproto.Window) image.Rectangle {
 	d.Helper()
-	undo, band := panelRow(d, editor)
-	var best image.Rectangle
-	waitFor(d, "the colour button shows the colour", func() (bool, string, bool) {
-		regs := colorRegions(d.Grab(image.Rect(band.Min.X, band.Min.Y, undo.Min.X, band.Max.Y)), shotRed, 18, 20)
-		if len(regs) == 0 {
-			return false, "no red button", false
+	var r image.Rectangle
+	waitFor(d, "the colour button is there", func() (bool, string, bool) {
+		b := editorButtons(d, editor)
+		if len(b) != 8 {
+			return false, fmt.Sprint(b), false
 		}
-		best = regs[0]
-		for _, r := range regs[1:] {
-			if r.Min.X < best.Min.X {
-				best = r
-			}
-		}
+		r = b[0]
 		return true, "", true
 	})
-	return best
+	return r
 }
 
 // thicknessButtons are the three buttons between the colour and Undo, from left to right: thin, middle, thick.
 func thicknessButtons(d *desktop, editor xproto.Window) []image.Rectangle {
 	d.Helper()
-	undo, band := panelRow(d, editor)
-	colour := colourButton(d, editor)
-	minX, maxX := colour.Max.X, undo.Min.X
-	if maxX-minX < 12 {
-		d.fail("three thickness buttons left of Undo", fmt.Sprint(minX, maxX))
-	}
-	scan := image.Rect(minX, band.Min.Y, maxX, band.Max.Y)
-	img := d.Grab(scan)
-	er := d.Rect(editor)
-	corner := image.Pt(er.Min.X+4, er.Max.Y-32)
-	bc := d.Grab(image.Rect(corner.X, corner.Y, corner.X+1, corner.Y+1)).RGBAAt(corner.X, corner.Y)
-	bg := color.RGBA{bc.R, bc.G, bc.B, 255}
-	var cols []bool
-	for x := minX; x < maxX; x++ {
-		lit := false
-		for y := band.Min.Y; y < band.Max.Y; y++ {
-			if colorDiff(img.RGBAAt(x, y), bg) > 24 {
-				lit = true
-				break
-			}
-		}
-		cols = append(cols, lit)
-	}
-	var runs [][2]int
-	for i := 0; i < len(cols); {
-		if !cols[i] {
-			i++
-			continue
-		}
-		start, end, j, gap := i, i+1, i+1, 0
-		for j < len(cols) {
-			if cols[j] {
-				end, gap = j+1, 0
-				j++
-				continue
-			}
-			gap++
-			if gap > 2 {
-				break
-			}
-			j++
-		}
-		a, b := minX+start, minX+end
-		if b-a >= 4 && a > minX && b < maxX {
-			runs = append(runs, [2]int{a, b})
-		}
-		i = j
-	}
-	if len(runs) != 3 {
-		d.fail("three thickness buttons between the colour and Undo", fmt.Sprint(runs))
-	}
-	var boxes []image.Rectangle
-	for _, run := range runs {
-		minY, maxY := band.Max.Y, band.Min.Y
-		for x := run[0]; x < run[1]; x++ {
-			for y := band.Min.Y; y < band.Max.Y; y++ {
-				if colorDiff(img.RGBAAt(x, y), bg) > 24 {
-					minY = min(minY, y)
-					maxY = max(maxY, y)
-				}
-			}
-		}
-		boxes = append(boxes, image.Rect(run[0], minY, run[1], maxY+1))
-	}
-	return boxes
+	var b []image.Rectangle
+	waitFor(d, "three thickness buttons between the colour and Undo", func() (bool, string, bool) {
+		b = editorButtons(d, editor)
+		return len(b) == 8, fmt.Sprint(b), len(b) == 8
+	})
+	return b[1:4]
 }
 
 func wordContrast(img *image.RGBA, r image.Rectangle) int {
@@ -1380,58 +1392,7 @@ func clickSwatch(d *desktop, editor xproto.Window, sw image.Rectangle, c color.R
 // shotColourPatch is the button of the current colour at the left of the panel.
 func shotColourPatch(d *desktop, editor xproto.Window) image.Rectangle {
 	d.Helper()
-	undo, band := panelRow(d, editor)
-	scan := image.Rect(band.Min.X, band.Min.Y, undo.Min.X, band.Max.Y)
-	img := d.Grab(scan)
-	bg := commonColor(img)
-	lit := func(x, y int) bool { return colorDiff(img.RGBAAt(x, y), bg) > 24 }
-	for x := scan.Min.X; x < scan.Max.X; {
-		if !lit(x, (scan.Min.Y+scan.Max.Y)/2) {
-			// A patch may sit a little off the middle; scan the column too.
-			column := false
-			for y := scan.Min.Y; y < scan.Max.Y; y++ {
-				if lit(x, y) {
-					column = true
-					break
-				}
-			}
-			if !column {
-				x++
-				continue
-			}
-		}
-		start, end, gap := x, x, 0
-		for x++; x < scan.Max.X; x++ {
-			column := false
-			for y := scan.Min.Y; y < scan.Max.Y; y++ {
-				if lit(x, y) {
-					column = true
-					break
-				}
-			}
-			if column {
-				end, gap = x+1, 0
-			} else {
-				gap++
-				if gap > 2 {
-					break
-				}
-			}
-		}
-		if end-start >= 6 {
-			minY, maxY := scan.Max.Y, scan.Min.Y
-			for xx := start; xx < end; xx++ {
-				for y := scan.Min.Y; y < scan.Max.Y; y++ {
-					if lit(xx, y) {
-						minY, maxY = min(minY, y), max(maxY, y)
-					}
-				}
-			}
-			return image.Rect(start, minY, end, maxY+1)
-		}
-	}
-	d.fail("the colour button at the left of the panel", "no coloured patch")
-	return image.Rectangle{}
+	return colourButton(d, editor)
 }
 
 func shotPanelColour(d *desktop, editor xproto.Window) color.RGBA {
