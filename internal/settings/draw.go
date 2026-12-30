@@ -431,7 +431,7 @@ func (w *window) item(o *option, v string) (label, icon, keys string) {
 	switch o.key {
 	case "item", "left", "center", "right":
 		if w, ok := widget.Info(v); ok {
-			return w.Name, w.Icon, ""
+			return w.Name, "", ""
 		}
 		if o.key == "item" {
 			if a := apps.Find(v); a != nil {

@@ -319,7 +319,7 @@ func addWidget(w *window, o *option) {
 	have := o.all()
 	var list []choice
 	for _, v := range widget.List() {
-		list = append(list, choice{id: v.ID, label: v.Name, icon: v.Icon, words: v.ID})
+		list = append(list, choice{id: v.ID, label: v.Name, words: v.ID})
 	}
 	if len(list) == 0 {
 		w.fail("There are no widgets")

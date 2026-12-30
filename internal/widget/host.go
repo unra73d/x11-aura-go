@@ -37,7 +37,6 @@ type State struct {
 type Information struct {
 	ID   string
 	Name string
-	Icon string
 	User bool
 }
 
@@ -93,7 +92,7 @@ func sources() (list []source, info map[string]Information) {
 		}
 		seen[name] = true
 		list = append(list, source{name, data, user})
-		info[name] = Information{ID: name, Name: firstName(data, name), Icon: "application-x-executable", User: user}
+		info[name] = Information{ID: name, Name: firstName(data, name), User: user}
 	}
 	// The built-in widgets come in the order of their shown names, unless the user has one of the same name.
 	userFiles := map[string]string{}
