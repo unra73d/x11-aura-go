@@ -225,7 +225,15 @@ func Find(name string) *App {
 	if filepath.IsAbs(conf.Expand(name)) {
 		return Read(conf.Expand(name))
 	}
-	name = strings.TrimSuffix(name, ".desktop") + ".desktop"
+	// The name itself can end in .desktop, as in ai.mistral.lechat.desktop.desktop.
+	if a := find(name + ".desktop"); a != nil || !strings.HasSuffix(name, ".desktop") {
+		return a
+	}
+	return find(name)
+}
+
+// find reads the .desktop file with this name from the first folder that has it.
+func find(name string) *App {
 	for _, d := range appDirs() {
 		if a := Read(filepath.Join(d, name)); a != nil {
 			return a
