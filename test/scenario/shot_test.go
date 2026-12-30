@@ -227,51 +227,53 @@ func readShotWords(d *desktop, w xproto.Window) []shotWordBox {
 	const maxW, maxH, overlap = 760, 500, 40
 	cols := max(1, (img.Rect.Dx()+maxW-1)/maxW)
 	rows := max(1, (img.Rect.Dy()+maxH-1)/maxH)
-	if cols == 1 && rows == 1 {
-		return readShotWordsPicture(img, "6")
-	}
 	coreW := (img.Rect.Dx() + cols - 1) / cols
 	coreH := (img.Rect.Dy() + rows - 1) / rows
 	var words []shotWordBox
-	for row := 0; row < rows; row++ {
-		y0 := row * coreH
-		y1 := min(img.Rect.Dy(), y0+coreH)
-		if y0 >= y1 {
-			continue
-		}
-		for col := 0; col < cols; col++ {
-			x0 := col * coreW
-			x1 := min(img.Rect.Dx(), x0+coreW)
-			if x0 >= x1 {
+	if cols == 1 && rows == 1 {
+		words = readShotWordsPicture(img, "6")
+	}
+	if cols > 1 || rows > 1 {
+		for row := 0; row < rows; row++ {
+			y0 := row * coreH
+			y1 := min(img.Rect.Dy(), y0+coreH)
+			if y0 >= y1 {
 				continue
 			}
-			crop := image.Rect(max(0, x0-overlap), max(0, y0-overlap), min(img.Rect.Dx(), x1+overlap), min(img.Rect.Dy(), y1+overlap))
-			tile := img.SubImage(crop.Add(r.Min)).(*image.RGBA)
-			core := image.Rect(r.Min.X+x0, r.Min.Y+y0, r.Min.X+x1, r.Min.Y+y1)
-			found := shotWordsIn(readShotWordsPicture(tile, "6"), core)
-			if len(found) == 0 {
-				found = shotWordsIn(readShotWordsPicture(tile, "11"), core)
-			}
-			for _, wd := range found {
-				words = addShotWord(words, wd)
+			for col := 0; col < cols; col++ {
+				x0 := col * coreW
+				x1 := min(img.Rect.Dx(), x0+coreW)
+				if x0 >= x1 {
+					continue
+				}
+				crop := image.Rect(max(0, x0-overlap), max(0, y0-overlap), min(img.Rect.Dx(), x1+overlap), min(img.Rect.Dy(), y1+overlap))
+				tile := img.SubImage(crop.Add(r.Min)).(*image.RGBA)
+				core := image.Rect(r.Min.X+x0, r.Min.Y+y0, r.Min.X+x1, r.Min.Y+y1)
+				found := shotWordsIn(readShotWordsPicture(tile, "6"), core)
+				if len(found) == 0 {
+					found = shotWordsIn(readShotWordsPicture(tile, "11"), core)
+				}
+				for _, wd := range found {
+					words = addShotWord(words, wd)
+				}
 			}
 		}
 	}
-	// The panel is one row of labels at the bottom. Read it on its own, without the picture, so the right
-	// side of a large full-screen editor is not lost in a block of picture.
+	// The panel is one row of labels at the bottom. Read it in small slices without the picture, so
+	// buttons with symbols left of them do not confuse the reading of the labels.
 	band := min(70, img.Rect.Dy())
 	if band >= 20 {
 		y0 := img.Rect.Dy() - band
-		for col := 0; col < cols; col++ {
-			x0 := col * coreW
-			x1 := min(img.Rect.Dx(), x0+coreW)
+		const sliceW, gap = 180, 30
+		for x0 := 0; x0 < img.Rect.Dx(); x0 += sliceW {
+			x1 := min(img.Rect.Dx(), x0+sliceW)
 			if x0 >= x1 {
 				continue
 			}
-			crop := image.Rect(max(0, x0-overlap), y0, min(img.Rect.Dx(), x1+overlap), img.Rect.Dy())
+			crop := image.Rect(max(0, x0-gap), y0, min(img.Rect.Dx(), x1+gap), img.Rect.Dy())
 			tile := img.SubImage(crop.Add(r.Min)).(*image.RGBA)
 			core := image.Rect(r.Min.X+x0, r.Min.Y+y0, r.Min.X+x1, r.Min.Y+img.Rect.Dy())
-			for _, wd := range shotWordsIn(readShotWordsPicture(tile, "11"), core) {
+			for _, wd := range shotWordsIn(readShotWordsPicture(tile, "6"), core) {
 				words = addShotWord(words, wd)
 			}
 		}
@@ -548,7 +550,10 @@ func thicknessButtons(d *desktop, editor xproto.Window) []image.Rectangle {
 	}
 	scan := image.Rect(minX, band.Min.Y, maxX, band.Max.Y)
 	img := d.Grab(scan)
-	bg := commonColor(img)
+	er := d.Rect(editor)
+	corner := image.Pt(er.Min.X+4, er.Max.Y-32)
+	bc := d.Grab(image.Rect(corner.X, corner.Y, corner.X+1, corner.Y+1)).RGBAAt(corner.X, corner.Y)
+	bg := color.RGBA{bc.R, bc.G, bc.B, 255}
 	var cols []bool
 	for x := minX; x < maxX; x++ {
 		lit := false
