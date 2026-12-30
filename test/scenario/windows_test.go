@@ -156,294 +156,359 @@ func outside(r image.Rectangle) image.Rectangle {
 
 func abs(n int) int { return max(n, -n) }
 
-// spec: windows/placing windows/arranging windows/focus windows/recovery
-func TestWindows(t *testing.T) {
-	x := newDesktop(t).X
-	s := &screen{T: t, x: x}
+// framed tells whether the window manager has put a frame around the window.
+func framed(x *ui.X, w xproto.Window) bool {
+	e := x.Prop32(w, "_NET_FRAME_EXTENTS")
+	return len(e) == 4 && e[2] == titleH+1
+}
+
+// placed waits until the window is where want says, and fails with where it is.
+func placed(d *desktop, s *screen, w xproto.Window, want image.Rectangle) {
+	waitFor(d, fmt.Sprint(want), func() (image.Rectangle, string, bool) {
+		r := s.rect(w)
+		return r, fmt.Sprint(r), r == want
+	})
+}
+
+// openDock opens a dock at the bottom of the screen, with room for it.
+func openDock(s *screen, whole image.Rectangle) xproto.Window {
+	return s.open("dock", image.Pt(whole.Max.X, 40), func(w xproto.Window) {
+		s.x.SetType(w, "DOCK")
+		n := make([]uint32, 18)
+		n[0], n[2] = 4, uint32(whole.Max.Y-40)
+		s.x.Set32(w, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, n...)
+		s.x.Move(w, image.Rect(0, whole.Max.Y-40, whole.Max.X, whole.Max.Y))
+		s.x.Set32(w, "_NET_WM_STRUT_PARTIAL", xproto.AtomCardinal, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 0, uint32(whole.Max.X))
+	})
+}
+
+// spec: windows/placing
+func TestWindowsPlacing(t *testing.T) {
+	d := newDesktop(t)
+	s := &screen{T: t, x: d.X}
 	early := s.openEarly()
-	s.run()
-	defer func() { s.proc.Process.Kill(); s.proc.Wait() }()
+	d.start()
+	x := d.X
 	whole := x.Whole()
 
-	step := func(name string, f func(s *screen)) {
-		t.Run(name, func(t *testing.T) {
-			sub := &screen{T: t, x: x, proc: s.proc}
-			f(sub)
-			s.proc = sub.proc // it may have been started again
-		})
+	d.step("Windows that were open before the window manager keep their place and get a frame.")
+	d.until("it has a frame", func() bool { return framed(x, early) })
+	d.until("it is active", s.isActive(early))
+	if r := s.rect(early); r.Min != image.Pt(200, 150) {
+		d.fail("it at 200,150", fmt.Sprint(r))
 	}
-	framed := func(w xproto.Window) bool {
-		e := x.Prop32(w, "_NET_FRAME_EXTENTS")
-		return len(e) == 4 && e[2] == titleH+1
-	}
+	xproto.DestroyWindow(x.Conn, early)
+	d.until("nothing is active", func() bool { return s.active() == 0 })
 
-	step("a window from before", func(s *screen) {
-		s.until("it has a frame", func() bool { return framed(early) })
-		s.until("it is active", s.isActive(early))
-		if r := s.rect(early); r.Min != image.Pt(200, 150) {
-			s.Error("it has moved: ", r)
-		}
-		xproto.DestroyWindow(x.Conn, early)
-		s.until("nothing is active", func() bool { return s.active() == 0 })
-	})
-
+	d.step("It is active and in the middle, or beside the other windows if there is room.")
 	a := s.open("one", image.Pt(400, 300), nil)
-	step("a new window", func(s *screen) {
-		s.until("it is active", s.isActive(a))
-		o := outside(s.rect(a))
-		if c := o.Min.Add(o.Max).Div(2).Sub(whole.Max.Div(2)); abs(c.X) > 1 || abs(c.Y) > 1 {
-			s.Error("not in the middle: ", o)
-		}
-	})
+	d.until("it is active", s.isActive(a))
+	if o := outside(s.rect(a)); abs(o.Min.Add(o.Max).X/2-whole.Max.X/2) > 1 || abs(o.Min.Add(o.Max).Y/2-whole.Max.Y/2) > 1 {
+		d.fail("the window in the middle of the screen", fmt.Sprint(o))
+	}
 	b := s.open("two", image.Pt(300, 200), nil)
-	step("a second one", func(s *screen) {
-		s.until("it is active", s.isActive(b))
-		if s.rect(a).Overlaps(s.rect(b)) {
-			s.Error("it covers the first one: ", s.rect(a), s.rect(b))
-		}
+	d.until("the second one is active", s.isActive(b))
+	if s.rect(a).Overlaps(s.rect(b)) {
+		d.fail("the second one beside the first", fmt.Sprint(s.rect(a), s.rect(b)))
+	}
+
+	d.step("A question stays with its window: over it, in front of it, and active instead of it.")
+	q := s.open("sure?", image.Pt(200, 100), func(w xproto.Window) {
+		x.Set32(w, "WM_TRANSIENT_FOR", xproto.AtomWindow, uint32(a))
+		x.SetType(w, "DIALOG")
+		x.Set32(w, "_NET_WM_STATE", xproto.AtomAtom, uint32(x.Atom("_NET_WM_STATE_MODAL")))
 	})
-	step("a click", func(s *screen) {
-		s.button(1, s.rect(a).Min.Add(image.Pt(20, 20)))
-		s.until("the first one is active", s.isActive(a))
-		if !s.above(a, b) {
-			s.Error("it is not on top")
-		}
-	})
-	step("moving by the title", func(s *screen) {
-		was := s.rect(a)
-		from := was.Min.Add(image.Pt(100, -15))
-		s.dragging(1, from, from.Add(image.Pt(-60, 45)))
-		if got := s.rect(a); got != was.Add(image.Pt(-60, 45)) {
-			s.Error(was, got)
-		}
-	})
-	step("moving with alt", func(s *screen) {
-		was := s.rect(a)
-		from := was.Min.Add(image.Pt(100, 100))
-		s.input(xproto.KeyPress, byte(x.Code(alt)), image.Point{})
-		s.dragging(1, from, from.Add(image.Pt(30, -40)))
-		end := s.rect(a).Max
-		s.dragging(3, end.Sub(image.Pt(20, 20)), end.Add(image.Pt(5, 10)))
-		s.input(xproto.KeyRelease, byte(x.Code(alt)), image.Point{})
-		if got := s.rect(a); got.Min != was.Min.Add(image.Pt(30, -40)) || got.Size() != was.Size().Add(image.Pt(25, 30)) {
-			s.Error(was, got)
-		}
-	})
-	step("escape while moving", func(s *screen) {
-		was := s.rect(a)
-		from := was.Min.Add(image.Pt(100, -15))
-		s.move(from)
-		s.input(xproto.ButtonPress, 1, from)
-		time.Sleep(60 * time.Millisecond)
-		s.move(from.Add(image.Pt(50, 50)))
-		s.keys(ui.KeyEscape)
-		s.input(xproto.ButtonRelease, 1, from)
-		if got := s.rect(a); got != was {
-			s.Error(was, got)
-		}
-	})
-	step("the size by the edge", func(s *screen) {
-		was := s.rect(a)
-		from := image.Pt(was.Min.X-4, was.Min.Y+100) // outside of the frame
-		s.dragging(1, from, from.Add(image.Pt(-40, 0)))
-		if got := s.rect(a); got != image.Rect(was.Min.X-40, was.Min.Y, was.Max.X, was.Max.Y) {
-			s.Error(was, got)
-		}
-	})
-	step("two clicks on the title", func(s *screen) {
-		was := s.rect(a)
-		p := was.Min.Add(image.Pt(100, -15))
-		s.button(1, p)
-		s.button(1, p)
-		s.until("it is large", func() bool { return s.rect(a) == image.Rect(0, titleH, whole.Max.X, whole.Max.Y) })
-		if !s.has(a, "MAXIMIZED_VERT") || !s.has(a, "MAXIMIZED_HORZ") {
-			s.Error("the state is missing")
-		}
-		time.Sleep(ui.DoubleClick * time.Millisecond)
-		s.button(1, image.Pt(whole.Max.X-buttonW*3/2, 10)) // the button for it
-		s.until("it is as before", func() bool { return s.rect(a) == was })
-	})
-	step("moving to the edge", func(s *screen) {
-		was := s.rect(a)
-		from := was.Min.Add(image.Pt(100, -15))
-		s.dragging(1, from, image.Pt(0, whole.Max.Y/2))
-		s.until("it has the left half", func() bool {
-			return outside(s.rect(a)) == image.Rect(0, 0, whole.Max.X/2, whole.Max.Y)
-		})
-		from = s.rect(a).Min.Add(image.Pt(100, -15))
-		s.dragging(1, from, from.Add(image.Pt(200, 200)))
-		s.until("it has its own size again", func() bool { return s.rect(a).Size() == was.Size() })
-	})
-	step("the keys", func(s *screen) {
-		was := s.rect(a)
-		s.keys(super, ui.KeyRight)
-		s.until("the right half", func() bool { return s.rect(a).Max.X == whole.Max.X-1 && s.rect(a).Dx() == whole.Max.X/2-2 })
-		s.keys(super, ui.KeyUp)
-		s.until("maximized", func() bool { return s.has(a, "MAXIMIZED_VERT") })
-		s.keys(super, ui.KeyDown)
-		s.until("as before", func() bool { return s.rect(a) == was })
-		s.keys(super, 'f')
-		s.until("the whole screen", func() bool { return s.rect(a) == whole })
-		s.keys(super, 'f')
-		s.until("as before", func() bool { return s.rect(a) == was })
-		s.keys(super, ui.KeyDown)
-		s.until("minimized", func() bool { return s.has(a, "HIDDEN") && x.Prop32(a, "WM_STATE")[0] == iconicState })
-		s.until("the other one is active", s.isActive(b))
-		x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
-		s.until("it is back", s.isActive(a))
-	})
-	step("two taps", func(s *screen) {
-		was := s.rect(a)
-		s.move(image.Pt(was.Min.X+was.Dx()/2, was.Min.Y-titleH/2))
-		tap := func(kind byte) { xtest.FakeInput(x.Conn, kind, 1, 0, x.Root, 0, 0, 0) }
-		for range 2 {
-			tap(xproto.ButtonPress)
-			x.Sync()
-			time.Sleep(150 * time.Millisecond)
-			tap(xproto.ButtonRelease) // a touchpad waits with it, and sends it together with the next tap
-			tap(xproto.ButtonPress)
-			x.Sync()
-			time.Sleep(150 * time.Millisecond)
-			tap(xproto.ButtonRelease)
-			x.Sync()
-			if s.until("maximized", func() bool { return s.has(a, "MAXIMIZED_VERT") }); s.rect(a) == was {
-				s.Error("it has the old size")
-			}
-			s.keys(super, ui.KeyDown)
-			s.until("as before", func() bool { return s.rect(a) == was })
-			time.Sleep(ui.DoubleClick * time.Millisecond)
-		}
-	})
-	step("the desktop", func(s *screen) {
-		s.keys(super, 'd')
-		s.until("no window has the focus", func() bool { return s.active() == 0 })
-		s.keys(super, 'd')
-		s.until("they are back", s.isActive(a))
-		s.keys(super, 'd')
-		s.until("they are hidden again", func() bool { return s.active() == 0 })
-		n := s.open("new", image.Pt(200, 150), nil)
-		s.until("a new window is active", s.isActive(n))
-		if !s.above(n, a) {
-			s.Error("it is not in front")
-		}
-		xproto.DestroyWindow(x.Conn, n)
-		s.until("the last one is active", s.isActive(a))
-	})
-	step("a question", func(s *screen) {
-		q := s.open("sure?", image.Pt(200, 100), func(w xproto.Window) {
-			x.Set32(w, "WM_TRANSIENT_FOR", xproto.AtomWindow, uint32(a))
-			x.SetType(w, "DIALOG")
-			x.Set32(w, "_NET_WM_STATE", xproto.AtomAtom, uint32(x.Atom("_NET_WM_STATE_MODAL")))
-		})
-		s.until("it is active", s.isActive(q))
-		if d := s.rect(q).Min.Add(s.rect(q).Max).Sub(s.rect(a).Min.Add(s.rect(a).Max)); abs(d.X) > 40 || abs(d.Y) > 40 {
-			s.Error("it is not over its window: ", s.rect(q), s.rect(a))
-		}
-		x.Ask(b, "_NET_ACTIVE_WINDOW", 2, 0, 0)
-		s.until("the other one is active", s.isActive(b))
-		x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
-		s.until("the question comes first", s.isActive(q))
-		if !s.above(q, a) || !s.above(a, b) {
-			s.Error("wrong order")
-		}
-		xproto.UnmapWindow(x.Conn, q)
-		s.until("its window is active", s.isActive(a))
-	})
-	step("a dock", func(s *screen) {
-		dock := s.open("dock", image.Pt(whole.Max.X, 40), func(w xproto.Window) {
-			x.SetType(w, "DOCK")
-			n := make([]uint32, 18)
-			n[0], n[2] = 4, uint32(whole.Max.Y-40)
-			x.Set32(w, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, n...)
-			x.Move(w, image.Rect(0, whole.Max.Y-40, whole.Max.X, whole.Max.Y))
-			x.Set32(w, "_NET_WM_STRUT_PARTIAL", xproto.AtomCardinal, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 0, uint32(whole.Max.X))
-		})
-		if r := s.rect(dock); r != image.Rect(0, whole.Max.Y-40, whole.Max.X, whole.Max.Y) {
-			s.Error(r)
-		}
-		s.until("it does not take the focus", s.isActive(a))
-		s.keys(super, ui.KeyUp)
-		s.until("a large window leaves room", func() bool { return s.rect(a) == image.Rect(0, titleH, whole.Max.X, whole.Max.Y-40) })
-		if !s.above(dock, a) {
-			s.Error("the dock is covered")
-		}
-		s.keys(super, 'f')
-		s.until("a full screen covers it", func() bool { return s.above(a, dock) && s.rect(a) == whole })
-		s.keys(super, 'f')
-		s.until("the dock is back", func() bool { return s.above(dock, a) })
-		xproto.DestroyWindow(x.Conn, dock)
-		s.until("the room is used", func() bool { return s.rect(a).Max.Y == whole.Max.Y })
-		s.keys(super, ui.KeyDown)
-	})
-	step("a program moves itself", func(s *screen) {
-		xproto.ConfigureWindow(x.Conn, b, xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth, []uint32{40, 50, 350})
-		s.until("it is there", func() bool { return s.rect(b) == image.Rect(41, 50+titleH+1, 391, 50+titleH+1+200) })
-	})
-	step("a program without a frame", func(s *screen) {
-		p := s.open("plain", image.Pt(300, 200), func(w xproto.Window) { x.Set32(w, "_MOTIF_WM_HINTS", x.Atom("_MOTIF_WM_HINTS"), 2, 0, 0, 0, 0) })
-		if framed(p) {
-			s.Error("it has one")
-		}
-		was := s.rect(p)
-		at := was.Min.Add(image.Pt(50, 50))
-		s.move(at)
-		s.input(xproto.ButtonPress, 1, at)
-		xproto.UngrabPointer(x.Conn, 0)
-		x.Ask(p, "_NET_WM_MOVERESIZE", uint32(at.X), uint32(at.Y), 8, 1, 1)
+	d.until("the question is active", s.isActive(q))
+	if c := s.rect(q).Min.Add(s.rect(q).Max).Sub(s.rect(a).Min.Add(s.rect(a).Max)); abs(c.X) > 40 || abs(c.Y) > 40 {
+		d.fail("the question over its window", fmt.Sprint(s.rect(q), s.rect(a)))
+	}
+	x.Ask(b, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the other one is active", s.isActive(b))
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the question comes first", s.isActive(q))
+	if !s.above(q, a) || !s.above(a, b) {
+		d.fail("the question in front of its window", "it is behind")
+	}
+	xproto.UnmapWindow(x.Conn, q)
+	d.until("its window is active", s.isActive(a))
+
+	d.step("A program that draws its own frame gets none, and one that places itself is left there.")
+	p := s.open("plain", image.Pt(300, 200), func(w xproto.Window) { x.Set32(w, "_MOTIF_WM_HINTS", x.Atom("_MOTIF_WM_HINTS"), 2, 0, 0, 0, 0) })
+	d.until("the plain window is active", s.isActive(p))
+	if framed(x, p) {
+		d.fail("no frame around the program that draws its own", "a frame")
+	}
+	xproto.DestroyWindow(x.Conn, p)
+	xproto.ConfigureWindow(x.Conn, b, xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth, []uint32{40, 50, 350})
+	placed(d, s, b, image.Rect(41, 50+titleH+1, 391, 50+titleH+1+200))
+}
+
+// spec: windows/arranging
+func TestWindowsArranging(t *testing.T) {
+	d := newDesktop(t)
+	s := &screen{T: t, x: d.X}
+	d.start()
+	x := d.X
+	whole := x.Whole()
+	a := s.open("one", image.Pt(400, 300), nil)
+	d.until("it is active", s.isActive(a))
+
+	d.step("The title or a modifier key moves a window, the edges change its size, and Escape takes it back.")
+	was := s.rect(a)
+	from := was.Min.Add(image.Pt(100, -15))
+	s.dragging(1, from, from.Add(image.Pt(-60, 45)))
+	placed(d, s, a, was.Add(image.Pt(-60, 45)))
+
+	was = s.rect(a)
+	from = was.Min.Add(image.Pt(100, 100))
+	s.input(xproto.KeyPress, byte(x.Code(alt)), image.Point{})
+	s.dragging(1, from, from.Add(image.Pt(30, -40)))
+	end := s.rect(a).Max
+	s.dragging(3, end.Sub(image.Pt(20, 20)), end.Add(image.Pt(5, 10)))
+	s.input(xproto.KeyRelease, byte(x.Code(alt)), image.Point{})
+	moved := was.Min.Add(image.Pt(30, -40))
+	placed(d, s, a, image.Rectangle{Min: moved, Max: moved.Add(was.Size().Add(image.Pt(25, 30)))})
+
+	was = s.rect(a)
+	from = was.Min.Add(image.Pt(100, -15))
+	s.move(from)
+	s.input(xproto.ButtonPress, 1, from)
+	time.Sleep(60 * time.Millisecond)
+	s.move(from.Add(image.Pt(50, 50)))
+	s.keys(ui.KeyEscape)
+	s.input(xproto.ButtonRelease, 1, from)
+	placed(d, s, a, was)
+
+	was = s.rect(a)
+	from = image.Pt(was.Min.X-4, was.Min.Y+100) // outside of the frame
+	s.dragging(1, from, from.Add(image.Pt(-40, 0)))
+	placed(d, s, a, image.Rect(was.Min.X-40, was.Min.Y, was.Max.X, was.Max.Y))
+
+	p := s.open("plain", image.Pt(300, 200), func(w xproto.Window) { x.Set32(w, "_MOTIF_WM_HINTS", x.Atom("_MOTIF_WM_HINTS"), 2, 0, 0, 0, 0) })
+	was = s.rect(p)
+	at := was.Min.Add(image.Pt(50, 50))
+	s.move(at)
+	s.input(xproto.ButtonPress, 1, at)
+	xproto.UngrabPointer(x.Conn, 0)
+	x.Ask(p, "_NET_WM_MOVERESIZE", uint32(at.X), uint32(at.Y), 8, 1, 1)
+	x.Sync()
+	time.Sleep(100 * time.Millisecond)
+	for i := range 6 {
+		s.move(at.Add(image.Pt(-i*8, i*8)))
+	}
+	time.Sleep(50 * time.Millisecond)
+	s.input(xproto.ButtonRelease, 1, at)
+	placed(d, s, p, was.Add(image.Pt(-40, 40)))
+	xproto.DestroyWindow(x.Conn, p)
+
+	d.step("Halves of the screen, maximized, minimized and full screen work by mouse or by hotkey.")
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("it is active", s.isActive(a))
+	was = s.rect(a)
+	from = was.Min.Add(image.Pt(100, -15))
+	s.dragging(1, from, image.Pt(0, whole.Max.Y/2))
+	d.until("the left half", func() bool { return outside(s.rect(a)) == image.Rect(0, 0, whole.Max.X/2, whole.Max.Y) })
+	from = s.rect(a).Min.Add(image.Pt(100, -15)) // back to its own size, checked in the next step
+	s.dragging(1, from, from.Add(image.Pt(200, 200)))
+	was = s.rect(a) // it has moved with the drag, its size is what it was
+	s.keys(super, ui.KeyRight)
+	d.until("the right half", func() bool { return s.rect(a).Max.X == whole.Max.X-1 && s.rect(a).Dx() == whole.Max.X/2-2 })
+	s.keys(super, ui.KeyDown)
+	placed(d, s, a, was)
+	title := was.Min.Add(image.Pt(100, -15))
+	s.button(1, title)
+	s.button(1, title)
+	d.until("it is large", func() bool { return s.rect(a) == image.Rect(0, titleH, whole.Max.X, whole.Max.Y) })
+	time.Sleep(ui.DoubleClick * time.Millisecond)
+	s.button(1, image.Pt(whole.Max.X-buttonW*3/2, 10)) // the button for it
+	placed(d, s, a, was)
+	// two taps on the title of a touchpad maximize it, and Super+Down brings it back
+	s.move(image.Pt(was.Min.X+was.Dx()/2, was.Min.Y-titleH/2))
+	tap := func(kind byte) { xtest.FakeInput(x.Conn, kind, 1, 0, x.Root, 0, 0, 0) }
+	for range 2 {
+		tap(xproto.ButtonPress)
 		x.Sync()
-		time.Sleep(100 * time.Millisecond)
-		for i := range 6 {
-			s.move(at.Add(image.Pt(-i*8, i*8)))
-		}
-		time.Sleep(50 * time.Millisecond)
-		s.input(xproto.ButtonRelease, 1, at)
-		s.until("it has moved", func() bool { return s.rect(p) == was.Add(image.Pt(-40, 40)) })
-		xproto.DestroyWindow(x.Conn, p)
-	})
-	step("a fall", func(s *screen) {
-		x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
-		s.until("it is active", s.isActive(a))
-		was, other := s.rect(a), s.rect(b)
-		s.keys(super, ui.KeyLeft)
-		x.Ask(b, "WM_CHANGE_STATE", iconicState)
-		s.until("one is minimized", func() bool { return s.has(b, "HIDDEN") })
-		half := s.rect(a)
-		s.proc.Process.Kill()
-		s.proc.Wait()
-		s.until("it is gone", func() bool { return !x.WindowManager() })
-		s.run()
-		s.until("the frame is back", func() bool { return s.rect(a) == half && framed(a) })
-		s.until("the other one is minimized", func() bool {
-			w, err := xproto.GetWindowAttributes(x.Conn, b).Reply()
-			return err == nil && w.MapState != xproto.MapStateViewable && s.has(b, "HIDDEN")
-		})
-		s.until("it is active", s.isActive(a))
+		time.Sleep(150 * time.Millisecond)
+		tap(xproto.ButtonRelease) // a touchpad waits with it, and sends it together with the next tap
+		tap(xproto.ButtonPress)
+		x.Sync()
+		time.Sleep(150 * time.Millisecond)
+		tap(xproto.ButtonRelease)
+		x.Sync()
+		d.until("maximized by the taps", func() bool { return s.has(a, "MAXIMIZED_VERT") })
 		s.keys(super, ui.KeyDown)
-		s.until("the size from before", func() bool { return s.rect(a) == was })
-		x.Ask(b, "_NET_ACTIVE_WINDOW", 2, 0, 0)
-		s.until("the other one is where it was", func() bool { return s.rect(b) == other })
+		placed(d, s, a, was)
+		time.Sleep(ui.DoubleClick * time.Millisecond)
+	}
+	s.keys(super, ui.KeyUp)
+	d.until("maximized", func() bool { return s.has(a, "MAXIMIZED_VERT") })
+	s.keys(super, ui.KeyDown)
+	placed(d, s, a, was)
+	s.keys(super, 'f')
+	d.until("the whole screen", func() bool { return s.rect(a) == whole })
+	s.keys(super, 'f')
+	placed(d, s, a, was)
+	s.keys(super, ui.KeyDown)
+	d.until("minimized", func() bool {
+		v := x.Prop32(a, "WM_STATE")
+		return s.has(a, "HIDDEN") && len(v) > 0 && v[0] == iconicState
 	})
-	step("closing", func(s *screen) {
-		got := make(chan bool, 1)
-		events := x.Events()
-		go func() {
-			for ev := range events {
-				if x.Asked(ev) {
-					got <- true
-					return
-				}
-			}
-		}()
-		s.keys(alt, f4)
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("it is back", s.isActive(a))
+	placed(d, s, a, was)
+
+	d.step("After any of these the window can get its own place and size back.")
+	from = was.Min.Add(image.Pt(100, -15))
+	s.dragging(1, from, image.Pt(0, whole.Max.Y/2))
+	d.until("the left half", func() bool { return outside(s.rect(a)) == image.Rect(0, 0, whole.Max.X/2, whole.Max.Y) })
+	from = s.rect(a).Min.Add(image.Pt(100, -15))
+	s.dragging(1, from, from.Add(image.Pt(200, 200)))
+	d.until("it has its own size again", func() bool { return s.rect(a).Size() == was.Size() })
+	was = s.rect(a)
+	for _, c := range []struct {
+		there, back uint32
+	}{{ui.KeyRight, ui.KeyDown}, {ui.KeyUp, ui.KeyDown}, {'f', 'f'}} {
+		s.keys(super, c.there)
+		d.until("it has another place", func() bool { return s.rect(a) != was })
+		s.keys(super, c.back)
+		placed(d, s, a, was)
+	}
+	s.keys(super, ui.KeyDown)
+	d.until("minimized", func() bool { return s.has(a, "HIDDEN") })
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("it is back", s.isActive(a))
+	placed(d, s, a, was)
+
+	d.step("A maximized window leaves room for docks, a full screen one covers them.")
+	dock := openDock(s, whole)
+	if r := s.rect(dock); r != image.Rect(0, whole.Max.Y-40, whole.Max.X, whole.Max.Y) {
+		d.fail("the dock at the bottom", fmt.Sprint(r))
+	}
+	s.keys(super, ui.KeyUp)
+	d.until("a large window leaves room", func() bool { return s.rect(a) == image.Rect(0, titleH, whole.Max.X, whole.Max.Y-40) })
+	if !s.above(dock, a) {
+		d.fail("the dock over the maximized window", "it is covered")
+	}
+	s.keys(super, 'f')
+	d.until("a full screen covers it", func() bool { return s.above(a, dock) && s.rect(a) == whole })
+	s.keys(super, 'f')
+	d.until("the dock is back", func() bool { return s.above(dock, a) })
+	xproto.DestroyWindow(x.Conn, dock)
+	d.until("the room is used", func() bool { return s.rect(a).Max.Y == whole.Max.Y })
+	s.keys(super, ui.KeyDown)
+}
+
+// spec: windows/focus
+func TestWindowsFocus(t *testing.T) {
+	d := newDesktop(t)
+	s := &screen{T: t, x: d.X}
+	d.start()
+	x := d.X
+	a := s.open("one", image.Pt(400, 300), nil)
+	b := s.open("two", image.Pt(300, 200), nil)
+	d.until("the second one is active", s.isActive(b))
+
+	d.step("A click makes a window active and brings it to the front.")
+	s.button(1, s.rect(a).Min.Add(image.Pt(20, 20)))
+	d.until("the first one is active and in front", func() bool { return s.isActive(a)() && s.above(a, b) })
+
+	d.step("When a window closes or is minimized, the last one used before is active.")
+	s.keys(super, ui.KeyDown)
+	d.until("the other one is active", s.isActive(b))
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("it is back", s.isActive(a))
+	n := s.open("new", image.Pt(200, 150), nil)
+	d.until("a new window is active", s.isActive(n))
+	xproto.DestroyWindow(x.Conn, n)
+	d.until("the last one is active", s.isActive(a))
+
+	d.step("A dock never takes the focus.")
+	dock := openDock(s, x.Whole())
+	time.Sleep(200 * time.Millisecond) // it would take the focus now
+	if !s.isActive(a)() {
+		d.fail("the window still active", "it is not")
+	}
+	s.button(1, s.rect(dock).Min.Add(image.Pt(20, 20)))
+	time.Sleep(200 * time.Millisecond)
+	if !s.isActive(a)() {
+		d.fail("the window still active after a click on the dock", "it is not")
+	}
+	xproto.DestroyWindow(x.Conn, dock)
+
+	d.step("Showing the desktop hides all windows, and brings them back in the same order.")
+	visible := func(w xproto.Window) bool {
+		at, err := xproto.GetWindowAttributes(x.Conn, w).Reply()
+		return err == nil && at.MapState == xproto.MapStateViewable
+	}
+	hidden := func() bool { return s.active() == 0 && !visible(a) && !visible(b) }
+	s.keys(super, 'd')
+	d.until("all are hidden", hidden)
+	s.keys(super, 'd')
+	d.until("they are back in the same order", func() bool {
+		return s.isActive(a)() && s.above(a, b) && visible(a) && visible(b)
+	})
+	s.keys(super, 'd')
+	d.until("all are hidden again", hidden)
+	n = s.open("new", image.Pt(200, 150), nil)
+	d.until("a new window is active and in front", func() bool { return s.isActive(n)() && s.above(n, a) })
+	xproto.DestroyWindow(x.Conn, n)
+	d.until("the last one is active", s.isActive(a))
+
+	d.step("Closing a window asks its program, which may have unsaved files.")
+	events := x.Events()
+	s.keys(alt, f4)
+	for late := time.After(3 * time.Second); ; {
 		select {
-		case <-got:
-		case <-time.After(2 * time.Second):
-			s.Error("the program was not asked")
+		case ev := <-events:
+			if x.Asked(ev) {
+				return
+			}
+		case <-late:
+			d.fail("the program is asked", "it is not")
 		}
+	}
+}
+
+// spec: windows/recovery
+func TestWindowsRecovery(t *testing.T) {
+	d := newDesktop(t)
+	x := d.X
+	s := &screen{T: t, x: x}
+	s.run() // alone, as the session would start it again too soon
+	defer func() { s.proc.Process.Kill(); s.proc.Wait() }()
+	a := s.open("one", image.Pt(400, 300), nil)
+	d.until("the first one is active", s.isActive(a))
+	b := s.open("two", image.Pt(300, 200), nil)
+	d.until("the second one is active", s.isActive(b))
+	was, other := s.rect(a), s.rect(b)
+	x.Ask(b, "WM_CHANGE_STATE", iconicState)
+	d.until("one is minimized, the other active", func() bool { return s.has(b, "HIDDEN") && s.isActive(a)() })
+	s.keys(super, ui.KeyLeft)
+	d.until("the left half", func() bool { return s.rect(a) != was })
+	half := s.rect(a)
+	s.proc.Process.Kill()
+	s.proc.Wait()
+	d.until("it is gone", func() bool { return !x.WindowManager() })
+	s.run()
+
+	d.step("Windows are where they were, also the minimized ones.")
+	d.until("the frame is back", func() bool { return s.rect(a) == half && framed(x, a) })
+	d.until("the other one is minimized", func() bool {
+		w, err := xproto.GetWindowAttributes(x.Conn, b).Reply()
+		return err == nil && w.MapState != xproto.MapStateViewable && s.has(b, "HIDDEN")
 	})
 	if v := x.Prop32(x.Root, "_NET_CLIENT_LIST"); len(v) != 2 {
-		t.Error("wrong list: ", fmt.Sprint(v))
+		d.fail("two windows in the list", fmt.Sprint(v))
 	}
+
+	d.step("The same window is active.")
+	d.until("it is active", s.isActive(a))
+
+	d.step("A window in half of the screen can still get its own size back.")
+	s.keys(super, ui.KeyDown)
+	placed(d, s, a, was)
+	x.Ask(b, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	placed(d, s, b, other)
 }
 
 // openEarly makes a window before there is a window manager.

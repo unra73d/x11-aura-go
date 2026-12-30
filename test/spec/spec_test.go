@@ -26,9 +26,6 @@ const (
 
 var heading = regexp.MustCompile(`^## ([a-z][a-z0-9-]*): \S`)
 
-// older areas have scenarios from before a step was called like its case. Take one out when its scenario is changed.
-var older = map[string]bool{"windows": true}
-
 // requirement is one of an area, with its cases.
 type requirement struct {
 	id    string
@@ -181,9 +178,6 @@ func TestSpecs(t *testing.T) {
 				t.Errorf("%s has no scenario", r.id)
 				continue
 			}
-			if area, _, _ := strings.Cut(r.id, "/"); older[area] {
-				continue
-			}
 			for _, c := range r.cases {
 				if !strings.HasSuffix(c, "(manual)") && !stepped[r.id+" "+plain(c)] {
 					t.Errorf("%s has no step for: %s", r.id, c)
@@ -193,7 +187,6 @@ func TestSpecs(t *testing.T) {
 	}
 	for _, s := range tests {
 		var cases []string
-		old := false
 		for _, id := range s.ids {
 			if known[id] == nil {
 				t.Errorf("%s covers %s, which is not in the specs", s.name, id)
@@ -201,11 +194,9 @@ func TestSpecs(t *testing.T) {
 			for _, c := range known[id] {
 				cases = append(cases, plain(c))
 			}
-			area, _, _ := strings.Cut(id, "/")
-			old = old || older[area]
 		}
 		for _, step := range s.steps {
-			if !old && !slices.Contains(cases, plain(step)) {
+			if !slices.Contains(cases, plain(step)) {
 				t.Errorf("%s has a step that is no case of its requirements: %s", s.name, step)
 			}
 		}
