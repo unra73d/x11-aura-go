@@ -2,7 +2,7 @@ package dock
 
 import (
 	"image"
-	"math"
+	"image/color"
 	"slices"
 	"time"
 
@@ -120,36 +120,36 @@ func crossOf(c image.Rectangle) image.Rectangle {
 	return image.Rect(c.Max.X-thumbTitle, c.Min.Y, c.Max.X, c.Min.Y+thumbTitle)
 }
 
+const iconClose = `<path d="M6 6l12 12M18 6L6 18"/>`
+
 func (d *Dock) drawPreview() {
-	p := d.preview
-	img := image.NewRGBA(image.Rect(0, 0, p.rect.Dx(), p.rect.Dy()))
+	pr, p := d.preview, d.paint
+	img := image.NewRGBA(image.Rect(0, 0, pr.rect.Dx(), pr.rect.Dy()))
 	bg := d.cfg.Background
-	bg.A = 0xf0
-	ui.Bordered(img, img.Rect, 10, bg, d.cfg.Text)
-	for i, c := range p.cells {
-		w := p.wins[i]
-		if i == p.hover {
-			ui.RoundRect(img, c.Inset(-3), 6, d.cfg.Highlight)
+	bg.A = max(bg.A, 0xf0)
+	p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	for i, c := range pr.cells {
+		w := pr.wins[i]
+		if i == pr.hover {
+			p.Card(img, c, ui.CardStyle{Fill: bg, Hover: true})
 		}
 		title := d.x.Title(w)
 		if title == "" {
-			title = p.item.name
+			title = pr.item.name
 		}
 		mid := c.Min.Y + thumbTitle/2 - 1
 		x := c.Min.X + 4
 		if w == d.active {
-			ui.RoundRect(img, image.Rect(x, mid-3, x+6, mid+3), 3, d.cfg.Accent)
+			p.RowMark(img, image.Rect(x, c.Min.Y, x+3, c.Min.Y+thumbTitle), p.Accent)
 			x += 12
 		}
-		d.thin.Left(img, d.thin.Clip(title, 13, c.Max.X-thumbTitle-x-4), x, mid, 13, d.cfg.Text)
-		if i == p.hover {
-			x := crossOf(c)
-			col := d.cfg.Text
-			if p.cross {
-				ui.RoundRect(img, x.Inset(3), 5, d.cfg.Highlight)
+		p.LabelIn(img, image.Rect(x, mid-9, c.Max.X-thumbTitle-4, mid+9), title, ui.Small, ui.Left, color.NRGBA{})
+		if i == pr.hover {
+			col := p.Text
+			if pr.cross {
 				col = ui.Red
 			}
-			shape(img, x.Inset(8), col, func(x, y float64) bool { return math.Abs(x-y) < .12 || math.Abs(1-x-y) < .12 })
+			p.IconButton(img, crossOf(c), iconClose, ui.IconButtonStyle{Color: col, On: pr.cross}, nil)
 		}
 		area := image.Rect(c.Min.X, c.Min.Y+thumbTitle, c.Max.X, c.Max.Y)
 		if shot := d.thumbs[w]; shot != nil {
@@ -157,7 +157,7 @@ func (d *Dock) drawPreview() {
 			ui.DrawIcon(img, shot, image.Rectangle{Min: at, Max: at.Add(shot.Rect.Size())})
 		} else {
 			at := area.Min.Add(area.Size().Sub(image.Pt(d.cfg.IconSize, d.cfg.IconSize)).Div(2))
-			ui.DrawIcon(img, p.item.icon, image.Rectangle{Min: at, Max: at.Add(image.Pt(d.cfg.IconSize, d.cfg.IconSize))})
+			ui.DrawIcon(img, pr.item.icon, image.Rectangle{Min: at, Max: at.Add(image.Pt(d.cfg.IconSize, d.cfg.IconSize))})
 		}
 	}
 	d.x.Put(d.previewWin, d.previewGC, img)

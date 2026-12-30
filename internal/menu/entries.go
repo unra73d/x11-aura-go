@@ -13,6 +13,7 @@ type entry struct {
 	label   string
 	confirm string // asked with a second click, if not empty
 	mark    bool
+	check   bool // keeps room for a mark when it is off
 	danger  bool
 	run     func(t xproto.Timestamp) error
 }
@@ -67,7 +68,7 @@ func windowEntries(x *ui.X) []entry {
 			on = on && x.HasAtom(w, "_NET_WM_STATE", n)
 			data[i+1] = uint32(x.Atom(n))
 		}
-		return entry{label: label, mark: on, run: func(xproto.Timestamp) error { x.Ask(w, "_NET_WM_STATE", data...); return nil }}
+		return entry{label: label, mark: on, check: true, run: func(xproto.Timestamp) error { x.Ask(w, "_NET_WM_STATE", data...); return nil }}
 	}
 	const iconic = 3
 	return []entry{
@@ -95,7 +96,7 @@ func listEntries(x *ui.X) (list []entry) {
 		if title == "" {
 			title = "?"
 		}
-		list = append(list, entry{label: title, mark: w == active, run: func(t xproto.Timestamp) error {
+		list = append(list, entry{label: title, mark: w == active, check: true, run: func(t xproto.Timestamp) error {
 			x.Ask(w, "_NET_ACTIVE_WINDOW", 2, uint32(t), 0)
 			return nil
 		}})

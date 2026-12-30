@@ -67,6 +67,7 @@ const (
 	ProgressHeight = 6
 	ProgressRadius = 3
 	ScrollRadius   = 2
+	TipPad         = 8
 )
 
 const (

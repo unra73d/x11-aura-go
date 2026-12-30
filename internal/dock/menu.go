@@ -14,12 +14,6 @@ import (
 )
 
 const (
-	menuPx     = 14
-	hintPx     = 11
-	menuPad    = 6
-	menuRow    = 26
-	menuSep    = 9
-	menuIndent = 22
 	maxWindows = 20
 	escapeKey  = 9 // the same keycode on every Linux X server
 )
@@ -32,6 +26,7 @@ type entry struct {
 	label  string
 	hint   string // shown on the right
 	mark   bool
+	check  bool // keeps room for a mark when it is off
 	dim    bool
 	danger bool
 	run    func(t uint32) // t is the X time of the click
@@ -41,8 +36,9 @@ type Menu struct {
 	item    *Item
 	prompt  *Prompt // replaces the entries when set
 	entries []entry
-	rect    image.Rectangle // on the screen
-	hover   int
+	rect    image.Rectangle // the box on the screen
+	ui      *ui.Menu
+	t       uint32
 	armed   bool // the button was pressed inside the menu
 }
 
@@ -77,7 +73,7 @@ func (d *Dock) menuEntries(it *Item) (list []entry) {
 		if title == "" {
 			title = it.name
 		}
-		wins = append(wins, entry{label: title, mark: w == d.active,
+		wins = append(wins, entry{label: title, mark: w == d.active, check: true,
 			run: func(t uint32) { d.activate(w, xproto.Timestamp(t)) }})
 	}
 	section(wins)
@@ -143,13 +139,6 @@ func (d *Dock) commandEntries(it *Item) (list []entry) {
 	return list
 }
 
-func (e entry) height() int {
-	if e.label == "" {
-		return menuSep
-	}
-	return menuRow
-}
-
 func (d *Dock) indexOf(it *Item) int { return slices.Index(d.items, it) }
 
 func (d *Dock) openMenu(i int, t xproto.Timestamp) {
@@ -165,22 +154,39 @@ func (d *Dock) showEntries(i int, list []entry, t xproto.Timestamp) {
 		return
 	}
 	w, h := d.layoutMenu(list)
-	d.showMenu(&Menu{item: d.items[i], entries: list, hover: -1, rect: d.beside(i, w, h)}, t)
+	d.showMenu(&Menu{item: d.items[i], entries: list, rect: d.beside(i, w, h)}, t)
 }
 
 // layoutMenu shortens long labels and returns the size of the menu.
 func (d *Dock) layoutMenu(list []entry) (w, h int) {
-	w, h = 120, 2*menuPad
 	for j := range list {
-		list[j].label = d.fonts.Clip(list[j].label, menuPx, d.screen.Dx()/4)
-		lw := d.fonts.Width(list[j].label, menuPx) + menuIndent + 2*menuPad + 8
-		if list[j].hint != "" {
-			lw += d.fonts.Width(list[j].hint, hintPx) + 16
-		}
-		w = max(w, lw)
-		h += list[j].height()
+		list[j].label = d.paint.ClipText(list[j].label, ui.Small, d.screen.Dx()/4)
 	}
-	return w, h
+	s := d.menuUI(&Menu{entries: list}).Size(d.paint)
+	return s.X, s.Y
+}
+
+// menuUI turns the entries into the shared menu, which closes this one when it acts.
+func (d *Dock) menuUI(m *Menu) *ui.Menu {
+	items := make([]ui.MenuItem, len(m.entries))
+	for i, e := range m.entries {
+		if e.label == "" {
+			continue
+		}
+		it := ui.MenuItem{Label: e.label, Key: e.hint, Danger: e.danger, Off: e.dim || e.run == nil}
+		switch {
+		case e.mark:
+			it.Mark = ui.MarkOn
+		case e.check:
+			it.Mark = ui.MarkOff
+		}
+		if e.run != nil {
+			run := e.run
+			it.Do = func() { run(m.t) }
+		}
+		items[i] = it
+	}
+	return ui.NewMenu(image.Point{}, items, func() { d.closeMenu() })
 }
 
 // updateMenu rebuilds the open menu. The top edge stays put if the screen has room.
@@ -233,8 +239,10 @@ func (d *Dock) setMenuEntries(list []entry) {
 	}
 	at.X = max(s.Min.X, min(at.X, s.Max.X-w))
 	m.entries, m.rect = list, image.Rect(at.X, at.Y, at.X+w, at.Y+h)
-	m.hover, m.armed = -1, false // whatever was under the pointer may have moved
-	d.x.Move(d.menuWin, m.rect)
+	m.ui = d.menuUI(m)
+	m.armed = false // whatever was under the pointer may have moved
+	d.paint.Leave()
+	d.x.Move(d.menuWin, m.rect.Inset(-1))
 	d.drawMenu()
 }
 
@@ -243,7 +251,17 @@ func (d *Dock) showMenu(m *Menu, t xproto.Timestamp) {
 	d.closePopup()
 	d.setHover(-1)
 	d.closePreview()
-	d.x.Move(d.menuWin, m.rect)
+	m.t = uint32(t)
+	if m.prompt == nil {
+		m.ui = d.menuUI(m)
+	} else {
+		m.ui = nil
+	}
+	rect := m.rect
+	if m.prompt == nil {
+		rect = rect.Inset(-1)
+	}
+	d.x.Move(d.menuWin, rect)
 	xproto.ConfigureWindow(d.x.Conn, d.menuWin, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
 	xproto.MapWindow(d.x.Conn, d.menuWin)
 	g, err := xproto.GrabPointer(d.x.Conn, false, d.menuWin,
@@ -271,6 +289,7 @@ func (d *Dock) closeMenu() {
 		widget.Shared().MenuOpen(it.wgt.copy, st, false, nil)
 	}
 	d.menu = nil
+	d.paint.Leave()
 	xproto.UngrabKeyboard(d.x.Conn, 0)
 	xproto.UngrabPointer(d.x.Conn, 0)
 	xproto.UnmapWindow(d.x.Conn, d.menuWin)
@@ -300,63 +319,23 @@ func (d *Dock) shoot(e xproto.KeyPressEvent) bool {
 
 func (d *Dock) drawMenu() {
 	m := d.menu
-	img := image.NewRGBA(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
-	bg := d.cfg.Background
-	bg.A = 0xf0
-	ui.Bordered(img, img.Rect, 8, bg, d.cfg.Text)
 	if m.prompt != nil {
+		img := image.NewRGBA(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
+		bg := d.cfg.Background
+		bg.A = max(bg.A, 0xf0)
+		d.paint.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
 		d.drawPrompt(img)
 		d.x.Put(d.menuWin, d.menuGC, img)
 		return
 	}
-	y := menuPad
-	for i, e := range m.entries {
-		row := image.Rect(menuPad, y, img.Rect.Dx()-menuPad, y+e.height())
-		y = row.Max.Y
-		if e.label == "" {
-			mid := row.Min.Y + menuSep/2
-			ui.RoundRect(img, image.Rect(row.Min.X+4, mid, row.Max.X-4, mid+1), 0, d.cfg.Highlight)
-			continue
-		}
-		if i == m.hover {
-			ui.RoundRect(img, row, 5, d.cfg.Highlight)
-		}
-		cy := (row.Min.Y + row.Max.Y) / 2
-		if e.mark {
-			ui.RoundRect(img, image.Rect(row.Min.X+7, cy-3, row.Min.X+13, cy+3), 3, d.cfg.Accent)
-		}
-		col := d.cfg.Text
-		if e.dim {
-			col.A = 0x90
-		}
-		if e.danger {
-			col = ui.Red
-		}
-		d.fonts.Left(img, e.label, row.Min.X+menuIndent, cy, menuPx, col)
-		if e.hint != "" {
-			col.A = 0x90
-			d.fonts.Left(img, e.hint, row.Max.X-8-d.fonts.Width(e.hint, hintPx), cy, hintPx, col)
-		}
+	img := d.paint.Begin(image.Pt(m.rect.Dx()+2, m.rect.Dy()+2))
+	old := d.paint.Background.A
+	if old < 0xf0 {
+		d.paint.Background.A = 0xf0
 	}
+	m.ui.DrawAt(d.paint, img, image.Rect(1, 1, 1+m.rect.Dx(), 1+m.rect.Dy()))
+	d.paint.Background.A = old
 	d.x.Put(d.menuWin, d.menuGC, img)
-}
-
-// at returns the entry under a point relative to the menu, or -1.
-func (m *Menu) at(x, y int16) int {
-	if int(x) < 0 || int(x) >= m.rect.Dx() {
-		return -1
-	}
-	top := menuPad
-	for i, e := range m.entries {
-		if int(y) >= top && int(y) < top+e.height() {
-			if e.run == nil {
-				return -1
-			}
-			return i
-		}
-		top += e.height()
-	}
-	return -1
 }
 
 // menuEvent handles input while the menu holds the pointer; it reports whether ev was used.
@@ -370,21 +349,23 @@ func (d *Dock) menuEvent(ev any) bool {
 		if e.Event != d.menuWin {
 			return true
 		}
-		if i := m.at(e.EventX, e.EventY); i != m.hover {
-			m.hover = i
+		if m.prompt == nil && d.paint.Point(e.EventX, e.EventY) {
 			d.drawMenu()
 		}
 	case xproto.ButtonPressEvent:
 		p := image.Pt(int(e.EventX), int(e.EventY))
-		m.armed = p.In(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
+		r := image.Rect(0, 0, m.rect.Dx(), m.rect.Dy())
+		if m.prompt == nil {
+			r = r.Inset(-1)
+		}
+		m.armed = p.In(r)
 		if !m.armed {
 			d.closeMenu()
 		}
 	case xproto.ButtonReleaseEvent:
-		if i := m.at(e.EventX, e.EventY); m.armed && i >= 0 && e.Detail == 1 {
-			run := m.entries[i].run
-			d.closeMenu()
-			run(uint32(e.Time))
+		if m.prompt == nil && m.armed && e.Detail == 1 {
+			m.t = uint32(e.Time)
+			d.paint.Click(e.EventX, e.EventY)
 		}
 	case xproto.KeyPressEvent:
 		if e.Detail == escapeKey {
@@ -393,6 +374,11 @@ func (d *Dock) menuEvent(ev any) bool {
 			d.closeMenu()
 		} else if m.prompt != nil {
 			d.promptKey(e)
+		} else {
+			m.t = uint32(e.Time)
+			if m.ui.Key(d.x.Key(e)) && d.menu == m {
+				d.drawMenu()
+			}
 		}
 	case xproto.SelectionNotifyEvent:
 		d.paste()

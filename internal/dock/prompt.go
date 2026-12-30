@@ -2,6 +2,7 @@ package dock
 
 import (
 	"image"
+	"image/color"
 	"strings"
 
 	"github.com/jezek/xgb/xproto"
@@ -29,7 +30,7 @@ func (d *Dock) openWidgetAsk(it *Item, a *widget.Ask) {
 		d.closeMenu()
 	}
 	p := &Prompt{ask: a, show: !a.Secret}
-	d.showMenu(&Menu{item: it, prompt: p, hover: -1, rect: d.beside(i, promptW, promptH)}, 0)
+	d.showMenu(&Menu{item: it, prompt: p, rect: d.beside(i, promptW, promptH)}, 0)
 	if d.menu != nil && d.menu.prompt != p {
 		// the menu could not take the pointer
 		return
@@ -44,9 +45,9 @@ func (p *Prompt) clear() {
 }
 
 func (d *Dock) drawPrompt(img *image.RGBA) {
-	p, w := d.menu.prompt, img.Rect.Dx()
+	pr, p, w := d.menu.prompt, d.paint, img.Rect.Dx()
 	const pad = 12
-	a := p.ask
+	a := pr.ask
 	title := "Text"
 	action := "OK"
 	if a != nil {
@@ -59,34 +60,26 @@ func (d *Dock) drawPrompt(img *image.RGBA) {
 			action = "OK"
 		}
 	}
-	d.fonts.Left(img, d.fonts.Clip(title, menuPx, w-2*pad-36), pad, 18, menuPx, d.cfg.Text)
+	p.LabelIn(img, image.Rect(pad, 8, w-pad-36, 28), title, ui.Title, ui.Left, color.NRGBA{})
 	lang := d.x.LayoutName(d.group)
-	d.fonts.Left(img, lang, w-pad-d.fonts.Width(lang, 12), 18, 12, d.cfg.Accent)
+	p.LabelIn(img, image.Rect(w-pad-60, 8, w-pad, 28), lang, ui.Hint, ui.Right, p.Accent)
 
-	field := image.Rect(pad, 34, w-pad, 62)
-	ui.RoundRect(img, field, 5, d.cfg.Highlight)
-	text := string(p.text)
-	if a != nil && a.Secret && !p.show {
-		text = strings.Repeat("•", len(p.text))
+	text := string(pr.text)
+	if a != nil && a.Secret && !pr.show {
+		text = strings.Repeat("•", len(pr.text))
 	}
-	for d.fonts.Width(text, menuPx) > field.Dx()-20 { // keep the end visible
-		text = string([]rune(text)[1:])
-	}
-	d.fonts.Left(img, text, field.Min.X+8, 48, menuPx, d.cfg.Text)
-	x := field.Min.X + 9 + d.fonts.Width(text, menuPx)
-	ui.RoundRect(img, image.Rect(x, 40, x+2, 56), 0, d.cfg.Accent)
+	f := ui.NewField(text)
+	p.FieldBox(img, image.Rect(pad, 34, w-pad, 34+ui.ControlHeight), &f, "", true, nil)
 
 	hint := "Enter: " + action + "   Esc: cancel"
 	if a != nil && a.Secret {
 		hint = "Enter: " + action + "   Tab: show   Esc: cancel"
 	}
-	c := d.cfg.Text
-	c.A = 0x90
-	if p.err != "" {
-		hint = p.err
-		c = ui.Red
+	c := color.NRGBA{}
+	if pr.err != "" {
+		hint, c = pr.err, ui.Red
 	}
-	d.fonts.Left(img, d.fonts.Clip(hint, 11, w-2*pad), pad, 79, 11, c)
+	p.LabelIn(img, image.Rect(pad, 70, w-pad, 90), hint, ui.Hint, ui.Left, c)
 }
 
 func (d *Dock) promptKey(e xproto.KeyPressEvent) {

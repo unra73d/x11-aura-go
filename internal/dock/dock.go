@@ -54,7 +54,8 @@ type Dock struct {
 	gc, tipGC, menuGC       xproto.Gcontext
 	screen                  image.Rectangle
 	w, h                    int
-	fonts, thin             *ui.Fonts // bold and regular
+	paint                   *ui.Paint
+	fonts                   *ui.Fonts // bold
 
 	items   []*Item
 	clients map[xproto.Window]*client
@@ -142,7 +143,8 @@ func newDock(p *part.Part, cfg *Config, path string) (*Dock, error) {
 func (d *Dock) apply() {
 	d.closePopup()
 	d.closeMenu()
-	d.fonts, d.thin = ui.OpenFonts(d.cfg.Font, true), ui.OpenFonts(d.cfg.Font, false)
+	d.paint = ui.NewPaint(d.cfg.Theme)
+	d.fonts = d.paint.Bold
 	host := widget.Shared()
 	host.Reload()
 	host.SetFont(d.cfg.Font)
@@ -634,14 +636,14 @@ func (d *Dock) setHover(i int) {
 }
 
 func (d *Dock) showTip(text string, i int) {
-	const px, pad = 14, 8
-	text = d.fonts.Clip(text, px, d.screen.Dx()/3)
-	w, h := d.fonts.Width(text, px)+2*pad, px+2*pad
+	p := d.paint
+	text = p.ClipText(text, ui.Body, d.screen.Dx()/3)
+	w, h := p.TextWidth(text, ui.Body)+2*ui.TipPad, p.LabelLineHeight(ui.Body)+2*ui.TipPad
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	bg := d.cfg.Background
-	bg.A = 0xe6
-	ui.RoundRect(img, img.Rect, 6, bg)
-	d.fonts.Center(img, text, w/2, h/2, px, w, d.cfg.Text)
+	bg.A = max(bg.A, 0xe6)
+	p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	p.LabelIn(img, img.Rect, text, ui.Body, ui.Center, ui.Fade(p.Text, 0xff))
 
 	d.x.Move(d.tip, d.beside(i, w, h))
 	xproto.ConfigureWindow(d.x.Conn, d.tip, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})

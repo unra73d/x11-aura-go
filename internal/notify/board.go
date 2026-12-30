@@ -20,11 +20,8 @@ const (
 	pad      = 12
 	gap      = 10
 	iconSize = 40
-	titlePx  = 15
-	bodyPx   = 13
 	bodyRow  = 18
 	bodyMax  = 6
-	buttonH  = 28
 )
 
 // card is a note on the screen.
@@ -37,7 +34,7 @@ type card struct {
 	title   string
 	lines   []string
 	buttons []image.Rectangle
-	hover   int       // a button, or -1
+	paint   *ui.Paint
 	inside  bool      // the pointer is on it
 	end     time.Time // zero if it stays
 	left    time.Duration
@@ -47,17 +44,17 @@ type card struct {
 
 // board holds all notes. Everything here runs in the main loop.
 type board struct {
-	x          *ui.X
-	cfg        *Config
-	bold, thin *ui.Fonts
-	cards      []*card
-	waiting    []*note
-	timer      *time.Timer
-	pulse      *time.Timer // moves the light
-	canGlow    bool
-	posts      chan func(*board)
-	closed     func(id, reason uint32)
-	invoked    func(id uint32, key string)
+	x        *ui.X
+	cfg      *Config
+	controls *ui.Paint
+	cards    []*card
+	waiting  []*note
+	timer    *time.Timer
+	pulse    *time.Timer // moves the light
+	canGlow  bool
+	posts    chan func(*board)
+	closed   func(id, reason uint32)
+	invoked  func(id uint32, key string)
 }
 
 func newBoard(p *part.Part, cfg *Config) (*board, error) {
@@ -79,8 +76,9 @@ func newBoard(p *part.Part, cfg *Config) (*board, error) {
 
 func (b *board) setConfig(cfg *Config) {
 	b.cfg = cfg
-	b.bold, b.thin = ui.OpenFonts(cfg.Font, true), ui.OpenFonts(cfg.Font, false)
+	b.controls = ui.NewPaint(cfg.Theme)
 	for _, c := range b.cards {
+		c.paint = ui.NewPaint(cfg.Theme)
 		b.layout(c)
 	}
 	b.place()
@@ -109,7 +107,7 @@ func (b *board) add(n *note) {
 		}
 		return
 	}
-	c := &card{note: n}
+	c := &card{note: n, paint: ui.NewPaint(b.cfg.Theme)}
 	c.win, c.gc = b.x.Window("aura-notify", true, xproto.EventMaskExposure|xproto.EventMaskEnterWindow|
 		xproto.EventMaskLeaveWindow|xproto.EventMaskPointerMotion|
 		xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease) // without the press, the release would go to the window manager
@@ -120,7 +118,8 @@ func (b *board) add(n *note) {
 
 // show lays out a new or changed card and starts its time.
 func (b *board) show(c *card) {
-	c.hover, c.end, c.left = -1, time.Time{}, 0
+	c.paint.Leave()
+	c.end, c.left = time.Time{}, 0
 	c.icon = b.noteIcon(c.note)
 	b.layout(c)
 	if c.timeout >= 0 {
@@ -155,13 +154,13 @@ func (b *board) noteIcon(n *note) *image.RGBA {
 	if name == "" {
 		name = n.summary
 	}
-	return ui.LetterIcon(b.bold, name, iconSize)
+	return ui.LetterIcon(b.controls.Bold, name, iconSize)
 }
 
 func (b *board) layout(c *card) {
 	textW := cardW - iconSize - 3*pad
-	c.title = b.bold.Clip(c.summary, titlePx, textW)
-	c.lines = b.thin.Wrap(c.body, bodyPx, textW, bodyMax)
+	c.title = b.controls.ClipText(c.summary, ui.Title, textW)
+	c.lines = b.controls.WrapText(c.body, ui.Small, textW, bodyMax)
 	c.h = max(iconSize, 22+len(c.lines)*bodyRow) + 2*pad
 	if c.level >= 0 {
 		c.h = max(c.h, pad+22+len(c.lines)*bodyRow+pad+pad)
@@ -171,9 +170,9 @@ func (b *board) layout(c *card) {
 		w := (cardW - 2*pad - (n-1)*6) / n
 		for i := range n {
 			x := pad + i*(w+6)
-			c.buttons = append(c.buttons, image.Rect(x, c.h, x+w, c.h+buttonH))
+			c.buttons = append(c.buttons, image.Rect(x, c.h, x+w, c.h+ui.ButtonHeight))
 		}
-		c.h += buttonH + pad
+		c.h += ui.ButtonHeight + pad
 	}
 }
 
@@ -224,15 +223,15 @@ func (b *board) place() {
 }
 
 func (b *board) draw(c *card) {
-	img := image.NewRGBA(image.Rect(0, 0, cardW, c.h))
+	p := c.paint
+	img := p.Begin(image.Pt(cardW, c.h))
 	bg := b.cfg.Background
 	bg.A = max(bg.A, 0xe6)
 	if c.critical {
-		ui.RoundRect(img, img.Rect, 12, color.NRGBA{R: 0xe5, G: 0x48, B: 0x4d, A: 0xff})
 		bg.A = 0xff
-		ui.RoundRect(img, img.Rect.Inset(2), 10, bg)
+		p.Card(img, img.Rect.Inset(3), ui.CardStyle{Fill: bg, Accent: ui.Red})
 	} else {
-		ui.Bordered(img, img.Rect, 12, bg, b.cfg.Text)
+		p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
 	}
 	ui.DrawIcon(img, c.icon, image.Rect(pad, pad, pad+iconSize, pad+iconSize))
 	x := 2*pad + iconSize
@@ -240,26 +239,18 @@ func (b *board) draw(c *card) {
 	if len(c.lines) == 0 {
 		top = pad + iconSize/2
 	}
-	b.bold.Left(img, c.title, x, top, titlePx, b.cfg.Text)
-	dim := b.cfg.Text
-	dim.A = 0xd0
+	p.LabelIn(img, image.Rect(x, top-9, cardW-pad, top+9), c.title, ui.Title, ui.Left, color.NRGBA{})
 	for i, l := range c.lines {
-		b.thin.Left(img, l, x, pad+31+i*bodyRow, bodyPx, dim)
+		y := pad + 31 + i*bodyRow
+		p.LabelIn(img, image.Rect(x, y-9, cardW-pad, y+9), l, ui.Small, ui.Left, color.NRGBA{})
 	}
 	if c.level >= 0 {
 		bar := image.Rect(x, pad+28+len(c.lines)*bodyRow, cardW-pad, pad+34+len(c.lines)*bodyRow)
-		ui.RoundRect(img, bar, 3, b.cfg.Highlight)
-		bar.Max.X = bar.Min.X + bar.Dx()*c.level/100
-		ui.RoundRect(img, bar, 3, b.cfg.Accent)
+		p.ProgressBar(img, bar, float64(c.level)/100)
 	}
 	for i, r := range c.buttons {
-		h := b.cfg.Highlight
-		if i != c.hover {
-			h.A /= 2
-		}
-		ui.RoundRect(img, r, 6, h)
-		b.bold.Center(img, b.bold.Clip(c.actions[i].label, bodyPx, r.Dx()-12), (r.Min.X+r.Max.X)/2,
-			(r.Min.Y+r.Max.Y)/2, bodyPx, r.Dx(), b.cfg.Text)
+		key := c.actions[i].key
+		p.ButtonAs(img, r, c.actions[i].label, ui.ButtonStyle{}, func() { b.invoked(c.id, key) })
 	}
 	b.x.Put(c.win, c.gc, img)
 }
@@ -325,10 +316,6 @@ func (b *board) cardOf(w xproto.Window) *card {
 	return nil
 }
 
-func (c *card) buttonAt(x, y int16) int {
-	return slices.IndexFunc(c.buttons, func(r image.Rectangle) bool { return (image.Point{X: int(x), Y: int(y)}).In(r) })
-}
-
 func (b *board) handle(ev xgb.Event) {
 	switch e := ev.(type) {
 	case xproto.ExposeEvent:
@@ -350,8 +337,7 @@ func (b *board) handle(ev xgb.Event) {
 			if c.left > 0 {
 				c.end, c.left = time.Now().Add(c.left), 0
 			}
-			if c.hover >= 0 {
-				c.hover = -1
+			if c.paint.Leave() {
 				b.draw(c)
 			}
 			b.schedule()
@@ -359,8 +345,7 @@ func (b *board) handle(ev xgb.Event) {
 		}
 	case xproto.MotionNotifyEvent:
 		if c := b.cardOf(e.Event); c != nil {
-			if i := c.buttonAt(e.EventX, e.EventY); i != c.hover {
-				c.hover = i
+			if c.paint.Point(e.EventX, e.EventY) {
 				b.draw(c)
 			}
 		}
@@ -370,9 +355,7 @@ func (b *board) handle(ev xgb.Event) {
 			return
 		}
 		if e.Detail == 1 {
-			if i := c.buttonAt(e.EventX, e.EventY); i >= 0 {
-				b.invoked(c.id, c.actions[i].key)
-			} else if c.fallback {
+			if !c.paint.Click(e.EventX, e.EventY) && c.fallback {
 				b.invoked(c.id, "default")
 			}
 		}

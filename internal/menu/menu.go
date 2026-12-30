@@ -9,59 +9,80 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
-// The same look as the menus of the dock.
-const (
-	px     = 14
-	pad    = 6
-	rowH   = 26
-	sepH   = 9
-	indent = 22
-	minW   = 160
-	maxW   = 420
-)
+const maxLabel = 420
 
 type menu struct {
 	x     *ui.X
-	theme conf.Theme
-	fonts *ui.Fonts
+	paint *ui.Paint
 	win   xproto.Window
 	gc    xproto.Gcontext
-	rect  image.Rectangle // on the screen
+	rect  image.Rectangle // the box on the screen
 	list  []entry
-	hover int
-	asked int // waits for a second click, or -1
+	ui    *ui.Menu
+	asked int // the row that waits for a second click, or -1
+	t     xproto.Timestamp
+	run   func(xproto.Timestamp) error
+	done  bool
+	last  bool // the menu has to be drawn again
 }
 
 func newMenu(x *ui.X, theme conf.Theme, list []entry) *menu {
-	m := &menu{x: x, theme: theme, fonts: ui.OpenFonts(theme.Font, true), list: list, hover: -1, asked: -1}
+	m := &menu{x: x, paint: ui.NewPaint(theme), list: list, asked: -1}
+	m.ui = m.build()
 	m.win, m.gc = x.Window("aura-menu", true, xproto.EventMaskExposure|xproto.EventMaskButtonPress|
 		xproto.EventMaskButtonRelease|xproto.EventMaskPointerMotion|xproto.EventMaskKeyPress)
 	x.SetType(m.win, "POPUP_MENU")
 	return m
 }
 
-func (e entry) height() int {
-	if e.label == "" {
-		return sepH
+// build makes the shared menu from the entries, with the row that asks for a second click.
+func (m *menu) build() *ui.Menu {
+	items := make([]ui.MenuItem, len(m.list))
+	for i := range m.list {
+		e := m.list[i]
+		if e.label == "" {
+			continue
+		}
+		label, danger := e.label, e.danger
+		if i == m.asked {
+			label, danger = e.confirm, true
+		}
+		it := ui.MenuItem{Label: m.paint.ClipText(label, ui.Small, maxLabel), Danger: danger, Off: e.run == nil}
+		switch {
+		case e.mark:
+			it.Mark = ui.MarkOn
+		case e.check:
+			it.Mark = ui.MarkOff
+		}
+		if e.run != nil {
+			j := i
+			it.Do = func() { m.activate(j) }
+		}
+		items[i] = it
 	}
-	return rowH
+	return ui.NewMenu(image.Point{}, items, func() { m.done = true })
 }
 
-func (m *menu) size() (w, h int) {
-	w, h = minW, 2*pad
-	for i := range m.list {
-		e := &m.list[i]
-		e.label = m.fonts.Clip(e.label, px, maxW)
-		w = max(w, max(m.fonts.Width(e.label, px), m.fonts.Width(e.confirm, px))+indent+2*pad+12)
-		h += e.height()
+// activate runs the entry, or first asks for a second click if it has a question.
+func (m *menu) activate(i int) {
+	e := m.list[i]
+	if e.confirm != "" && m.asked != i {
+		m.asked = i
+		sel := m.ui.Sel
+		m.ui = m.build()
+		m.ui.Sel = sel
+		m.done, m.last = false, true
+		return
 	}
-	return w, h
+	m.run = e.run
 }
+
+func (m *menu) size() image.Point { return m.ui.Size(m.paint) }
 
 // place puts the menu at a point, on the side where there is room.
 func (m *menu) place(x, y int) {
-	w, h := m.size()
-	m.rect = placed(image.Pt(x, y), w, h, m.x.PointerScreen())
+	s := m.size()
+	m.rect = placed(image.Pt(x, y), s.X, s.Y, m.x.PointerScreen())
 }
 
 func placed(p image.Point, w, h int, s image.Rectangle) image.Rectangle {
@@ -76,92 +97,20 @@ func placed(p image.Point, w, h int, s image.Rectangle) image.Rectangle {
 }
 
 func (m *menu) draw() {
-	img := image.NewRGBA(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
-	bg := m.theme.Background
-	bg.A = 0xf0
-	ui.Bordered(img, img.Rect, 8, bg, m.theme.Text)
-	y := pad
-	for i, e := range m.list {
-		row := image.Rect(pad, y, img.Rect.Dx()-pad, y+e.height())
-		y = row.Max.Y
-		if e.label == "" {
-			mid := row.Min.Y + sepH/2
-			ui.RoundRect(img, image.Rect(row.Min.X+4, mid, row.Max.X-4, mid+1), 0, m.theme.Highlight)
-			continue
-		}
-		if i == m.hover {
-			ui.RoundRect(img, row, 5, m.theme.Highlight)
-		}
-		cy := (row.Min.Y + row.Max.Y) / 2
-		if e.mark {
-			ui.RoundRect(img, image.Rect(row.Min.X+7, cy-3, row.Min.X+13, cy+3), 3, m.theme.Accent)
-		}
-		label, c := e.label, m.theme.Text
-		if i == m.asked {
-			label = e.confirm
-		}
-		if e.danger || i == m.asked {
-			c = ui.Red
-		}
-		m.fonts.Left(img, label, row.Min.X+indent, cy, px, c)
+	s := m.rect.Size()
+	img := m.paint.Begin(image.Pt(s.X+2, s.Y+2))
+	old := m.paint.Background.A
+	if old < 0xf0 {
+		m.paint.Background.A = 0xf0
 	}
+	m.ui.DrawAt(m.paint, img, image.Rect(1, 1, 1+s.X, 1+s.Y))
+	m.paint.Background.A = old
 	m.x.Put(m.win, m.gc, img)
-}
-
-// at returns the entry under a point relative to the menu, or -1.
-func (m *menu) at(x, y int) int {
-	if x < 0 || x >= m.rect.Dx() {
-		return -1
-	}
-	top := pad
-	for i, e := range m.list {
-		if y >= top && y < top+e.height() {
-			if e.run == nil {
-				return -1
-			}
-			return i
-		}
-		top += e.height()
-	}
-	return -1
-}
-
-// step returns the next entry up or down that can be chosen.
-func (m *menu) step(by int) int {
-	n := len(m.list)
-	i := m.hover
-	if i < 0 && by < 0 {
-		i = 0
-	}
-	for range n {
-		i = (i + by + n) % n
-		if m.list[i].run != nil {
-			return i
-		}
-	}
-	return -1
-}
-
-// press reports whether the entry is chosen: some ask for a second click first.
-func (m *menu) press(i int) bool {
-	if m.list[i].confirm != "" && m.asked != i {
-		m.asked = i
-		m.draw()
-		return false
-	}
-	return true
-}
-
-func (m *menu) point(i int) {
-	if i != m.hover {
-		m.hover, m.asked = i, -1
-		m.draw()
-	}
 }
 
 // choose shows the menu and returns what to run, or nil.
 func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
-	m.x.Move(m.win, m.rect)
+	m.x.Move(m.win, m.rect.Inset(-1))
 	m.x.Raise(m.win)
 	m.draw()
 	defer func() {
@@ -181,28 +130,38 @@ func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
 		case xproto.ExposeEvent:
 			m.draw()
 		case xproto.MotionNotifyEvent:
-			m.point(m.at(int(e.EventX), int(e.EventY)))
+			if m.paint.Point(e.EventX, e.EventY) {
+				if m.asked >= 0 {
+					m.asked = -1
+					m.ui = m.build()
+				}
+				m.ui.Sel = -1
+				m.draw()
+			}
 		case xproto.ButtonPressEvent:
 			armed = image.Pt(int(e.RootX), int(e.RootY)).In(m.rect)
 			if !armed {
 				return nil, 0
 			}
 		case xproto.ButtonReleaseEvent:
-			if i := m.at(int(e.EventX), int(e.EventY)); armed && i >= 0 && e.Detail == 1 && m.press(i) {
-				return m.list[i].run, e.Time
+			if armed && e.Detail == 1 && m.paint.Click(e.EventX, e.EventY) {
+				m.t = e.Time
+				if m.done {
+					return m.run, m.t
+				}
+				if m.last {
+					m.last = false
+					m.draw()
+				}
 			}
 		case xproto.KeyPressEvent:
-			switch m.x.Key(e).Sym {
-			case ui.KeyEscape:
-				return nil, 0
-			case ui.KeyDown:
-				m.point(m.step(1))
-			case ui.KeyUp:
-				m.point(m.step(-1))
-			case ui.KeyReturn:
-				if m.hover >= 0 && m.press(m.hover) {
-					return m.list[m.hover].run, e.Time
+			m.t = e.Time
+			if m.ui.Key(m.x.Key(e)) {
+				if m.done {
+					return m.run, m.t
 				}
+				m.last = false
+				m.draw()
 			}
 		}
 	}

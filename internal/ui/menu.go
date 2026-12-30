@@ -83,6 +83,16 @@ func (m *Menu) Draw(p *Paint, img *image.RGBA, bounds image.Point) image.Rectang
 	at := image.Pt(max(MenuMargin, min(m.At.X, bounds.X-s.X-MenuMargin)),
 		max(MenuMargin, min(m.At.Y, bounds.Y-s.Y-MenuMargin)))
 	r := image.Rectangle{Min: at, Max: at.Add(s)}
+	m.DrawAt(p, img, r)
+	return r
+}
+
+// DrawAt shows the menu in the rectangle r, the size that Size gives, without
+// moving it. A window of its own uses this when it has already placed the menu.
+func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
+	if m == nil || len(m.Items) == 0 {
+		return
+	}
 	p.ClipSpots(0, image.Rectangle{})
 	p.Spot(img.Rect, m.close)
 	RoundRect(img, r.Inset(-1), MenuRadius+1, Fade(p.Text, 0x40))
@@ -159,7 +169,6 @@ func (m *Menu) Draw(p *Paint, img *image.RGBA, bounds image.Point) image.Rectang
 		}
 		y += MenuRowHeight
 	}
-	return r
 }
 
 func fadedIcon(src *image.RGBA, k uint8) *image.RGBA {

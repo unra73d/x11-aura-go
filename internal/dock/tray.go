@@ -551,8 +551,11 @@ func trayEntries(root menuNode, click, open func(id int32, t uint32)) (list []en
 		if e.label == "" {
 			continue
 		}
-		if s, _ := n.Props["toggle-state"].Value().(int32); s == 1 && str("toggle-type") != "" {
-			e.mark = true
+		if str("toggle-type") != "" {
+			e.check = true
+			if s, _ := n.Props["toggle-state"].Value().(int32); s == 1 {
+				e.mark = true
+			}
 		}
 		sub := str("children-display") == "submenu"
 		if sub {
