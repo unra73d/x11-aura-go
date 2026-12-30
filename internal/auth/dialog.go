@@ -71,7 +71,7 @@ func newDialog(x *ui.X, t conf.Theme, r *request) *dialog {
 }
 
 func (d *dialog) show() {
-	d.lines = d.paint.Thin.Wrap(d.r.Message, 15, boxW-2*pad, 5)
+	d.lines = d.paint.WrapText(d.r.Message, ui.Body, boxW-2*pad, 5)
 	d.size = image.Pt(boxW, 216+20*len(d.lines))
 	s := d.x.PointerScreen()
 	at := s.Min.Add(s.Size().Sub(d.size).Div(2))
@@ -213,15 +213,14 @@ func (d *dialog) draw() {
 	}
 	r, p := d.r, d.paint
 	img := p.Begin(d.size)
-	ui.RoundRect(img, img.Rect, 14, ui.Fade(p.Accent, 0xff))
-	ui.RoundRect(img, img.Rect.Inset(2), 12, p.Background)
-	p.Bold.Left(img, "Permission needed", pad, 32, 19, p.Text)
+	p.Card(img, img.Rect.Inset(3), ui.CardStyle{Fill: p.Background, Accent: ui.Fade(p.Accent, 0xff)})
+	p.LabelIn(img, image.Rect(pad, 20, boxW-pad, 44), "Permission needed", ui.Title, ui.Left, color.NRGBA{})
 	y := 62
 	for _, l := range d.lines {
-		p.Thin.Left(img, l, pad, y, 15, p.Text)
+		p.LabelIn(img, image.Rect(pad, y-10, boxW-pad, y+10), l, ui.Body, ui.Left, color.NRGBA{})
 		y += 20
 	}
-	p.Thin.Left(img, p.Thin.Clip(r.Action, 11, boxW-2*pad), pad, y, 11, ui.Fade(p.Text, 0x80))
+	p.LabelIn(img, image.Rect(pad, y-9, boxW-pad, y+9), r.Action, ui.Hint, ui.Left, color.NRGBA{})
 	y += 24
 
 	label := "Checking…"
@@ -231,30 +230,38 @@ func (d *dialog) draw() {
 			label += ", or a finger"
 		}
 	}
-	p.Thin.Left(img, p.Thin.Clip(label, 13, boxW-2*pad-110), pad, y, 13, p.Text)
+	other := 0
 	if len(r.Users) > 1 {
-		p.Button(img, image.Rect(boxW-pad-100, y-11, boxW-pad, y+11), "Other user", d.nextUser)
+		other = p.ButtonWidth("Other user", ui.Tonal)
+	}
+	room := boxW - 2*pad
+	if other > 0 {
+		room -= other + 10
+	}
+	p.LabelIn(img, image.Rect(pad, y-10, pad+room, y+10), label, ui.Small, ui.Left, color.NRGBA{})
+	if other > 0 {
+		p.Button(img, image.Rect(boxW-pad-other, y-ui.ButtonHeight/2, boxW-pad, y+ui.ButtonHeight/2), "Other user", d.nextUser)
 	}
 	y += 18
 	field := image.Rect(pad, y, boxW-pad, y+36)
-	ui.RoundRect(img, field, 6, ui.Fade(p.Highlight, p.Highlight.A/2))
 	text := string(d.text)
 	if d.hidden {
 		text = strings.Repeat("•", len([]rune(text)))
 	}
 	f := ui.NewField(text)
-	f.Draw(img, p.Thin, image.Rect(field.Min.X+10, field.Min.Y, field.Max.X-44, field.Max.Y), 16, p.Text, p.Accent)
+	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
+	p.FieldBoxIn(img, field, textR, &f, "", true, nil)
 	lang := d.x.LayoutName(d.group)
-	p.Bold.Left(img, lang, field.Max.X-10-p.Bold.Width(lang, 12), y+18, 12, p.Accent)
+	p.LabelFont(img, image.Rect(field.Max.X-ui.FieldMarkPad, field.Min.Y, field.Max.X-10, field.Max.Y), lang, p.Bold, ui.Hint, ui.Right, p.Accent)
 	y += 52
 	note, col := d.note, ui.Fade(p.Text, 0xb0)
 	if d.bad {
 		col = ui.Red
 	}
 	if d.caps {
-		note, col = "Caps Lock is on", color.NRGBA{R: 0xff, G: 0xc1, B: 0x6b, A: 0xff}
+		note, col = "Caps Lock is on", ui.Warn
 	}
-	p.Thin.Left(img, p.Thin.Clip(note, 13, boxW-2*pad-200), pad, y+13, 13, col)
+	p.LabelIn(img, image.Rect(pad, y, boxW-pad-200, y+26), note, ui.Small, ui.Left, col)
 	p.Button(img, image.Rect(boxW-pad-190, y, boxW-pad-100, y+32), "Cancel", func() { d.finish(errCancelled) })
 	p.Button(img, image.Rect(boxW-pad-90, y, boxW-pad, y+32), "OK", d.send)
 	d.x.Put(d.win, d.gc, img)

@@ -13,6 +13,9 @@ import (
 // Red is for errors and dangerous buttons.
 var Red = color.NRGBA{R: 0xff, G: 0x7b, B: 0x72, A: 0xff}
 
+// Warn is for a warning, such as a Caps Lock that is on.
+var Warn = color.NRGBA{R: 0xff, G: 0xc1, B: 0x6b, A: 0xff}
+
 // Printable makes a name from outside, such as of a file or from the air, safe to draw.
 func Printable(s string) string {
 	return strings.Map(func(r rune) rune {

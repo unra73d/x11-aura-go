@@ -321,6 +321,23 @@ func Fan(dst *image.RGBA, cx, cy, size float64, c color.NRGBA) {
 	}
 }
 
+// Checker shows where a picture is transparent.
+func Checker(img *image.RGBA, r image.Rectangle) {
+	const size = 10
+	in := r.Intersect(img.Rect)
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; {
+			next := min(in.Max.X, x+size-(x-r.Min.X)%size)
+			v := uint8(0x3a)
+			if ((x-r.Min.X)/size+(y-r.Min.Y)/size)%2 == 0 {
+				v = 0x46
+			}
+			pix.Fill(img.Pix[img.PixOffset(x, y):][:4*(next-x)], color.NRGBA{R: v, G: v, B: v, A: 255})
+			x = next
+		}
+	}
+}
+
 // Slash draws a diagonal line across r.
 func Slash(dst *image.RGBA, r image.Rectangle, width float64, c color.NRGBA) {
 	in := r.Inset(r.Dx() / 5)

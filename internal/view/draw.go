@@ -1,12 +1,10 @@
 package view
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/pic"
@@ -45,26 +43,9 @@ func (w *window) drawBelow(r image.Rectangle) {
 		return
 	}
 	if !w.pic.Opaque {
-		checker(w.below, r)
+		ui.Checker(w.below, r)
 	}
 	w.pic.Draw(w.below, r)
-}
-
-// checker shows where a picture is transparent.
-func checker(img *image.RGBA, r image.Rectangle) {
-	const size = 10
-	in := r.Intersect(img.Rect)
-	for y := in.Min.Y; y < in.Max.Y; y++ {
-		for x := in.Min.X; x < in.Max.X; {
-			next := min(in.Max.X, x+size-(x-r.Min.X)%size)
-			v := uint8(0x3a)
-			if ((x-r.Min.X)/size+(y-r.Min.Y)/size)%2 == 0 {
-				v = 0x46
-			}
-			pix.Fill(img.Pix[img.PixOffset(x, y):][:4*(next-x)], color.NRGBA{R: v, G: v, B: v, A: 255})
-			x = next
-		}
-	}
 }
 
 // around are the places where the light can be.
@@ -138,22 +119,16 @@ const (
 	iconFull  = `<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>`
 )
 
-func (w *window) icon(img *image.RGBA, path string, at image.Point, size int, c color.NRGBA) {
-	svg := fmt.Sprintf(`<svg viewBox="0 0 24 24" fill="none" stroke="#%02x%02x%02x" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">%s</svg>`, c.R, c.G, c.B, path)
-	if i, err := ui.DrawSVG(strings.NewReader(svg), size); err == nil {
-		p := at.Sub(image.Pt(size/2, size/2))
-		pix.Draw(img, i.Rect.Add(p), i, image.Point{})
-	}
-}
-
 func (w *window) drawAbove() {
 	img := w.Begin(w.size)
 	w.above = img
 	if w.pic == nil && w.err != "" {
 		s := w.stage()
-		lines := w.Thin.Wrap(w.err, 15, max(100, s.Dx()-160), 4)
+		lines := w.WrapText(w.err, ui.Body, max(100, s.Dx()-160), 4)
+		step := w.LabelLineHeight(ui.Body)
 		for i, l := range lines {
-			w.Thin.Center(img, l, (s.Min.X+s.Max.X)/2, (s.Min.Y+s.Max.Y)/2+(2*i-len(lines)+1)*11, 15, s.Dx(), ui.Fade(w.Text, 0xc0))
+			y := (s.Min.Y+s.Max.Y)/2 + (2*i-len(lines)+1)*step/2
+			w.LabelIn(img, image.Rect(s.Min.X, y-step/2, s.Max.X, y+step/2), l, ui.Body, ui.Center, ui.Fade(w.Text, 0xc0))
 		}
 	}
 	if !w.bare {
@@ -162,52 +137,43 @@ func (w *window) drawAbove() {
 		if len(w.list) > 1 {
 			s := w.stage()
 			y := (s.Min.Y + s.Max.Y) / 2
-			w.arrow(img, image.Pt(38, y), iconBack, func() { w.move(-1) })
-			w.arrow(img, image.Pt(w.size.X-38, y), iconNext, func() { w.move(1) })
+			half := ui.RoundButtonSize / 2
+			w.IconButton(img, image.Rect(38-half, y-half, 38+half, y+half), iconBack, ui.IconButtonStyle{Round: true}, func() { w.move(-1) })
+			x := w.size.X - 38
+			w.IconButton(img, image.Rect(x-half, y-half, x+half, y+half), iconNext, ui.IconButtonStyle{Round: true}, func() { w.move(1) })
 		}
 	}
 	if w.said != "" {
-		n := w.Bold.Width(w.said, 14) + 36
+		text := w.ClipText(w.said, ui.Title, w.size.X-60)
+		n := w.TextWidth(text, ui.Title) + 36
 		y := w.size.Y - stripH - 34
 		r := image.Rect((w.size.X-n)/2, y-18, (w.size.X+n)/2, y+18)
-		ui.Bordered(img, r, 18, ui.Fade(w.Background, 0xf0), w.Text)
-		w.Bold.Center(img, w.said, w.size.X/2, y, 14, n, w.Text)
+		w.Card(img, r, ui.CardStyle{Fill: ui.Fade(w.Background, 0xf0), Border: true})
+		w.LabelIn(img, r, text, ui.Title, ui.Center, color.NRGBA{})
 	}
-}
-
-func (w *window) arrow(img *image.RGBA, at image.Point, icon string, do func()) {
-	r := image.Rectangle{Min: at, Max: at}.Inset(-24)
-	c, ink := ui.Fade(w.Background, 0x90), ui.Fade(w.Text, 0xff)
-	if w.Spot(r, do) {
-		c = ui.Fade(w.Background, 0xf0)
-		ink = ui.Bright(w.Text)
-	}
-	ui.Bordered(img, r, 24, c, w.Text)
-	w.icon(img, icon, at, 26, ink)
 }
 
 func (w *window) drawHead(img *image.RGBA) {
 	ui.RoundRect(img, image.Rect(0, 0, w.size.X, headH), 0, ui.Fade(w.Background, 0xc8))
 	x := w.size.X - 12
-	for _, b := range []struct {
+	b := ui.IconButtonSize
+	for _, btn := range []struct {
 		icon string
 		do   func()
 	}{
 		{iconFull, w.fullScreen}, {iconTrash, w.trash}, {iconCopy, w.copy}, {iconTurn, func() { w.turn(true) }},
 		{iconFit, func() { w.whole(w.center()) }}, {iconMore, func() { w.zoomTo(w.zoom*1.2, w.center()) }}, {iconLess, func() { w.zoomTo(w.zoom/1.2, w.center()) }},
 	} {
-		r := image.Rect(x-34, 7, x, 41)
-		if w.Spot(r, b.do) {
-			ui.RoundRect(img, r, 8, w.Highlight)
-		}
-		w.icon(img, b.icon, image.Pt(x-17, 24), 20, w.Text)
-		x -= 38
+		y := (headH - b) / 2
+		w.IconButton(img, image.Rect(x-b, y, x, y+b), btn.icon, ui.IconButtonStyle{}, btn.do)
+		x -= b + 4
 	}
 	info := w.info()
-	x -= 12 + w.Thin.Width(info, 13)
-	w.Thin.Left(img, info, x, headH/2, 13, ui.Fade(w.Text, 0xa0))
+	iw := w.TextWidth(info, ui.Small)
+	x -= 12 + iw
+	w.LabelIn(img, image.Rect(x, 0, x+iw, headH), info, ui.Small, ui.Left, ui.Fade(w.Text, 0xa0))
 	if len(w.list) > 0 {
-		w.Bold.Left(img, w.Bold.Clip(filepath.Base(w.list[w.cur]), 15, x-32), 16, headH/2, 15, w.Text)
+		w.LabelIn(img, image.Rect(16, 0, x-16, headH), filepath.Base(w.list[w.cur]), ui.Title, ui.Left, color.NRGBA{})
 	}
 }
 

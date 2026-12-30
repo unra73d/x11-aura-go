@@ -274,18 +274,16 @@ func (w *window) draw() {
 		line := w.past[i]
 		_, result, _ := strings.Cut(line, " = ")
 		r := image.Rect(pad-6, y, w.size.X-pad+6, y+lineH)
-		if w.Spot(r, func() { w.put(strings.ReplaceAll(result, " ", "")) }) {
-			ui.RoundRect(img, r, 5, ui.Fade(w.Highlight, w.Highlight.A/2))
-		}
-		s := w.Thin.Clip(line, 13, wide)
-		w.Thin.Left(img, s, w.size.X-pad-w.Thin.Width(s, 13), y+lineH/2, 13, dim)
+		w.ButtonAs(img, r, "", ui.ButtonStyle{Kind: ui.Quiet}, func() { w.put(strings.ReplaceAll(result, " ", "")) })
+		s := w.ClipText(line, ui.Small, wide)
+		w.LabelIn(img, image.Rect(w.size.X-pad-w.TextWidth(s, ui.Small), y, w.size.X-pad, y+lineH), s, ui.Small, ui.Right, dim)
 		y -= lineH
 	}
 
 	w.box = image.Rect(pad, top-screenH, w.size.X-pad, top-gap*2)
 	box := w.box
-	ui.RoundRect(img, box, 10, ui.Fade(w.Highlight, w.Highlight.A/2))
-	w.field.Draw(img, w.Thin, image.Rect(box.Min.X+12, box.Min.Y+6, box.Max.X-12, box.Min.Y+36), 17, w.Text, w.Accent)
+	field := image.Rect(box.Min.X+ui.FieldPadLeft, box.Min.Y+4, box.Max.X-ui.FieldPadRight, box.Min.Y+4+ui.ControlHeight)
+	w.FieldBoxIn(img, box, field, &w.field, "", true, nil)
 	result, c := "", w.Text
 	switch {
 	case w.fresh:
@@ -294,11 +292,8 @@ func (w *window) draw() {
 	case w.err != nil && w.err != errSyntax: // unfinished sums are no mistake
 		result, c = strings.ToUpper(w.err.Error()[:1])+w.err.Error()[1:], ui.Red
 	}
-	px := 26
-	for px > 12 && w.Bold.Width(result, px) > box.Dx()-24 {
-		px--
-	}
-	w.Bold.Left(img, result, box.Max.X-12-w.Bold.Width(result, px), box.Max.Y-24, px, c)
+	resultR := image.Rect(field.Min.X, box.Max.Y-24-13, field.Max.X, box.Max.Y-24+13)
+	w.ContentTextIn(img, resultR, result, true, ui.Right, c)
 
 	for i, row := range keys {
 		for j, k := range row {
@@ -309,25 +304,18 @@ func (w *window) draw() {
 				}
 			}
 			r := image.Rect(pad+from*(wide+gap)/4, top+i*keyH, pad+to*(wide+gap)/4-gap, top+(i+1)*keyH-gap)
-			hover := w.Spot(r, func() { w.press(k) })
-			c, text := ui.Fade(w.Highlight, w.Highlight.A/3), w.Text
+			st := ui.ButtonStyle{}
 			switch {
 			case k == "=":
-				c, text = ui.Fade(w.Accent, 0xff), w.Background
+				st.Kind = ui.Primary
 			case i < 2 || j == 3:
-				text = w.Accent
+				st.Color = w.Accent
 			}
-			if hover {
-				if c = w.Highlight; k == "=" {
-					c = ui.Fade(w.Accent, 0xd0)
-				}
+			label := k
+			if label == "⌫" { // fonts rarely have it
+				label = "Del"
 			}
-			ui.RoundRect(img, r, 9, c)
-			at := image.Pt((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2)
-			if k == "⌫" { // fonts rarely have it
-				k = "Del"
-			}
-			w.Bold.Center(img, k, at.X, at.Y, 18, r.Dx(), text)
+			w.ButtonAs(img, r, label, st, func() { w.press(k) })
 		}
 	}
 	w.x.Put(w.win, w.gc, img)

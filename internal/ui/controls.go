@@ -23,10 +23,13 @@ const (
 	IconButtonRadius = 8
 	IconSize         = 20
 	IconStroke       = 1.8
+	RoundButtonSize  = 48
+	RoundIconSize    = 26
 
 	FieldRadius    = 6
 	FieldPadLeft   = 12
 	FieldPadRight  = 10
+	FieldMarkPad   = 44
 	FieldHintAlpha = 0x90
 
 	ToggleWidth  = 46
@@ -224,8 +227,13 @@ func (p *Paint) LabelWrap(img *image.RGBA, r image.Rectangle, s string, role Rol
 }
 
 // ContentText draws large text that is content, as large as fits r, in regular
-// or bold weight. It returns the size that was used.
+// or bold weight, in the middle. It returns the size that was used.
 func (p *Paint) ContentText(img *image.RGBA, r image.Rectangle, s string, bold bool, c color.NRGBA) int {
+	return p.ContentTextIn(img, r, s, bold, Center, c)
+}
+
+// ContentTextIn is ContentText with an alignment.
+func (p *Paint) ContentTextIn(img *image.RGBA, r image.Rectangle, s string, bold bool, align Align, c color.NRGBA) int {
 	if r.Empty() || s == "" {
 		return 0
 	}
@@ -240,7 +248,14 @@ func (p *Paint) ContentText(img *image.RGBA, r image.Rectangle, s string, bold b
 	for px > 7 && (fs.Width(s, px) > r.Dx() || px > r.Dy()) {
 		px--
 	}
-	fs.Center(img, s, (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, px, r.Dx(), c)
+	x := r.Min.X
+	switch align {
+	case Center:
+		x = (r.Min.X + r.Max.X - fs.Width(s, px)) / 2
+	case Right:
+		x = r.Max.X - fs.Width(s, px)
+	}
+	fs.Left(img, s, x, (r.Min.Y+r.Max.Y)/2, px, c)
 	return px
 }
 
@@ -350,6 +365,7 @@ type IconButtonStyle struct {
 	Stroke   float64     // width of an SVG line; zero means IconStroke
 	On       bool        // shown as chosen, such as while its menu is open
 	Disabled bool        // faded and it does nothing
+	Round    bool        // a round button with a faint line around it
 }
 
 // IconButton draws a square button with an SVG path icon in a 24 unit box.
@@ -374,20 +390,39 @@ func (p *Paint) iconButton(img *image.RGBA, r image.Rectangle, icon *image.RGBA,
 	if stroke <= 0 {
 		stroke = IconStroke
 	}
+	radius, size := float64(IconButtonRadius), IconSize
+	if st.Round {
+		radius, size = float64(r.Dy())/2, RoundIconSize
+	}
+	hover := false
 	if st.Disabled {
 		if do != nil {
 			p.Spot(r, func() {})
 		}
 		c = faded(c, fadeDisabledIcon)
+	} else if do != nil {
+		hover = p.Spot(r, do)
+	}
+	if st.Round {
+		fill, line := Fade(p.Background, 0x90), p.Text
+		if hover || st.On {
+			fill = Fade(p.Background, 0xf0)
+		}
+		if st.Disabled {
+			fill, line = faded(fill, fadeDisabled), faded(line, fadeDisabled)
+		} else if hover {
+			if st.Hover.A != 0 {
+				c = st.Hover
+			} else {
+				c = Bright(c)
+			}
+		}
+		Bordered(img, r, radius, fill, line)
 	} else {
-		hover := false
-		if do != nil {
-			hover = p.Spot(r, do)
+		if !st.Disabled && (st.On || hover) {
+			RoundRect(img, r, radius, p.Highlight)
 		}
-		if st.On || hover {
-			RoundRect(img, r, IconButtonRadius, p.Highlight)
-		}
-		if hover {
+		if !st.Disabled && hover {
 			if st.Hover.A != 0 {
 				c = st.Hover
 			} else {
@@ -403,9 +438,9 @@ func (p *Paint) iconButton(img *image.RGBA, r image.Rectangle, icon *image.RGBA,
 	case path != "":
 		svg := fmt.Sprintf(`<svg viewBox="0 0 24 24" fill="none" stroke="#%02x%02x%02x" stroke-opacity="%.3f" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
 			c.R, c.G, c.B, float64(c.A)/255, stroke, path)
-		if i, err := DrawSVG(strings.NewReader(svg), IconSize); err == nil {
-			at := image.Pt(cx-IconSize/2, cy-IconSize/2)
-			DrawIcon(img, i, image.Rectangle{Min: at, Max: at.Add(image.Pt(IconSize, IconSize))})
+		if i, err := DrawSVG(strings.NewReader(svg), size); err == nil {
+			at := image.Pt(cx-size/2, cy-size/2)
+			DrawIcon(img, i, image.Rectangle{Min: at, Max: at.Add(image.Pt(size, size))})
 		}
 	}
 }
@@ -421,6 +456,13 @@ func (p *Paint) Swatch(c color.NRGBA, size int) *image.RGBA {
 // FieldBox draws the rounded box around a field, with a hint while it is empty.
 // active shows the cursor. A click calls do, if there is one.
 func (p *Paint) FieldBox(img *image.RGBA, r image.Rectangle, f *Field, hint string, active bool, do func()) {
+	in := image.Rect(r.Min.X+FieldPadLeft, r.Min.Y, r.Max.X-FieldPadRight, r.Max.Y)
+	p.FieldBoxIn(img, r, in, f, hint, active, do)
+}
+
+// FieldBoxIn is FieldBox with the field drawn inside text, for a box that keeps
+// room for a mark or another part of the window.
+func (p *Paint) FieldBoxIn(img *image.RGBA, r, text image.Rectangle, f *Field, hint string, active bool, do func()) {
 	if r.Empty() {
 		return
 	}
@@ -428,15 +470,14 @@ func (p *Paint) FieldBox(img *image.RGBA, r image.Rectangle, f *Field, hint stri
 		p.Spot(r, do)
 	}
 	RoundRect(img, r, FieldRadius, Fade(p.Highlight, p.Highlight.A/2))
-	in := image.Rect(r.Min.X+FieldPadLeft, r.Min.Y, r.Max.X-FieldPadRight, r.Max.Y)
 	cursor := color.NRGBA{}
 	if active {
 		cursor = p.Accent
 	}
 	if len(f.Text) == 0 && hint != "" {
-		p.LabelIn(img, in, hint, Hint, Left, color.NRGBA{})
+		p.LabelIn(img, text, hint, Hint, Left, color.NRGBA{})
 	}
-	f.Draw(img, p.Thin, in, bodyPx, p.Text, cursor)
+	f.Draw(img, p.Thin, text, bodyPx, p.Text, cursor)
 }
 
 // Toggle draws the switch in r. When it cannot act it is faded and does nothing.
