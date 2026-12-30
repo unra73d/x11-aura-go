@@ -30,7 +30,6 @@ const (
 	orbit     = 183 // where the people are
 	reach     = 72  // of the light
 	facePx    = 52
-	chipH     = 34
 	maxLen    = 500 // of a password
 	frameTime = 70 * time.Millisecond
 	awake     = 2 * time.Minute // without input the light stops and the screen goes dark
@@ -79,7 +78,7 @@ type window struct {
 	sessions []session
 	what     int
 	powers   []power
-	menu     bool
+	menu     *ui.Menu
 	sure     string // which way to turn it off was clicked once
 
 	// The talk about one user.
@@ -517,7 +516,7 @@ func (w *window) circle() wheel.Page { return wheel.Page{Things: len(w.spots()),
 func (w *window) sectorAt(p image.Point) int {
 	mid := w.card.Min.Add(w.card.Size().Div(2))
 	dx, dy := float64(p.X-mid.X), float64(p.Y-mid.Y)
-	if d := math.Hypot(dx, dy); w.menu || d < inner || d > radius {
+	if d := math.Hypot(dx, dy); w.menu != nil || d < inner || d > radius {
 		return -1
 	}
 	return w.circle().At(dx, dy)
@@ -541,8 +540,8 @@ func (w *window) drawClock(img *image.RGBA) image.Rectangle {
 	w.minute = now.Minute()
 	mid := (w.screen.Min.X + w.screen.Max.X) / 2
 	y := max(w.screen.Min.Y+56, min(w.screen.Min.Y+w.screen.Dy()/5, w.card.Min.Y-reach-96)) // above the light
-	w.paint.Thin.Center(img, now.Format("15:04"), mid, y, 92, w.screen.Dx(), w.paint.Text)
-	w.paint.Thin.Center(img, now.Format("Monday, 2 January"), mid, y+74, 20, w.screen.Dx(), ui.Fade(w.paint.Text, 0xb0))
+	w.paint.ContentText(img, image.Rect(mid-260, y-46, mid+260, y+46), now.Format("15:04"), false, w.paint.Text)
+	w.paint.ContentText(img, image.Rect(mid-260, y+64, mid+260, y+84), now.Format("Monday, 2 January"), false, ui.Fade(w.paint.Text, 0xb0))
 	return image.Rect(mid-260, y-70, mid+260, y+92)
 }
 
@@ -556,49 +555,47 @@ func (w *window) drawCard(img *image.RGBA) {
 	if w.who >= 0 {
 		name = w.users[w.who].label()
 	}
-	p.Bold.Center(img, p.Bold.Clip(name, 20, 190), mid.X, mid.Y-50, 20, 200, p.Text)
+	p.LabelIn(img, image.Rect(mid.X-100, mid.Y-62, mid.X+100, mid.Y-38), p.ClipText(name, ui.Title, 190), ui.Title, ui.Center, color.NRGBA{})
 
 	field := image.Rect(mid.X-112, mid.Y-20, mid.X+112, mid.Y+20)
-	ui.RoundRect(img, field, 20, ui.Fade(p.Highlight, p.Highlight.A/2))
-	inside := image.Rect(field.Min.X+18, field.Min.Y, field.Max.X-44, field.Max.Y)
 	text, hidden := string(w.text), len(w.ask) == 0 || w.ask[0].style == askHidden
 	if hidden {
 		text = strings.Repeat("•", len([]rune(text)))
 	}
-	if text == "" {
-		hint := "Password"
-		if len(w.ask) > 0 {
-			hint = strings.TrimSuffix(strings.TrimSpace(w.ask[0].text), ":")
-		}
-		if hint == "login" {
-			hint = "User name"
-		}
-		if w.busy {
-			hint = "…"
-		}
-		if w.ready {
-			hint = "Log in"
-			p.Spot(field, w.send) // a click does what Enter does
-		}
-		p.Thin.Left(img, p.Thin.Clip(hint, 15, inside.Dx()-10), inside.Min.X+8, mid.Y, 15, ui.Fade(p.Text, 0x70))
-	}
 	f := ui.NewField(text)
-	f.Draw(img, p.Thin, inside, 17, p.Text, p.Accent)
-	lang := w.x.LayoutName(w.group)
-	if n := len(w.x.Layouts()); n > 1 && w.xkb != nil {
-		r := image.Rect(field.Max.X-44, field.Min.Y+7, field.Max.X-7, field.Max.Y-7)
-		if p.Spot(r, func() { w.xkb.Lock((w.group + 1) % n) }) {
-			ui.RoundRect(img, r, 13, p.Highlight)
+	hint := "Password"
+	if len(w.ask) > 0 {
+		hint = strings.TrimSuffix(strings.TrimSpace(w.ask[0].text), ":")
+	}
+	if hint == "login" {
+		hint = "User name"
+	}
+	if w.busy {
+		hint = "…"
+	}
+	var click func()
+	if w.ready {
+		hint = "Log in"
+		if text == "" {
+			click = w.send // a click does what Enter does
 		}
 	}
-	p.Bold.Left(img, lang, field.Max.X-16-p.Bold.Width(lang, 12), mid.Y, 12, p.Accent)
+	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
+	p.FieldBoxIn(img, field, textR, &f, hint, true, click)
+	lang := w.x.LayoutName(w.group)
+	langR := image.Rect(field.Max.X-ui.FieldMarkPad, mid.Y-ui.ButtonHeight/2, field.Max.X-ui.FieldPadRight, mid.Y+ui.ButtonHeight/2)
+	if n := len(w.x.Layouts()); n > 1 && w.xkb != nil {
+		p.ButtonAs(img, langR, lang, ui.ButtonStyle{Kind: ui.Quiet, Color: p.Accent}, func() { w.xkb.Lock((w.group + 1) % n) })
+	} else {
+		p.LabelFont(img, langR, lang, p.Bold, ui.Hint, ui.Right, p.Accent)
+	}
 
 	note, col := w.note, ui.Fade(p.Text, 0xb0)
 	if w.bad {
 		col = ui.Red
 	}
 	if w.caps {
-		note, col = "Caps Lock is on", color.NRGBA{R: 0xff, G: 0xc1, B: 0x6b, A: 0xff}
+		note, col = "Caps Lock is on", ui.Warn
 	}
 	if note == "" && w.demo {
 		note = "A demo. Escape ends it"
@@ -606,8 +603,9 @@ func (w *window) drawCard(img *image.RGBA) {
 			note = "Ctrl and the wheel change the number of people"
 		}
 	}
-	for i, l := range p.Thin.Wrap(note, 13, 180, 2) {
-		p.Thin.Center(img, l, mid.X, mid.Y+46+18*i, 13, 190, col)
+	for i, l := range p.WrapText(note, ui.Small, 180, 2) {
+		y := mid.Y + 46 + 18*i
+		p.LabelIn(img, image.Rect(mid.X-95, y-9, mid.X+95, y+9), l, ui.Small, ui.Center, col)
 	}
 }
 
@@ -718,82 +716,68 @@ func (w *window) askPowers() {
 	})
 }
 
+const iconMenu = `<path d="M5 7h14M5 12h14M5 17h14"/>`
+
+// powerItems are the sessions and the ways to turn the computer off.
+func (w *window) powerItems() []ui.MenuItem {
+	items := make([]ui.MenuItem, 0, len(w.sessions)+len(w.powers)+1)
+	for i, one := range w.sessions {
+		mark := ui.MarkOff
+		if i == w.what {
+			mark = ui.MarkOn
+		}
+		items = append(items, ui.MenuItem{Label: one.name, Mark: mark, Do: func() { w.what = i }})
+	}
+	if len(w.powers) > 0 {
+		items = append(items, ui.MenuItem{})
+	}
+	for _, one := range w.powers {
+		label := one.label
+		if w.sure == label {
+			label += "? Click again"
+		}
+		items = append(items, ui.MenuItem{Label: label, Do: func() { w.turnOff(one) }})
+	}
+	return items
+}
+
+func (w *window) openMenu() *ui.Menu {
+	return ui.NewMenu(image.Point{}, w.powerItems(), func() { w.menu = nil })
+}
+
 // drawMenu has the session and the ways to turn the computer off, behind a button at the lower right. It returns
 // the area that can change.
 func (w *window) drawMenu(img *image.RGBA) image.Rectangle {
 	p, s := w.paint, w.screen
-	button := image.Rect(s.Max.X-24-chipH, s.Max.Y-24-chipH, s.Max.X-24, s.Max.Y-24)
-	const row, gap, wide = 32, 13, 250
-	high := 20 + row*(len(w.sessions)+len(w.powers))
-	if len(w.powers) > 0 {
-		high += gap
-	}
-	box := image.Rect(button.Max.X-wide, button.Min.Y-10-high, button.Max.X, button.Min.Y-10)
-	if w.menu {
-		p.Spot(w.all, func() { w.menu = false })
-	}
-	w.chip(img, button, "", false, func() {
-		if w.menu = !w.menu; w.menu {
+	b := ui.IconButtonSize
+	button := image.Rect(s.Max.X-24-b, s.Max.Y-24-b, s.Max.X-24, s.Max.Y-24)
+	probe := ui.NewMenu(image.Point{}, w.powerItems(), nil)
+	size := probe.Size(p)
+	at := image.Pt(max(ui.MenuMargin, min(button.Max.X-size.X, w.all.Dx()-size.X-ui.MenuMargin)),
+		max(ui.MenuMargin, min(button.Min.Y-10-size.Y, w.all.Dy()-size.Y-ui.MenuMargin)))
+	box := image.Rectangle{Min: at, Max: at.Add(size)}
+	p.IconButton(img, button, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, func() {
+		if w.menu == nil {
+			w.menu = w.openMenu()
 			w.askPowers()
+		} else {
+			w.menu = nil
 		}
 	})
-	mid := button.Min.Add(button.Size().Div(2))
-	for y := -5; y <= 5; y += 5 {
-		ui.RoundRect(img, image.Rect(mid.X-8, mid.Y+y-1, mid.X+8, mid.Y+y+1), 1, p.Text)
-	}
-	if w.menu {
-		p.Spot(box, func() {})
-		ui.RoundRect(img, box, 12, color.NRGBA{R: 0x50, G: 0x50, B: 0x54, A: 0xff})
-		ui.RoundRect(img, box.Inset(1), 11, p.Background)
-		y := box.Min.Y + 10
-		line := func(label string, on bool, do func()) {
-			r := image.Rect(box.Min.X+6, y, box.Max.X-6, y+row)
-			if p.Spot(r, do) {
-				ui.RoundRect(img, r, 7, p.Highlight)
-			}
-			if on {
-				ui.RoundRect(img, image.Rect(r.Min.X+2, r.Min.Y+8, r.Min.X+5, r.Max.Y-8), 1, p.Accent)
-			}
-			p.Bold.Left(img, p.Bold.Clip(label, 15, wide-46), r.Min.X+16, y+row/2, 15, p.Text)
-			y += row
-		}
-		for i, one := range w.sessions {
-			line(one.name, i == w.what, func() { w.what, w.menu = i, false })
-		}
-		if len(w.powers) > 0 {
-			ui.RoundRect(img, image.Rect(box.Min.X+16, y+gap/2, box.Max.X-16, y+gap/2+1), 0, p.Highlight)
-			y += gap
-		}
-		for _, one := range w.powers {
-			label := one.label
-			if w.sure == label {
-				label += "? Click again"
-			}
-			line(label, false, func() { w.turnOff(one) })
-		}
+	if w.menu != nil {
+		w.menu.Items = probe.Items
+		w.menu.At = box.Min
+		box = w.menu.Draw(p, img, w.all.Size())
 	}
 	return box.Union(button)
 }
 
-func (w *window) chip(img *image.RGBA, r image.Rectangle, label string, on bool, do func()) {
-	p := w.paint
-	back, text := ui.Fade(p.Background, 0x90), ui.Fade(p.Text, 0xd0)
-	if p.Spot(r, do) || on {
-		back, text = ui.Fade(p.Background, 0xe0), p.Text
-	}
-	ui.RoundRect(img, r, 8, back)
-	if on {
-		ui.RoundRect(img, image.Rect(r.Min.X+12, r.Max.Y-3, r.Max.X-12, r.Max.Y-1), 1, p.Accent)
-	}
-	p.Bold.Center(img, label, (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, 15, r.Dx()-12, text)
-}
-
 func (w *window) turnOff(p power) {
 	if p.method != "Suspend" && w.sure != p.label { // a second click is needed
-		w.sure = p.label
+		w.sure, w.menu = p.label, w.openMenu()
 		return
 	}
-	w.sure, w.menu = "", false
+	w.sure, w.menu = "", nil
 	if w.demo {
 		w.say("Not in the demo", false)
 		return
@@ -869,11 +853,12 @@ func (w *window) key(e xproto.KeyPressEvent) {
 	k := w.x.Key(e)
 	w.caps = e.State&xproto.ModMaskLock != 0
 	w.sure = ""
+	if w.menu != nil && w.menu.Key(k) {
+		return
+	}
 	switch {
 	case k.Sym == ui.KeyCapsLock: // Caps Lock changes with this press
 		w.caps = !w.caps
-	case k.Sym == ui.KeyEscape && w.menu:
-		w.menu = false
 	case k.Sym == ui.KeyEscape:
 		if w.demo && !w.small {
 			os.Exit(0)

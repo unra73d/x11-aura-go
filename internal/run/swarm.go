@@ -117,7 +117,7 @@ func newSwarm(x *ui.X, bar *Bar, screen image.Rectangle, theme conf.Theme, names
 	s := &swarm{
 		x: x, bar: bar, s: screen, w: screen.Dx(), h: screen.Dy(),
 		srv: srv, byKey: map[string]*word{},
-		ray: light.Rays(theme), bold: bar.bold, thin: bar.thin,
+		ray: light.Rays(theme), bold: bar.paint.Bold, thin: bar.paint.Thin,
 	}
 	s.last = time.Now()
 	pal := light.Of(theme)

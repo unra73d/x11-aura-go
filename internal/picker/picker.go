@@ -15,14 +15,10 @@ import (
 )
 
 const (
-	boxW     = 580
-	fieldH   = 56
-	rowH     = 42
-	iconSize = 28
-	pad      = 8
-	queryPx  = 19
-	namePx   = 15
-	hintPx   = 12
+	boxW   = 580
+	fieldH = 56
+	rowH   = ui.ChoiceHeight
+	pad    = 8
 )
 
 // Choice is one line of the list.
@@ -48,10 +44,10 @@ type Box struct {
 	Closed func()                             // may be nil
 	Delete func(*Choice)                      // what the Delete key does; may be nil
 
-	x          *ui.X
-	win        xproto.Window
-	gc         xproto.Gcontext
-	bold, thin *ui.Fonts
+	x     *ui.X
+	win   xproto.Window
+	gc    xproto.Gcontext
+	paint *ui.Paint
 
 	held     ui.Hotkey // the hotkey that is grabbed
 	open     bool
@@ -67,6 +63,7 @@ type Box struct {
 
 func New(x *ui.X, name string) *Box {
 	b := &Box{x: x, Key: "none", Rows: 8}
+	b.paint = ui.NewPaint(b.Theme)
 	b.win, b.gc = x.Window(name, true, xproto.EventMaskExposure|xproto.EventMaskPropertyChange)
 	x.SetType(b.win, "DIALOG")
 	return b
@@ -77,7 +74,7 @@ func (b *Box) Window() xproto.Window { return b.win }
 // Apply uses the changed settings.
 func (b *Box) Apply() {
 	b.Close()
-	b.bold, b.thin = ui.OpenFonts(b.Theme.Font, true), ui.OpenFonts(b.Theme.Font, false)
+	b.paint = ui.NewPaint(b.Theme)
 	b.grab()
 }
 
@@ -201,10 +198,10 @@ func (b *Box) icon(c *Choice) *image.RGBA {
 	img, ok := b.icons[c]
 	if !ok {
 		if c.Icon != nil {
-			img = c.Icon(iconSize)
+			img = c.Icon(ui.ChoiceIcon)
 		}
 		if img == nil {
-			img = ui.LetterIcon(b.bold, c.Name, iconSize)
+			img = ui.LetterIcon(b.paint.Bold, c.Name, ui.ChoiceIcon)
 		}
 		b.icons[c] = img
 	}
@@ -212,39 +209,25 @@ func (b *Box) icon(c *Choice) *image.RGBA {
 }
 
 func (b *Box) draw() {
-	img := image.NewRGBA(image.Rect(0, 0, b.rect.Dx(), b.rect.Dy()))
+	p := b.paint
+	img := p.Begin(image.Pt(b.rect.Dx(), b.rect.Dy()))
 	bg := b.Theme.Background
 	bg.A = max(bg.A, 0xec)
-	ui.Bordered(img, img.Rect, 14, bg, b.Theme.Text)
-	dim := b.Theme.Text
-	dim.A = 0x90
-	line := image.Rect(20, 0, boxW-20, fieldH)
+	p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	head := image.Rect(20, 0, boxW-20, fieldH)
 	switch {
 	case b.failure != "":
-		b.thin.Left(img, b.thin.Clip(b.failure, namePx, line.Dx()), line.Min.X, fieldH/2, namePx, b.Theme.Accent)
+		p.LabelIn(img, head, b.failure, ui.Body, ui.Left, b.Theme.Accent)
 	case b.question != nil:
-		b.thin.Left(img, b.question.Confirm+". Enter: yes, Esc: no", line.Min.X, fieldH/2, namePx, b.Theme.Accent)
+		p.LabelIn(img, head, b.question.Confirm+". Enter: yes, Esc: no", ui.Body, ui.Left, b.Theme.Accent)
 	default:
-		if len(b.field.Text) == 0 {
-			b.thin.Left(img, b.Hint, line.Min.X+6, fieldH/2, queryPx-2, dim)
-		}
-		b.field.Draw(img, b.thin, line, queryPx, b.Theme.Text, b.Theme.Accent)
+		box := image.Rect(20, (fieldH-ui.ControlHeight)/2, boxW-20, (fieldH+ui.ControlHeight)/2)
+		p.FieldBox(img, box, &b.field, b.Hint, true, nil)
 	}
 	for i := range b.rows() {
 		c := b.found[b.top+i]
 		r := image.Rect(pad, fieldH+i*rowH, boxW-pad, fieldH+(i+1)*rowH)
-		if b.top+i == b.at {
-			ui.RoundRect(img, r, 8, b.Theme.Highlight)
-		}
-		mid := (r.Min.Y + r.Max.Y) / 2
-		ui.DrawIcon(img, b.icon(c), image.Rect(r.Min.X+10, mid-iconSize/2, r.Min.X+10+iconSize, mid+iconSize/2))
-		x := r.Min.X + 10 + iconSize + 12
-		hint := b.thin.Clip(c.Hint, hintPx, boxW/3)
-		hw := b.thin.Width(hint, hintPx)
-		b.thin.Left(img, b.thin.Clip(c.Name, namePx, r.Max.X-x-hw-24), x, mid, namePx, b.Theme.Text)
-		if c.Hint != "" {
-			b.thin.Left(img, hint, r.Max.X-hw-12, mid, hintPx, dim)
-		}
+		p.Choice(img, r, ui.ChoiceItem{Label: c.Name, Hint: c.Hint, Icon: b.icon(c), Selected: b.top+i == b.at}, nil)
 	}
 	b.x.Put(b.win, b.gc, img)
 }

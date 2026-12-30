@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"image"
+	"image/color"
 	"log"
 	"runtime/debug"
 	"slices"
@@ -24,13 +25,8 @@ const (
 	barW      = 580
 	barFieldH = 56
 	barHeadH  = 26
-	barRowH   = 34
+	barRowH   = ui.ChoiceHeight
 	barPad    = 8
-	barIcon   = 22
-	barHeadPx = 11
-	barNamePx = 15
-	barHintPx = 12
-	barQuery  = 19
 )
 
 // Row is one line that can be chosen.
@@ -111,10 +107,10 @@ type Bar struct {
 	// SwarmWords gives the names that drift below before anything is typed.
 	SwarmWords func() []swarmName
 
-	x          *ui.X
-	win        xproto.Window
-	gc         xproto.Gcontext
-	bold, thin *ui.Fonts
+	x     *ui.X
+	win   xproto.Window
+	gc    xproto.Gcontext
+	paint *ui.Paint
 
 	held     ui.Hotkey
 	open     bool
@@ -154,6 +150,7 @@ type Bar struct {
 
 func NewBar(x *ui.X) *Bar {
 	b := &Bar{x: x, Key: "none"}
+	b.paint = ui.NewPaint(b.Theme)
 	b.win, b.gc = x.Window("aura-run", true, xproto.EventMaskExposure|xproto.EventMaskPropertyChange)
 	x.SetType(b.win, "DIALOG")
 	return b
@@ -164,7 +161,7 @@ func (b *Bar) Window() xproto.Window { return b.win }
 // Apply uses the changed settings.
 func (b *Bar) Apply() {
 	b.Close()
-	b.bold, b.thin = ui.OpenFonts(b.Theme.Font, true), ui.OpenFonts(b.Theme.Font, false)
+	b.paint = ui.NewPaint(b.Theme)
 	b.grab()
 }
 
@@ -197,7 +194,7 @@ func (b *Bar) Show(t xproto.Timestamp) {
 	b.base = image.NewRGBA(image.Rect(0, 0, barW, h))
 	bg := b.Theme.Background
 	bg.A = max(bg.A, 0xec)
-	ui.Bordered(b.base, b.base.Rect, 14, bg, b.Theme.Text)
+	b.paint.Card(b.base, b.base.Rect, ui.CardStyle{Fill: bg, Border: true})
 	b.img = image.NewRGBA(b.base.Rect)
 	b.putBuf = make([]byte, 24+max(1, 200000/(barW*4))*barW*4)
 	b.field, b.other = ui.Field{}, ui.Field{}
@@ -457,17 +454,16 @@ func (b *Bar) targets() []flightTarget {
 		r := l.row
 		rowRect := image.Rect(barPad, barFieldH+l.contentY-b.scroll, barW-barPad, barFieldH+l.contentY-b.scroll+barRowH)
 		mid := (rowRect.Min.Y + rowRect.Max.Y) / 2
-		nameX := rowRect.Min.X + 44
-		hint := ""
-		if r.Hint != "" {
-			hint = b.thin.Clip(r.Hint, barHintPx, barW/3)
-		}
+		p := b.paint
+		nameX := rowRect.Min.X + ui.ChoicePad + ui.ChoiceIcon + ui.ChoiceIconGap
 		hw := 0
-		if hint != "" {
-			hw = b.thin.Width(hint, barHintPx) + 24
+		if r.Hint != "" {
+			if hint := p.ClipText(r.Hint, ui.Hint, rowRect.Dx()/3); hint != "" {
+				hw = p.TextWidth(hint, ui.Hint) + 10
+			}
 		}
-		avail := rowRect.Max.X - nameX - hw - 12
-		nw := min(b.thin.Width(r.Name, barNamePx), avail)
+		avail := rowRect.Max.X - ui.ChoicePad - hw - nameX
+		nw := min(p.TextWidth(r.Name, ui.Body), avail)
 		at := image.Pt(nameX+nw/2, mid).Add(offset)
 		out = append(out, flightTarget{key: r.Key, group: r.Group, name: r.Name, at: at})
 	}
@@ -593,7 +589,7 @@ func (b *Bar) moreAt(x, y int16) int {
 			continue
 		}
 		txt := fmt.Sprintf("%d more", l.more)
-		tw := b.thin.Width(txt, barHeadPx)
+		tw := b.paint.TextWidth(txt, ui.Hint)
 		if int(x) >= barW-18-tw-12 {
 			return l.moreRow
 		}
@@ -716,24 +712,19 @@ func (b *Bar) drawBar() {
 	if !b.open {
 		return
 	}
+	p := b.paint
 	h := b.rect.Dy()
 	img := b.img
 	copy(img.Pix, b.base.Pix)
-	dim := b.Theme.Text
-	dim.A = 0x90
-	faint := dim
-	faint.A = 0x60
-	lineRect := image.Rect(20, 0, barW-20, barFieldH)
+	head := image.Rect(20, 0, barW-20, barFieldH)
 	switch {
 	case b.failure != "":
-		b.thin.Left(img, b.thin.Clip(b.failure, barNamePx, lineRect.Dx()), lineRect.Min.X, barFieldH/2, barNamePx, b.Theme.Accent)
+		p.LabelIn(img, head, b.failure, ui.Body, ui.Left, p.Accent)
 	case b.question != nil:
-		b.thin.Left(img, b.question.Confirm+". Enter: yes, Esc: no", lineRect.Min.X, barFieldH/2, barNamePx, b.Theme.Accent)
+		p.LabelIn(img, head, b.question.Confirm+". Enter: yes, Esc: no", ui.Body, ui.Left, p.Accent)
 	default:
-		if len(b.field.Text) == 0 {
-			b.thin.Left(img, "Type, and they come flying", lineRect.Min.X+6, barFieldH/2, barQuery-2, dim)
-		}
-		b.field.Draw(img, b.thin, lineRect, barQuery, b.Theme.Text, b.Theme.Accent)
+		box := image.Rect(20, (barFieldH-ui.ControlHeight)/2, barW-20, (barFieldH+ui.ControlHeight)/2)
+		p.FieldBox(img, box, &b.field, "Type, and they come flying", true, nil)
 	}
 	view := image.Rect(0, barFieldH, barW, h-barPad)
 	dst := img.SubImage(view).(*image.RGBA)
@@ -741,7 +732,7 @@ func (b *Bar) drawBar() {
 	case len(b.field.Text) == 0:
 	case len(b.rows) == 0:
 		if !b.late {
-			b.thin.Left(dst, "Nothing found", 18, barFieldH+barHeadH/2, barNamePx, dim)
+			p.Label(dst, image.Rect(18, barFieldH, barW-18, barFieldH+barHeadH), "Nothing found", ui.Body)
 		}
 	default:
 		for i := range b.lines {
@@ -751,12 +742,11 @@ func (b *Bar) drawBar() {
 				if top+barHeadH <= view.Min.Y || top >= view.Max.Y {
 					continue
 				}
-				mid := top + barHeadH/2
-				b.thin.Left(dst, l.title, 18, mid, barHeadPx, faint)
+				box := image.Rect(18, top, barW-18, top+barHeadH)
+				p.Label(dst, box, l.title, ui.Hint)
 				if l.more > 0 {
 					txt := fmt.Sprintf("%d more", l.more)
-					tw := b.thin.Width(txt, barHeadPx)
-					b.thin.Left(dst, txt, barW-18-tw, mid, barHeadPx, dim)
+					p.LabelIn(dst, box, txt, ui.Hint, ui.Right, color.NRGBA{})
 				}
 				continue
 			}
@@ -765,31 +755,11 @@ func (b *Bar) drawBar() {
 			}
 			r := l.row
 			rect := image.Rect(barPad, top, barW-barPad, top+barRowH)
-			if l.rowIdx == b.at {
-				ui.RoundRect(dst, rect, 8, b.Theme.Highlight)
-			}
+			b.needAssets(r)
 			if b.swarm != nil && b.swarm.coming(r.Key) {
-				b.needAssets(r)
 				continue
 			}
-			mid := (rect.Min.Y + rect.Max.Y) / 2
-			iconAt := image.Rect(rect.Min.X+10, mid-barIcon/2, rect.Min.X+10+barIcon, mid+barIcon/2)
-			b.needAssets(r)
-			ui.DrawIcon(dst, b.rowIcon(r), b.fitIcon(b.rowIcon(r), iconAt))
-			nameX := rect.Min.X + 44
-			hint := ""
-			if r.Hint != "" {
-				hint = b.thin.Clip(r.Hint, barHintPx, barW/3)
-			}
-			hw := 0
-			if hint != "" {
-				hw = b.thin.Width(hint, barHintPx) + 24
-			}
-			avail := rect.Max.X - nameX - hw - 12
-			b.thin.Left(dst, b.thin.Clip(r.Name, barNamePx, avail), nameX, mid, barNamePx, b.Theme.Text)
-			if hint != "" {
-				b.thin.Left(dst, hint, rect.Max.X-hw+12, mid, barHintPx, dim)
-			}
+			p.Choice(dst, rect, ui.ChoiceItem{Label: r.Name, Hint: r.Hint, Icon: b.rowIcon(r), Selected: l.rowIdx == b.at}, nil)
 		}
 	}
 	b.put(img)
@@ -819,19 +789,20 @@ func (b *Bar) put(img *image.RGBA) {
 	}
 }
 
-func (b *Bar) fitIcon(p *image.RGBA, at image.Rectangle) image.Rectangle {
+// fitIcon puts a picture in the middle of a square icon, keeping its shape.
+func fitIcon(p *image.RGBA, size int) *image.RGBA {
 	if p == nil {
-		return at
+		return nil
 	}
+	out := image.NewRGBA(image.Rect(0, 0, size, size))
 	long := max(p.Rect.Dx(), p.Rect.Dy())
 	if long <= 0 {
-		return at
+		return out
 	}
-	w := max(1, p.Rect.Dx()*at.Dx()/long)
-	h := max(1, p.Rect.Dy()*at.Dy()/long)
-	x := at.Min.X + (at.Dx()-w)/2
-	y := at.Min.Y + (at.Dy()-h)/2
-	return image.Rect(x, y, x+w, y+h)
+	w, h := max(1, p.Rect.Dx()*size/long), max(1, p.Rect.Dy()*size/long)
+	x, y := (size-w)/2, (size-h)/2
+	ui.DrawIcon(out, p, image.Rect(x, y, x+w, y+h))
+	return out
 }
 
 func (b *Bar) rowIcon(r *Row) *image.RGBA {
@@ -844,13 +815,13 @@ func (b *Bar) rowIcon(r *Row) *image.RGBA {
 				return p
 			}
 		}
-		if img := a.icons[assetKey{r.Key, barIcon}]; img != nil {
+		if img := a.icons[assetKey{r.Key, ui.ChoiceIcon}]; img != nil {
 			a.mu.Unlock()
 			return img
 		}
 		a.mu.Unlock()
 	}
-	return ui.LetterIcon(b.bold, r.Name, barIcon)
+	return ui.LetterIcon(b.paint.Bold, r.Name, ui.ChoiceIcon)
 }
 
 func (b *Bar) needAssets(r *Row) {
@@ -858,7 +829,7 @@ func (b *Bar) needAssets(r *Row) {
 	if a == nil || r.Choice == nil {
 		return
 	}
-	key := assetKey{r.Key, barIcon}
+	key := assetKey{r.Key, ui.ChoiceIcon}
 	a.mu.Lock()
 	needIcon := r.Icon != nil && !a.iconDone[key] && !a.iconBusy[key]
 	if needIcon {
@@ -872,7 +843,7 @@ func (b *Bar) needAssets(r *Row) {
 	if needIcon {
 		go func() {
 			var img *image.RGBA
-			guard(r.Name, func() { img = r.Icon(barIcon) })
+			guard(r.Name, func() { img = fitIcon(r.Icon(ui.ChoiceIcon), ui.ChoiceIcon) })
 			a.mu.Lock()
 			delete(a.iconBusy, key)
 			a.iconDone[key] = true
@@ -890,7 +861,7 @@ func (b *Bar) needAssets(r *Row) {
 			a.sem <- struct{}{}
 			defer func() { <-a.sem }()
 			var img *image.RGBA
-			guard(name, func() { img = picture(2 * barIcon) })
+			guard(name, func() { img = fitIcon(picture(2*ui.ChoiceIcon), ui.ChoiceIcon) })
 			a.mu.Lock()
 			delete(a.picBusy, rk)
 			a.picDone[rk] = true
