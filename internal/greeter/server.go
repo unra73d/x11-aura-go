@@ -34,7 +34,6 @@ const (
 	askHidden = 1
 	askShown  = 2
 	sayError  = 3
-	sayInfo   = 4
 )
 
 type question struct {

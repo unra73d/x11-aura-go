@@ -36,19 +36,20 @@ func (w *window) draw() {
 
 func (w *window) drawBar(img *image.RGBA) {
 	ui.RoundRect(img, image.Rect(sideW, barH-1, w.size.X, barH), 0, w.Highlight)
+	mid := barH / 2
 	at := sideW + 10
 	for _, b := range []struct {
 		label string
 		do    func()
 		on    bool
 	}{{"‹", w.goBack, len(w.back) > 0}, {"›", w.goNext, len(w.next) > 0}, {"↑", w.goUp, w.dir != "/" && w.dir != trashPath}} {
-		r := image.Rect(at, 10, at+30, 40)
+		r := image.Rect(at, mid-ui.ButtonHeight/2, at+30, mid+ui.ButtonHeight/2)
 		w.ButtonAs(img, r, b.label, ui.ButtonStyle{Disabled: !b.on}, b.do)
 		at += 34
 	}
 	more := image.Rect(w.size.X-12-ui.IconButtonSize, (barH-ui.IconButtonSize)/2, w.size.X-12, (barH+ui.IconButtonSize)/2)
 	w.IconButton(img, more, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.optionsMenu)
-	box := image.Rect(at+6, 10, more.Min.X-8, 40)
+	box := image.Rect(at+6, mid-ui.ControlHeight/2, more.Min.X-8, mid+ui.ControlHeight/2)
 	if w.pathField != nil {
 		w.FieldBox(img, box, w.pathField, "", true, nil)
 		return
@@ -91,7 +92,7 @@ func (w *window) drawBar(img *image.RGBA) {
 	w.Spot(box, w.editPath)
 	x := box.Min.X
 	for i := n - 1; i >= 0; i-- {
-		r := image.Rect(x, 10, x+w.ButtonWidth(names[i], ui.Quiet), 40)
+		r := image.Rect(x, mid-ui.ButtonHeight/2, x+w.ButtonWidth(names[i], ui.Quiet), mid+ui.ButtonHeight/2)
 		c := w.Text
 		if i > 0 {
 			c.A = 0xa0
@@ -99,7 +100,7 @@ func (w *window) drawBar(img *image.RGBA) {
 		w.ButtonAs(img, r, names[i], ui.ButtonStyle{Kind: ui.Quiet, Color: c}, func() { w.visit(parts[i].path) })
 		x = r.Max.X
 		if i > 0 {
-			w.LabelIn(img, image.Rect(x+2, 10, x+12, 40), "›", ui.Body, ui.Center, ui.Fade(w.Text, 0x60))
+			w.LabelIn(img, image.Rect(x+2, mid-ui.ButtonHeight/2, x+12, mid+ui.ButtonHeight/2), "›", ui.Body, ui.Center, ui.Fade(w.Text, 0x60))
 			x += 10
 		}
 	}
@@ -347,11 +348,11 @@ func (w *window) drawStatus(img *image.RGBA) {
 		text, part := k.line()
 		label := image.Rect(r.Min.X+12, r.Min.Y, r.Max.X-98, r.Max.Y)
 		if part >= 0 {
-			w.ProgressBar(img, image.Rect(r.Min.X+12, r.Max.Y-9, r.Max.X-84, r.Max.Y-5), part)
+			w.ProgressBar(img, image.Rect(r.Min.X+12, r.Max.Y-5-ui.ProgressHeight, r.Max.X-84, r.Max.Y-5), part)
 			label.Max.Y = r.Min.Y + 26
 		}
 		w.LabelIn(img, label, text, ui.Small, ui.Left, w.Text)
-		w.Button(img, image.Rect(r.Max.X-74, r.Min.Y+5, r.Max.X-6, r.Max.Y-5), "Stop", func() { k.cancel() })
+		w.Button(img, image.Rect(r.Max.X-74, (r.Min.Y+r.Max.Y-ui.ButtonHeight)/2, r.Max.X-6, (r.Min.Y+r.Max.Y+ui.ButtonHeight)/2), "Stop", func() { k.cancel() })
 	}
 	ui.RoundRect(img, image.Rect(sideW, y, w.size.X, y+1), 0, ui.Fade(w.Highlight, w.Highlight.A/2))
 	left := things(len(w.shown))

@@ -552,9 +552,7 @@ func (d *Dock) highlighted(i int, it *Item) bool { return i == d.hover && it.wid
 
 // fillHover paints the light behind an item under the pointer.
 func (d *Dock) fillHover(img *image.RGBA, mark image.Rectangle, rad float64) {
-	h := d.cfg.Highlight
-	h.A /= 2
-	ui.RoundRect(img, mark, rad, h)
+	ui.RoundRect(img, mark, rad, ui.Fade(d.cfg.Highlight, d.cfg.Highlight.A/2))
 }
 
 // paintItem repaints one item after its widget has produced a new picture.
@@ -691,7 +689,7 @@ func (d *Dock) drawItem(img *image.RGBA, i int, s image.Rectangle, held int) {
 	default:
 		icon := it.icon
 		if i == held && d.drag.out {
-			icon = fadedIcon(icon)
+			icon = ui.OffIcon(icon)
 		}
 		ui.DrawIcon(img, icon, at)
 		if it.tray != nil && it.tray.props.status == "NeedsAttention" {

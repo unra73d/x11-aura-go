@@ -189,17 +189,6 @@ func (d *Dock) menuUI(m *Menu) *ui.Menu {
 	return ui.NewMenu(image.Point{}, items, func() { d.closeMenu() })
 }
 
-// updateMenu rebuilds the open menu. The top edge stays put if the screen has room.
-func (d *Dock) updateMenu() {
-	m, s := d.menu, d.screen
-	if m == nil {
-		return
-	}
-	list := d.menuEntries(m.item)
-	d.setMenuEntries(list)
-	_ = s
-}
-
 func (d *Dock) updateWidgetMenu(it *Item) {
 	if d.menu == nil || d.menu.item != it {
 		return

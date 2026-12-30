@@ -133,7 +133,7 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 		if it.Icon != nil {
 			at := image.Rect(x, mid-IconSize/2, x+IconSize, mid+IconSize/2)
 			if it.Off {
-				if ic := fadedIcon(it.Icon, fadeOff); ic != nil {
+				if ic := OffIcon(it.Icon); ic != nil {
 					DrawIcon(img, ic, at)
 				}
 			} else {
@@ -171,14 +171,15 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 	}
 }
 
-func fadedIcon(src *image.RGBA, k uint8) *image.RGBA {
+// OffIcon is the icon of a control that cannot act now, faded like an off menu row.
+func OffIcon(src *image.RGBA) *image.RGBA {
 	if src == nil {
 		return nil
 	}
 	out := image.NewRGBA(src.Rect)
 	copy(out.Pix, src.Pix)
 	for i := 3; i < len(out.Pix); i += 4 {
-		out.Pix[i] = uint8(int(out.Pix[i]) * int(k) / 0xff)
+		out.Pix[i] = uint8(int(out.Pix[i]) * fadeOff / 0xff)
 	}
 	return out
 }

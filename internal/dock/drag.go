@@ -224,14 +224,6 @@ func (d *Dock) heldSlot(s image.Rectangle) image.Rectangle {
 	return s.Add(image.Pt(by, 0))
 }
 
-func fadedIcon(src *image.RGBA) *image.RGBA {
-	img := &image.RGBA{Pix: slices.Clone(src.Pix), Stride: src.Stride, Rect: src.Rect}
-	for i, v := range img.Pix {
-		img.Pix[i] = v / 3
-	}
-	return img
-}
-
 // nearest is the place in the dock that is closest to a point, not counting the tray.
 func (d *Dock) nearest(p image.Point) int {
 	best, dist := -1, 0

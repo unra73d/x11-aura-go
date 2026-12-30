@@ -297,8 +297,8 @@ func (p *prompt) draw(w *window, img *image.RGBA) {
 	r := w.sheet(img, image.Rect(0, 0, 480, 150), image.Rectangle{})
 	w.LabelIn(img, image.Rect(r.Min.X+20, r.Min.Y+12, r.Max.X-20, r.Min.Y+44), p.title, ui.Title, ui.Left, color.NRGBA{})
 	w.FieldBox(img, image.Rect(r.Min.X+16, r.Min.Y+50, r.Max.X-16, r.Min.Y+88), &p.field, "", true, nil)
-	w.Button(img, image.Rect(r.Max.X-106, r.Max.Y-46, r.Max.X-16, r.Max.Y-14), p.ok, func() { p.finish(w) })
-	w.Button(img, image.Rect(r.Max.X-204, r.Max.Y-46, r.Max.X-114, r.Max.Y-14), "Cancel", w.closePopup)
+	w.Button(img, image.Rect(r.Max.X-106, r.Max.Y-14-ui.ButtonHeight, r.Max.X-16, r.Max.Y-14), p.ok, func() { p.finish(w) })
+	w.Button(img, image.Rect(r.Max.X-204, r.Max.Y-14-ui.ButtonHeight, r.Max.X-114, r.Max.Y-14), "Cancel", w.closePopup)
 }
 
 func (p *prompt) finish(w *window) {
@@ -332,8 +332,8 @@ func (r *recorder) draw(w *window, img *image.RGBA) {
 	if r.bad != "" {
 		w.LabelIn(img, image.Rect(at.Min.X+20, at.Min.Y+98, at.Max.X-20, at.Min.Y+122), r.bad, ui.Small, ui.Center, ui.Red)
 	}
-	w.Button(img, image.Rect(x-126, at.Max.Y-50, x-6, at.Max.Y-18), "No hotkey", func() { w.closePopup(); r.done(w, "none") })
-	w.Button(img, image.Rect(x+6, at.Max.Y-50, x+126, at.Max.Y-18), "Cancel", w.closePopup)
+	w.Button(img, image.Rect(x-126, at.Max.Y-18-ui.ButtonHeight, x-6, at.Max.Y-18), "No hotkey", func() { w.closePopup(); r.done(w, "none") })
+	w.Button(img, image.Rect(x+6, at.Max.Y-18-ui.ButtonHeight, x+126, at.Max.Y-18), "Cancel", w.closePopup)
 }
 
 // --- a colour ---

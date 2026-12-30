@@ -105,7 +105,7 @@ func (w *window) drawDialog(img *image.RGBA) {
 	}
 	y += step * len(lines)
 	if d.field != nil {
-		box := image.Rect(at.X+pad, y-8, r.Max.X-pad, y+26)
+		box := image.Rect(at.X+pad, y-8, r.Max.X-pad, y-8+ui.ControlHeight)
 		w.FieldBox(img, box, d.field, d.hint, true, nil)
 		y += 44
 	}
@@ -131,7 +131,7 @@ func (w *window) drawDialog(img *image.RGBA) {
 		if b.danger {
 			st.Color = ui.Red
 		}
-		w.ButtonAs(img, image.Rect(x-bw, r.Max.Y-46, x, r.Max.Y-14), b.label, st, func() { w.answer(b) })
+		w.ButtonAs(img, image.Rect(x-bw, r.Max.Y-14-ui.ButtonHeight, x, r.Max.Y-14), b.label, st, func() { w.answer(b) })
 		x -= bw + 8
 	}
 }

@@ -28,7 +28,7 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 	dark := image.NewRGBA(shot.Rect)
 	copy(dark.Pix, shot.Pix)
 	ui.RoundRect(dark, dark.Rect, 0, color.NRGBA{A: 0x78})
-	fonts := ui.OpenFonts(theme.Font, true)
+	paint := ui.NewPaint(theme)
 
 	// The first picture is there before the window, so nothing flickers.
 	pix, _ := xproto.NewPixmapId(x.Conn)
@@ -74,9 +74,9 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA) (image.Rectangle
 		if y < 10 {
 			y = r.Min.Y + 16
 		}
-		w := fonts.Width(text, 13)
+		w := paint.TextWidth(text, ui.Small)
 		ui.RoundRect(img, image.Rect(r.Min.X, y-11, r.Min.X+w+14, y+11), 5, color.NRGBA{A: 0xc0})
-		fonts.Left(img, text, r.Min.X+7, y, 13, color.White)
+		paint.LabelIn(img, image.Rect(r.Min.X+7, y-11, r.Min.X+7+w, y+11), text, ui.Small, ui.Left, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 	}
 	var from image.Point
 	down := false

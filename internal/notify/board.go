@@ -252,7 +252,7 @@ func (b *board) draw(c *card) {
 		p.LabelIn(img, image.Rect(x, y-9, cardW-pad, y+9), l, ui.Small, ui.Left, color.NRGBA{})
 	}
 	if c.level >= 0 {
-		bar := image.Rect(x, pad+28+len(c.lines)*bodyRow, cardW-pad, pad+34+len(c.lines)*bodyRow)
+		bar := image.Rect(x, pad+28+len(c.lines)*bodyRow, cardW-pad, pad+28+len(c.lines)*bodyRow+ui.ProgressHeight)
 		p.ProgressBar(img, bar, float64(c.level)/100)
 	}
 	for i, r := range c.buttons {

@@ -309,13 +309,15 @@ type tip struct {
 }
 
 func newTip(w *window, label string) *tip {
-	label = w.Thin.Clip(label, 13, 260)
-	t := &tip{x: w.x, img: image.NewRGBA(image.Rect(0, 0, w.Thin.Width(label, 13)+24, 28))}
+	label = w.ClipText(label, ui.Body, 260)
+	width, height := w.TextWidth(label, ui.Body)+2*ui.TipPad, w.LabelLineHeight(ui.Body)+2*ui.TipPad
+	t := &tip{x: w.x, img: image.NewRGBA(image.Rect(0, 0, width, height))}
 	t.win, t.gc = w.x.Window("aura-files", true, 0)
 	w.x.SetType(t.win, "DND")
-	ui.RoundRect(t.img, t.img.Rect, 8, ui.Fade(w.Accent, 0xff))
-	ui.RoundRect(t.img, t.img.Rect.Inset(1), 7, w.Background)
-	w.Thin.Left(t.img, label, 12, 14, 13, w.Text)
+	bg := w.Background
+	bg.A = max(bg.A, 0xe6)
+	w.Card(t.img, t.img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	w.LabelIn(t.img, t.img.Rect, label, ui.Body, ui.Center, ui.Fade(w.Text, 0xff))
 	return t
 }
 
@@ -338,7 +340,7 @@ func (w *window) endTip() {
 
 // The keys of shortcuts are the same in every layout.
 const (
-	codeA, codeC, codeF, codeH, codeL = 38, 54, 41, 43, 46
+	codeA, codeC, codeH, codeL        = 38, 54, 43, 46
 	codeN, codeQ, codeV, codeW, codeX = 57, 24, 55, 25, 53
 	codeZ                             = 52
 	keyF2, keyF4, keyF5               = 0xffbf, 0xffc1, 0xffc2

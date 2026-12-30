@@ -26,11 +26,10 @@ const (
 	RoundButtonSize  = 48
 	RoundIconSize    = 26
 
-	FieldRadius    = 6
-	FieldPadLeft   = 12
-	FieldPadRight  = 10
-	FieldMarkPad   = 44
-	FieldHintAlpha = 0x90
+	FieldRadius   = 6
+	FieldPadLeft  = 12
+	FieldPadRight = 10
+	FieldMarkPad  = 44
 
 	ToggleWidth  = 46
 	ToggleHeight = 26

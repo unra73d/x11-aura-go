@@ -279,7 +279,7 @@ func (d *dialog) draw() {
 	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
 	p.FieldBoxIn(img, field, textR, &f, "", true, nil)
 	lang := d.x.LayoutName(d.group)
-	p.LabelFont(img, image.Rect(field.Max.X-ui.FieldMarkPad, field.Min.Y, field.Max.X-10, field.Max.Y), lang, p.Bold, ui.Hint, ui.Right, p.Accent)
+	p.LabelFont(img, image.Rect(field.Max.X-ui.FieldMarkPad, field.Min.Y, field.Max.X-ui.FieldPadRight, field.Max.Y), lang, p.Bold, ui.Hint, ui.Right, p.Accent)
 	y += 52
 	note, col := d.note, ui.Fade(p.Text, 0xb0)
 	if d.bad {
@@ -289,8 +289,8 @@ func (d *dialog) draw() {
 		note, col = "Caps Lock is on", ui.Warn
 	}
 	p.LabelIn(img, image.Rect(pad, y, boxW-pad-200, y+26), note, ui.Small, ui.Left, col)
-	p.Button(img, image.Rect(boxW-pad-190, y, boxW-pad-100, y+32), "Cancel", func() { d.finish(errCancelled) })
-	p.Button(img, image.Rect(boxW-pad-90, y, boxW-pad, y+32), "OK", d.send)
+	p.Button(img, image.Rect(boxW-pad-190, y, boxW-pad-100, y+ui.ButtonHeight), "Cancel", func() { d.finish(errCancelled) })
+	p.Button(img, image.Rect(boxW-pad-90, y, boxW-pad, y+ui.ButtonHeight), "OK", d.send)
 	d.x.Put(d.win, d.gc, img)
 }
 

@@ -159,7 +159,7 @@ func (p *ColorPicker) Draw(img *image.RGBA, size image.Point) image.Rectangle {
 				if (i/7+(j-b.Min.Y)/7)%2 == 0 {
 					g = 0x90
 				}
-				img.SetRGBA(b.Min.X+i, j, color.RGBA{mix(c.R, g, c.A), mix(c.G, g, c.A), mix(c.B, g, c.A), 255})
+				img.SetRGBA(b.Min.X+i, j, color.RGBA{Mix(c.R, g, c.A), Mix(c.G, g, c.A), Mix(c.B, g, c.A), 255})
 			}
 		}
 		p.Spot(b.Inset(-4), func() {
@@ -200,10 +200,6 @@ func (p *ColorPicker) Draw(img *image.RGBA, size image.Point) image.Rectangle {
 		}
 	})
 	return r
-}
-
-func mix(c, ground, a uint8) uint8 {
-	return uint8((int(c)*int(a) + int(ground)*(255-int(a))) / 255)
 }
 
 func knob(img *image.RGBA, x, y int, c color.NRGBA) {
