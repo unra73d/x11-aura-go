@@ -1026,6 +1026,69 @@ func cxSameButton(d *desktop, what string, a, b cxLook, ha, hb cxLook, da, db im
 		fmt.Sprintf("hover boxes %v and %v for %v and %v", da, db, a.box, b.box))
 }
 
+type cxIconLook struct {
+	glyph    image.Rectangle
+	box      image.Rectangle
+	bg       color.RGBA
+	rest     color.RGBA
+	fill     color.RGBA
+	icon     color.RGBA
+	contrast int
+	radius   int
+}
+
+// cxIconButton measures the icon in glyph: the window background and colour of the icon at rest,
+// then its box, corner, fill and hover delta when the pointer is over it.
+func cxIconButton(d *desktop, region image.Rectangle, glyph image.Rectangle) cxIconLook {
+	d.Helper()
+	cxAway(d)
+	base := cxStill(d, region)
+	around := glyph.Inset(-14).Intersect(region)
+	bg := cxMode(base, around)
+	icon := cxStrongest(base, glyph, bg)
+	rest := base.RGBAAt(max(region.Min.X, glyph.Min.X-4), mid(glyph).Y)
+	d.Move(mid(glyph).X, mid(glyph).Y)
+	hover := cxStill(d, region)
+	box := cxLargestChange(base, hover, glyph.Inset(-40).Intersect(region))
+	fill, radius := bg, 0
+	if !box.Empty() {
+		fill = cxMode(hover, box.Inset(2))
+		radius = cxRadius(hover, box, fill)
+	}
+	cxAway(d)
+	return cxIconLook{glyph: glyph, box: box, bg: bg, rest: rest, fill: fill,
+		icon: icon, contrast: colorDiff(icon, bg), radius: radius}
+}
+
+func cxSameIconButton(d *desktop, what string, a, b cxIconLook) {
+	d.Helper()
+	cxCheck(d, what+" the same box",
+		!a.box.Empty() && !b.box.Empty() && abs(a.box.Dx()-b.box.Dx()) <= 1 && abs(a.box.Dy()-b.box.Dy()) <= 1,
+		fmt.Sprintf("boxes %v (%dx%d) and %v (%dx%d)", a.box, a.box.Dx(), a.box.Dy(), b.box, b.box.Dx(), b.box.Dy()))
+	cxCheck(d, what+" the same square shape",
+		!a.box.Empty() && !b.box.Empty() && abs(a.box.Dx()-a.box.Dy()) <= 1 && abs(b.box.Dx()-b.box.Dy()) <= 1,
+		fmt.Sprintf("boxes %dx%d and %dx%d", a.box.Dx(), a.box.Dy(), b.box.Dx(), b.box.Dy()))
+	cxCheck(d, what+" the same corner", abs(a.radius-b.radius) <= 1,
+		fmt.Sprintf("radii %d and %d", a.radius, b.radius))
+	dar, dag, dab := cxDeltaColor(a.bg, a.fill)
+	dbr, dbg, dbb := cxDeltaColor(b.bg, b.fill)
+	cxCheck(d, what+" the same hover colour",
+		abs(dar-dbr) <= 10 && abs(dag-dbg) <= 10 && abs(dab-dbb) <= 10,
+		fmt.Sprintf("hover deltas (%d,%d,%d) and (%d,%d,%d)", dar, dag, dab, dbr, dbg, dbb))
+	cxCheck(d, what+" show their shape only under the pointer",
+		colorDiff(a.rest, a.bg) <= 8 && colorDiff(b.rest, b.bg) <= 8 && colorDiff(a.fill, a.bg) > 10 && colorDiff(b.fill, b.bg) > 10,
+		fmt.Sprintf("rest %v/%v and %v/%v, hover %v/%v and %v/%v", a.rest, a.bg, b.rest, b.bg, a.fill, a.bg, b.fill, b.bg))
+	cxCheck(d, what+" hover covers the icon", a.glyph.In(a.box) && b.glyph.In(b.box),
+		fmt.Sprintf("boxes %v %v and icons %v %v", a.box, b.box, a.glyph, b.glyph))
+	cxCheck(d, what+" have the same icon size",
+		abs(a.glyph.Dx()-b.glyph.Dx()) <= 1 && abs(a.glyph.Dy()-b.glyph.Dy()) <= 1,
+		fmt.Sprintf("icons %dx%d and %dx%d", a.glyph.Dx(), a.glyph.Dy(), b.glyph.Dx(), b.glyph.Dy()))
+	cxCheck(d, what+" have the same icon colour", colorDiff(a.icon, b.icon) <= 30,
+		fmt.Sprintf("icon colours %v and %v (diff %d)", a.icon, b.icon, colorDiff(a.icon, b.icon)))
+	cxCheck(d, what+" have the same icon contrast", abs(a.contrast-b.contrast) <= 30,
+		fmt.Sprintf("icon contrasts %d and %d", a.contrast, b.contrast))
+}
+
 func cxStill(d *desktop, r image.Rectangle) *image.RGBA {
 	d.Helper()
 	var prev *image.RGBA
@@ -1496,7 +1559,7 @@ func cxCardFlood(img *image.RGBA, seed image.Point) (outer image.Rectangle, fill
 	return
 }
 
-func cxClickMenuButton(d *desktop, win image.Rectangle) {
+func cxMenuButton(d *desktop, win image.Rectangle) image.Rectangle {
 	d.Helper()
 	img := d.Grab(win)
 	crop := image.Rect(win.Max.X-80, win.Min.Y+4, win.Max.X-4, win.Min.Y+44).Intersect(img.Rect)
@@ -1550,6 +1613,12 @@ func cxClickMenuButton(d *desktop, win image.Rectangle) {
 	if best.Empty() {
 		d.fail("a menu button at the top right of the window", fmt.Sprint(crop))
 	}
+	return best
+}
+
+func cxClickMenuButton(d *desktop, win image.Rectangle) {
+	d.Helper()
+	best := cxMenuButton(d, win)
 	d.Click(mid(best).X, mid(best).Y, left)
 }
 
@@ -1773,6 +1842,8 @@ func TestControlsSame(t *testing.T) {
 	filesRun, filesRect := cxOpen(d, "aura-files")
 	all := cxScreen(d)
 	filesBase := d.Grab(all)
+	// The menu icon buttons in files and notes have the same look and size.
+	filesIcon := cxIconButton(d, filesRect, cxMenuButton(d, filesRect))
 	d.Key("Control", "Shift", "n")
 	cancelInk, _ := cxWaitWord(d, all, "Cancel")
 	img := d.Grab(all)
@@ -1806,7 +1877,9 @@ func TestControlsSame(t *testing.T) {
 	filesRun.stop()
 	d.until("files closed", func() bool { return len(d.Windows("aura-files")) == 0 })
 
-	notesRun, _ := cxOpen(d, "aura-notes")
+	notesRun, notesRect := cxOpen(d, "aura-notes")
+	notesIcon := cxIconButton(d, notesRect, cxMenuButton(d, notesRect))
+	cxSameIconButton(d, "icon buttons", filesIcon, notesIcon)
 	notesAll := cxScreen(d)
 	d.Type("hello")
 	d.Key("Control", "s")
@@ -1939,7 +2012,7 @@ func TestControlsSame(t *testing.T) {
 	d.Key("Escape")
 	waitSearchClosed(d)
 
-	notesRun, notesRect := cxOpen(d, "aura-notes")
+	notesRun, notesRect = cxOpen(d, "aura-notes")
 	notesPic := d.Grab(notesRect)
 	notesText := image.Rect(notesRect.Min.X+40, notesRect.Min.Y+60, notesRect.Max.X-40, notesRect.Max.Y-80)
 	d.Click(mid(notesText).X, mid(notesText).Y, left)
