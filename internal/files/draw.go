@@ -135,7 +135,8 @@ func (w *window) drawSide(img *image.RGBA) {
 		}
 		w.Choice(img, row, ui.ChoiceItem{Label: p.name, Icon: w.placeIcon(p),
 			Selected: p.path != "" && p.path == w.dir,
-			Drop:     p.path != "" && p.path == w.over}, func() { w.openPlace(p) })
+			Drop:     p.path != "" && p.path == w.over,
+			Dim:      p.disk != nil && p.path == ""}, func() { w.openPlace(p) })
 		if !eject.Empty() {
 			w.IconButton(img, eject, iconEject, ui.IconButtonStyle{}, func() { w.ejectPlace(p) })
 		}

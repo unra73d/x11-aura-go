@@ -91,15 +91,32 @@ func (f *Field) Paste(x *X, w xproto.Window) {
 
 // Draw shows the text in r, moved so that the cursor is visible.
 func (f *Field) Draw(img *image.RGBA, fs *Fonts, r image.Rectangle, px int, text, cursor color.NRGBA) {
-	from := 0
-	for from < f.At && fs.Width(string(f.Text[from:f.At]), px) > r.Dx()-4 {
-		from++
+	f.DrawSel(img, fs, r, px, text, cursor, color.NRGBA{}, 0, 0)
+}
+
+// DrawSel shows the text in r, moved so that the cursor is visible, with the
+// runes between from and to marked as chosen.
+func (f *Field) DrawSel(img *image.RGBA, fs *Fonts, r image.Rectangle, px int, text, cursor, mark color.NRGBA, from, to int) {
+	if r.Empty() {
+		return
+	}
+	start := 0
+	for start < f.At && fs.Width(string(f.Text[start:f.At]), px) > r.Dx()-4 {
+		start++
 	}
 	part, _ := img.SubImage(r).(*image.RGBA)
 	mid := (r.Min.Y + r.Max.Y) / 2
-	fs.Left(part, string(f.Text[from:]), r.Min.X, mid, px, text)
+	if mark.A > 0 && to > from {
+		lo, hi := max(from, start), min(to, len(f.Text))
+		if hi > lo {
+			x0 := r.Min.X + fs.Width(string(f.Text[start:lo]), px)
+			x1 := x0 + fs.Width(string(f.Text[lo:hi]), px)
+			RoundRect(part, image.Rect(x0-2, mid-px*2/3, x1+1, mid+px*2/3), 2, mark)
+		}
+	}
+	fs.Left(part, string(f.Text[start:]), r.Min.X, mid, px, text)
 	if cursor.A > 0 {
-		x := r.Min.X + fs.Width(string(f.Text[from:f.At]), px)
+		x := r.Min.X + fs.Width(string(f.Text[start:f.At]), px)
 		RoundRect(img, image.Rect(x, mid-px*2/3, x+2, mid+px*2/3), 0, cursor)
 	}
 }

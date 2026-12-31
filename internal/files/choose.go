@@ -209,5 +209,9 @@ func (w *window) drawChooser(img *image.RGBA) {
 	labelW := w.TextWidth("Name", ui.Body)
 	w.LabelIn(img, image.Rect(r.Min.X+16, r.Min.Y, r.Min.X+16+labelW, r.Max.Y), "Name", ui.Body, ui.Left, ui.Fade(w.Text, 0x90))
 	box := image.Rect(r.Min.X+24+labelW, mid-ui.ControlHeight/2, x-4, mid+ui.ControlHeight/2)
-	w.FieldBox(img, box, &c.name, "", true, func() { c.inList, c.fresh = false, false })
+	mark := 0
+	if c.fresh {
+		mark = c.name.At
+	}
+	w.FieldBoxSel(img, box, &c.name, "", true, 0, mark, func() { c.inList, c.fresh = false, false })
 }

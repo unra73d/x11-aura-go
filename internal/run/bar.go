@@ -685,13 +685,12 @@ func (b *Bar) Handle(ev xgb.Event) {
 				b.catchUp()
 				b.drawBar()
 			}
-			if i := b.rowAt(e.EventX, e.EventY); i >= 0 {
-				b.at = i
-				b.choose()
-			} else if i := b.moreAt(e.EventX, e.EventY); i >= 0 {
-				b.at = i
-				b.ensureVisible()
-				b.drawBar()
+			if !b.paint.Click(e.EventX, e.EventY) {
+				if i := b.moreAt(e.EventX, e.EventY); i >= 0 {
+					b.at = i
+					b.ensureVisible()
+					b.drawBar()
+				}
 			}
 		}
 	case xproto.ExposeEvent:

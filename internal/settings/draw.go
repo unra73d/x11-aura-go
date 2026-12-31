@@ -159,10 +159,11 @@ func (w *window) drawSaid(img *image.RGBA) {
 	}
 	r := image.Rect((w.size.X-width)/2, y, (w.size.X+width)/2, y+40)
 	c := w.Text
+	st := ui.CardStyle{Fill: ui.Mixed(w.Background, w.Text, 0x14), Border: true}
 	if w.bad {
-		c = ui.Red
+		c, st.BorderColor = ui.Red, ui.Red
 	}
-	w.Card(img, r, ui.CardStyle{Fill: ui.Mixed(w.Background, w.Text, 0x14), Border: true})
+	w.Card(img, r, st)
 	w.LabelIn(img, image.Rect(r.Min.X+20, r.Min.Y, r.Max.X-20, r.Max.Y), text, ui.Body, ui.Center, c)
 }
 

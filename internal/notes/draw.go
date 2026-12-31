@@ -362,11 +362,11 @@ func (w *window) drawHead(img *image.RGBA) {
 		hover := w.Spot(r, func() { w.pick(i) })
 		text := ui.Fade(w.Text, 0x90)
 		if i == w.Active {
-			w.Card(part, r, ui.CardStyle{Fill: w.Background})
+			w.Tab(part, r, true, false)
 			w.shine(part, r)
 			text = w.Text
 		} else if hover {
-			w.Card(part, r, ui.CardStyle{Fill: w.Background, Hover: true})
+			w.Tab(part, r, false, true)
 		}
 		x := r.Min.X + ui.ChoicePad
 		if t.Path != "" && t.Changed { // the file does not have it yet
