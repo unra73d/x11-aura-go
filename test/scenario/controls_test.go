@@ -63,9 +63,9 @@ func cxFlood(img *image.RGBA, target color.RGBA, tol int, start image.Point) (im
 	return box, n
 }
 
-// cxLargestFill finds the biggest connected patch of target colour that has a pixel in region.
-// It floods over the whole picture, so the patch may grow far outside region; a seed inside a hole
-// of a letter only finds that hole, while the largest patch is the control around the ink.
+// cxLargestFill finds the biggest connected patch of target colour inside region.
+// Keeping the flood in region stops a fill that matches the window background from escaping past
+// the text that was looked at, while a hole inside a letter stays a small patch of its own.
 func cxLargestFill(img *image.RGBA, target color.RGBA, tol int, region image.Rectangle) (image.Rectangle, int) {
 	region = region.Intersect(img.Rect)
 	if region.Empty() {
@@ -75,7 +75,7 @@ func cxLargestFill(img *image.RGBA, target color.RGBA, tol int, region image.Rec
 	seen := make([]bool, w*h)
 	idx := func(p image.Point) int { return (p.Y-img.Rect.Min.Y)*w + (p.X - img.Rect.Min.X) }
 	matches := func(p image.Point) bool {
-		return p.In(img.Rect) && colorDiff(img.RGBAAt(p.X, p.Y), target) <= tol
+		return p.In(region) && colorDiff(img.RGBAAt(p.X, p.Y), target) <= tol
 	}
 	dirs := [4]image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 	var best image.Rectangle
@@ -97,7 +97,7 @@ func cxLargestFill(img *image.RGBA, target color.RGBA, tol int, region image.Rec
 				box = box.Union(image.Rect(q.X, q.Y, q.X+1, q.Y+1))
 				for _, dd := range dirs {
 					nq := q.Add(dd)
-					if !nq.In(img.Rect) || seen[idx(nq)] || !matches(nq) {
+					if !nq.In(region) || seen[idx(nq)] || !matches(nq) {
 						continue
 					}
 					seen[idx(nq)] = true
@@ -118,7 +118,23 @@ func cxFillBox(img *image.RGBA, ink image.Rectangle) (image.Rectangle, color.RGB
 		return image.Rectangle{}, color.RGBA{}, false
 	}
 	fill := cxMode(img, tight)
-	box, n := cxLargestFill(img, fill, 3, tight)
+	part, n := cxLargestFill(img, fill, 3, tight)
+	if n < 120 {
+		return image.Rectangle{}, color.RGBA{}, false
+	}
+	seed, ok := image.Point{}, false
+	for y := part.Min.Y; y < part.Max.Y && !ok; y++ {
+		for x := part.Min.X; x < part.Max.X; x++ {
+			if colorDiff(img.RGBAAt(x, y), fill) <= 3 {
+				seed, ok = image.Pt(x, y), true
+				break
+			}
+		}
+	}
+	if !ok {
+		return image.Rectangle{}, color.RGBA{}, false
+	}
+	box, n := cxFlood(img, fill, 3, seed)
 	if n < 120 {
 		return image.Rectangle{}, color.RGBA{}, false
 	}
@@ -1712,22 +1728,29 @@ func TestControlsSame(t *testing.T) {
 	d.Click(mid(thingInk).X, mid(thingInk).Y, left)
 	d.Key("Return")
 	waitAll := cxScreen(d)
-	openEnabled, _, _ := cxButtonWithWord(d, waitAll, "Cancel", "Open")
 	// Make sure a row is chosen, so the main button can act.
 	rowInk, _ := cxOpenWithRow(d, all)
 	d.Click(mid(rowInk).X, mid(rowInk).Y, left)
 	enabledLook, _, _ := cxButtonWithWord(d, all, "Cancel", "Open")
+	enabledStrength := cxButtonStrength(d.Grab(all), enabledLook, all)
 	searchInk, _ := cxWaitWord(d, all, "Type to search")
 	d.Click(mid(searchInk).X, mid(searchInk).Y, left)
 	d.Type("zzzz")
 	cxWaitWord(d, all, "No program was found")
-	disabledLook, _, cancelForOpen := cxButtonWithWord(d, all, "Cancel", "Open")
-	enabledStrength := cxButtonStrength(d.Grab(all), enabledLook, all)
+	// Its faded label is too faint for OCR; find the filled button next to Cancel by its shape.
+	disabledCancelInk, _ := cxWaitWord(d, all, "Cancel")
+	disabledCancel, ok := cxLookAt(d.Grab(all), disabledCancelInk)
+	if !ok {
+		d.fail("the Cancel button beside the faded Open", fmt.Sprint(disabledCancelInk))
+	}
+	disabledLook, ok := cxLookRightOf(d, all, disabledCancel.box)
+	if !ok {
+		d.fail("the faded Open button beside Cancel", fmt.Sprint(disabledCancel.box))
+	}
 	disabledStrength := cxButtonStrength(d.Grab(all), disabledLook, all)
-	_ = openEnabled
-	cxCheck(d, "a button without a program match looks faded", disabledStrength*10 < enabledStrength*9,
+	cxCheck(d, "a button without a program match looks faded",
+		disabledStrength > 10 && disabledStrength*10 < enabledStrength*9,
 		fmt.Sprintf("strength %d while enabled %d", disabledStrength, enabledStrength))
-	_ = cancelForOpen
 	d.Move(mid(disabledLook.box).X, mid(disabledLook.box).Y)
 	_ = cxStill(d, all)
 	d.Click(mid(disabledLook.box).X, mid(disabledLook.box).Y, left)
@@ -2035,7 +2058,7 @@ func TestControlsSame(t *testing.T) {
 	all = cxScreen(d)
 	cxClickMenuButton(d, notesRect)
 	cxWaitWord(d, all, "Word wrap")
-	notesMenu := cxReadMenu(d, all, "Paste", "Paste", "Word wrap")
+	notesMenu := cxReadMenu(d, all, "Word wrap", "Word wrap", "Word wrap")
 	cxCompareMenus(d, filesMenu, notesMenu)
 	d.Move(4, 300)
 	notesPlain := cxStill(d, all)
