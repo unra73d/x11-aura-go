@@ -126,11 +126,17 @@ func (w *window) drawDialog(img *image.RGBA) {
 	x := r.Max.X - pad
 	for i := len(d.buttons) - 1; i >= 0; i-- {
 		b := d.buttons[i]
-		bw := max(84, w.ButtonWidth(b.label, ui.Tonal))
+		main := i == len(d.buttons)-1
 		st := ui.ButtonStyle{}
 		if b.danger {
 			st.Color = ui.Red
+		} else if main {
+			st.Kind = ui.Primary
 		}
+		if main && d.list != nil && d.list.chosen() == nil {
+			st.Disabled = true
+		}
+		bw := max(84, w.ButtonWidth(b.label, st.Kind))
 		w.ButtonAs(img, image.Rect(x-bw, r.Max.Y-14-ui.ButtonHeight, x, r.Max.Y-14), b.label, st, func() { w.answer(b) })
 		x -= bw + 8
 	}
@@ -143,7 +149,7 @@ func (w *window) dialogKey(k ui.Key, t xproto.Timestamp) {
 	case k.Sym == ui.KeyEscape:
 		w.answer(d.buttons[0])
 	case k.Sym == ui.KeyReturn:
-		if !last.danger { // Enter alone never destroys anything
+		if !last.danger && !(d.list != nil && d.list.chosen() == nil) { // Enter alone never destroys anything
 			w.answer(last)
 		}
 	case d.list != nil && d.list.key(k):

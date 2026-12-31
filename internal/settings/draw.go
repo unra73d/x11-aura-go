@@ -127,7 +127,7 @@ func (w *window) overNav(p image.Point) bool {
 
 func (w *window) drawNav(img *image.RGBA) {
 	ui.RoundRect(img, image.Rect(0, 0, navW, w.size.Y), 0, ui.Fade(w.Text, 0x0c))
-	w.FieldBox(img, image.Rect(12, 14, navW-12, 50), &w.search, "Search", len(w.search.Text) > 0, nil)
+	w.FieldBox(img, image.Rect(12, 15, navW-12, 15+ui.ControlHeight), &w.search, "Search", len(w.search.Text) > 0, nil)
 	v := w.navView()
 	w.clampNav()
 	part := img.SubImage(v).(*image.RGBA)
