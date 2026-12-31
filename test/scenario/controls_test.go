@@ -32,27 +32,6 @@ func cxMode(img *image.RGBA, r image.Rectangle) color.RGBA {
 	return commonColor(img.SubImage(r).(*image.RGBA))
 }
 
-func cxNearest(img *image.RGBA, r image.Rectangle, target color.RGBA, tol int) (image.Point, bool) {
-	r = r.Intersect(img.Rect)
-	if r.Empty() {
-		return image.Point{}, false
-	}
-	c := mid(r)
-	best := image.Point{}
-	bestD := 1 << 30
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			if colorDiff(img.RGBAAt(x, y), target) <= tol {
-				dd := abs(x-c.X) + abs(y-c.Y)
-				if dd < bestD {
-					bestD, best = dd, image.Pt(x, y)
-				}
-			}
-		}
-	}
-	return best, bestD < 1<<30
-}
-
 func cxFlood(img *image.RGBA, target color.RGBA, tol int, start image.Point) (image.Rectangle, int) {
 	if !start.In(img.Rect) || colorDiff(img.RGBAAt(start.X, start.Y), target) > tol {
 		return image.Rectangle{}, 0
@@ -84,17 +63,62 @@ func cxFlood(img *image.RGBA, target color.RGBA, tol int, start image.Point) (im
 	return box, n
 }
 
+// cxLargestFill finds the biggest connected patch of target colour that has a pixel in region.
+// It floods over the whole picture, so the patch may grow far outside region; a seed inside a hole
+// of a letter only finds that hole, while the largest patch is the control around the ink.
+func cxLargestFill(img *image.RGBA, target color.RGBA, tol int, region image.Rectangle) (image.Rectangle, int) {
+	region = region.Intersect(img.Rect)
+	if region.Empty() {
+		return image.Rectangle{}, 0
+	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	seen := make([]bool, w*h)
+	idx := func(p image.Point) int { return (p.Y-img.Rect.Min.Y)*w + (p.X - img.Rect.Min.X) }
+	matches := func(p image.Point) bool {
+		return p.In(img.Rect) && colorDiff(img.RGBAAt(p.X, p.Y), target) <= tol
+	}
+	dirs := [4]image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+	var best image.Rectangle
+	bestN := 0
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			p := image.Pt(x, y)
+			if seen[idx(p)] || !matches(p) {
+				continue
+			}
+			seen[idx(p)] = true
+			queue := []image.Point{p}
+			box := image.Rect(x, y, x+1, y+1)
+			n := 0
+			for len(queue) > 0 {
+				q := queue[0]
+				queue = queue[1:]
+				n++
+				box = box.Union(image.Rect(q.X, q.Y, q.X+1, q.Y+1))
+				for _, dd := range dirs {
+					nq := q.Add(dd)
+					if !nq.In(img.Rect) || seen[idx(nq)] || !matches(nq) {
+						continue
+					}
+					seen[idx(nq)] = true
+					queue = append(queue, nq)
+				}
+			}
+			if n > bestN {
+				bestN, best = n, box
+			}
+		}
+	}
+	return best, bestN
+}
+
 func cxFillBox(img *image.RGBA, ink image.Rectangle) (image.Rectangle, color.RGBA, bool) {
 	tight := ink.Inset(-10).Intersect(img.Rect)
 	if tight.Empty() {
 		return image.Rectangle{}, color.RGBA{}, false
 	}
 	fill := cxMode(img, tight)
-	seed, ok := cxNearest(img, tight, fill, 2)
-	if !ok {
-		return image.Rectangle{}, color.RGBA{}, false
-	}
-	box, n := cxFlood(img, fill, 3, seed)
+	box, n := cxLargestFill(img, fill, 3, tight)
 	if n < 120 {
 		return image.Rectangle{}, color.RGBA{}, false
 	}
@@ -287,7 +311,10 @@ func cxInkIn(img *image.RGBA, box image.Rectangle, fill color.RGBA) image.Rectan
 	return out
 }
 
-func cxFirstGlyphH(img *image.RGBA, r image.Rectangle, bg color.RGBA) int {
+// cxTextHeight measures a line of text by the median height of its inked columns.
+// That ignores ascenders, descenders and merged glyphs, so different words in the same font measure alike,
+// while a different font size still changes the result.
+func cxTextHeight(img *image.RGBA, r image.Rectangle, bg color.RGBA) int {
 	r = r.Intersect(img.Rect)
 	if r.Empty() {
 		return 0
@@ -299,54 +326,34 @@ func cxFirstGlyphH(img *image.RGBA, r image.Rectangle, bg color.RGBA) int {
 		}
 		return colorDiff(c, bg) > 30
 	}
+	var hs []int
 	for x := r.Min.X; x < r.Max.X; x++ {
-		any := false
+		minY, maxY := r.Max.Y, r.Min.Y
 		for y := r.Min.Y; y < r.Max.Y; y++ {
 			if ink(x, y) {
-				any = true
-				break
-			}
-		}
-		if !any {
-			continue
-		}
-		// The first letter is the first run of inked columns with no empty column inside it.
-		start := x
-		for x < r.Max.X && anyCol(img, r, x, ink) {
-			x++
-		}
-		minY, maxY := r.Max.Y, r.Min.Y
-		for xx := start; xx < x; xx++ {
-			for y := r.Min.Y; y < r.Max.Y; y++ {
-				if ink(xx, y) {
-					minY, maxY = min(minY, y), max(maxY, y)
-				}
+				minY, maxY = min(minY, y), max(maxY, y)
 			}
 		}
 		if maxY >= minY {
-			return maxY - minY + 1
+			hs = append(hs, maxY-minY+1)
 		}
 	}
-	return max(0, r.Dy())
+	if len(hs) == 0 {
+		return max(0, r.Dy())
+	}
+	sort.Ints(hs)
+	return hs[len(hs)/2]
 }
 
-func anyCol(img *image.RGBA, r image.Rectangle, x int, ink func(x, y int) bool) bool {
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		if ink(x, y) {
-			return true
-		}
-	}
-	return false
-}
 func cxLookFromBox(img *image.RGBA, box image.Rectangle, fill color.RGBA, ink image.Rectangle) cxLook {
 	l := cxLook{box: box, fill: fill, ink: ink, radius: cxRadius(img, box, fill), ring: cxRingFill(img, box, fill)}
 	got := cxInkIn(img, box, fill)
 	if !got.Empty() {
 		l.ink = got
-		l.inkH = cxFirstGlyphH(img, got, fill)
+		l.inkH = cxTextHeight(img, got, fill)
 		l.text = cxStrongest(img, got, fill)
 	} else if !ink.Empty() {
-		l.inkH = cxFirstGlyphH(img, ink, fill)
+		l.inkH = cxTextHeight(img, ink, fill)
 		l.text = cxStrongest(img, ink, fill)
 	} else {
 		l.text = cxStrongest(img, box.Inset(2), fill)
@@ -1098,7 +1105,7 @@ func cxFieldAt(d *desktop, region image.Rectangle, ink image.Rectangle) cxFieldL
 		look.fill = bg
 		if !hint.Empty() {
 			look.text = cxStrongest(img, hint, bg)
-			look.inkH = cxFirstGlyphH(img, hint, bg)
+			look.inkH = cxTextHeight(img, hint, bg)
 		}
 	}
 	d.Type("a")
@@ -1147,7 +1154,7 @@ func cxRowHoverLook(d *desktop, region image.Rectangle, label string) (image.Rec
 	}
 	fill := cxMode(after, diff)
 	text := cxStrongest(after, ink, fill)
-	h := cxFirstGlyphH(after, ink, fill)
+	h := cxTextHeight(after, ink, fill)
 	return diff, fill, text, h
 }
 
@@ -1579,7 +1586,7 @@ func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rec
 	}
 	radius = cxTopRightRadius(img, box, fill)
 	text = cxStrongest(img, ink, fill)
-	inkH = cxFirstGlyphH(img, ink, fill)
+	inkH = cxTextHeight(img, ink, fill)
 	return
 }
 
