@@ -29,6 +29,7 @@ type TextBar struct {
 // editing.
 type TextArea struct {
 	Font *Fonts // regular face; Thin when nil
+	Px   int    // text size, for the caret
 	RowH int
 	Rows []TextRow
 	Bar  TextBar
@@ -58,7 +59,7 @@ func (p *Paint) TextArea(img *image.RGBA, r image.Rectangle, ta TextArea) {
 		}
 		if row.Caret >= 0 {
 			x := r.Min.X + row.Caret
-			RoundRect(part, image.Rect(x, y+2, x+2, y+ta.RowH-2), 0, p.Accent)
+			RoundRect(part, image.Rect(x, mid-ta.Px*2/3, x+2, mid+ta.Px*2/3), 0, p.Accent)
 		}
 	}
 	b := ta.Bar

@@ -309,7 +309,7 @@ func (w *window) drawText(img *image.RGBA) {
 		at = next
 	}
 	n := len(t.lines)
-	w.TextArea(img, area, ui.TextArea{Font: w.Thin, RowH: h, Rows: rows,
+	w.TextArea(img, area, ui.TextArea{Font: w.Thin, Px: w.px(), RowH: h, Rows: rows,
 		Bar: ui.TextBar{Top: t.Top.Line, Seen: w.pageRows(), All: n}})
 }
 
