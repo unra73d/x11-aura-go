@@ -330,6 +330,7 @@ func (s *Session) ours(name string) bool {
 // The error of a bad line is returned after the good ones are applied, so that the caller hears of it.
 func (s *Session) reload() error {
 	err := s.load()
+	conf.Reload(conf.ThemeUsers()...) // theme changed by hand too
 	s.wallpaper()
 	return err
 }

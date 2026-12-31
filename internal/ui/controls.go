@@ -566,11 +566,7 @@ func (p *Paint) Slider(img *image.RGBA, r image.Rectangle, share float64, stops 
 				s := float64(at.X-track.Min.X) / float64(track.Dx())
 				do(max(0, min(1, s)), done)
 			}
-			if p.Hold != nil {
-				p.Hold(move)
-			} else {
-				move(image.Point{X: track.Min.X + int(max(0, min(1, share))*float64(track.Dx())), Y: r.Min.Y + r.Dy()/2}, true)
-			}
+			p.Hold(move)
 		})
 	}
 	if hover {
