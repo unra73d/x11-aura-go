@@ -43,7 +43,7 @@ const (
 	SliderTrack  = 6
 	SliderKnob   = 16
 
-	ChoiceHeight  = 36
+	ChoiceHeight  = 34
 	ChoiceRadius  = 6
 	ChoicePad     = 12
 	ChoiceIcon    = 24
