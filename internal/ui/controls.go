@@ -630,7 +630,8 @@ type ChoiceItem struct {
 	Bar      bool   // a mark at the left of the row
 	Drop     bool   // something would be dropped on the row
 	Disabled bool
-	Dim      bool // faded and without the hover fill, but it still acts
+	Dim      bool            // faded, but it still acts
+	Hit      image.Rectangle // the click area, when larger than the row; empty means the row
 }
 
 // Choice draws one row with an icon, a label and a hint. It reports whether the pointer is on it.
@@ -638,15 +639,19 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 	if r.Empty() {
 		return false
 	}
+	hit := r
+	if !c.Hit.Empty() {
+		hit = c.Hit
+	}
 	hover := false
 	if c.Disabled {
 		if do != nil {
-			p.Spot(r, func() {})
+			p.Spot(hit, func() {})
 		}
 	} else if do != nil {
-		hover = p.Spot(r, do)
+		hover = p.Spot(hit, do)
 	}
-	if !c.Disabled && (c.Drop || c.Selected || hover && !c.Dim) {
+	if !c.Disabled && (c.Drop || c.Selected || hover) {
 		fill := Fade(p.Highlight, p.Highlight.A/2)
 		if c.Drop {
 			fill = Fade(p.Accent, fadeDrop)
