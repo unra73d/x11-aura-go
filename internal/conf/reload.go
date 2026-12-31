@@ -25,6 +25,7 @@ var programs = []struct {
 	{"aura-glow", true, true},
 	{"aura-listen", true, false},
 	{"aura-files", false, true},
+	{"aura-auth", false, true},
 	{"aura-shot", false, true},
 	{"aura-view", false, true},
 	{"aura-notes", false, true},
@@ -75,6 +76,9 @@ func concerns(comm, cmdline string, names []string) bool {
 	args := strings.Split(string(b), "\x00")
 	if len(args) < 2 {
 		return false
+	}
+	if slices.Contains(names, filepath.Base(args[0])) {
+		return true // started as aura-auth -ask, for one
 	}
 	return args[1] == "desktop" && slices.ContainsFunc(names, shared) || slices.Contains(names, "aura-"+args[1])
 }

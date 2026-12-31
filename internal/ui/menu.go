@@ -108,18 +108,17 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 			continue
 		}
 		row := image.Rect(r.Min.X+MenuInset, y, r.Max.X-MenuInset, y+MenuRowHeight)
+		can := !it.Off && it.Do != nil
 		hover := false
-		if it.Off {
-			p.Spot(row, func() {})
-		} else {
+		if can {
 			hover = p.Spot(row, func() {
 				m.close()
-				if it.Do != nil {
-					it.Do()
-				}
+				it.Do()
 			})
+		} else {
+			p.Spot(row, func() {})
 		}
-		if !it.Off && (hover || i == m.Sel) {
+		if can && (hover || i == m.Sel) {
 			RoundRect(img, row, ChoiceRadius, p.Highlight)
 		}
 		mid := y + MenuRowHeight/2
@@ -185,7 +184,7 @@ func OffIcon(src *image.RGBA) *image.RGBA {
 }
 
 func (m *Menu) enabled(i int) bool {
-	return i >= 0 && i < len(m.Items) && !menuSeparator(m.Items[i]) && !m.Items[i].Off
+	return i >= 0 && i < len(m.Items) && !menuSeparator(m.Items[i]) && !m.Items[i].Off && m.Items[i].Do != nil
 }
 
 func (m *Menu) step(by int) {

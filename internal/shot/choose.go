@@ -85,28 +85,12 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA, hup <-chan os.Si
 	// The screen stays dark until something is dragged. Before that only the light around a window shows what
 	// a click would take.
 	var light *aura.Light
-	themeFile := conf.Path("theme")
-	var themeMod time.Time
-	var themeSize int64
-	if fi, err := os.Stat(themeFile); err == nil {
-		themeMod, themeSize = fi.ModTime(), fi.Size()
-	}
 	setTheme := func() {
 		theme = conf.Logged(conf.LoadTheme())
 		paint = ui.NewPaint(theme)
-		if fi, err := os.Stat(themeFile); err == nil {
-			themeMod, themeSize = fi.ModTime(), fi.Size()
-		}
 		if light != nil {
 			light.SetTheme(theme)
 		}
-	}
-	retheme := func() {
-		fi, err := os.Stat(themeFile)
-		if err != nil || fi.ModTime().Equal(themeMod) && fi.Size() == themeSize {
-			return
-		}
-		setTheme()
 	}
 	beat := time.NewTimer(time.Hour)
 	beat.Stop()
@@ -184,7 +168,6 @@ func choose(x *ui.X, events <-chan xgb.Event, shot *image.RGBA, hup <-chan os.Si
 			case ev, ok = <-events:
 			case <-beat.C:
 				if light != nil {
-					retheme()
 					glow()
 				}
 				continue

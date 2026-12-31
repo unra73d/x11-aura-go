@@ -29,6 +29,7 @@ func Main() {
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-auth: ")
+	signal.Ignore(syscall.SIGHUP) // the modes that read it again install their own handler
 	if a := flag.Args(); len(a) > 0 {
 		if a[0] != "finger" || len(a) > 2 || len(a) == 2 && a[1] != "undo" {
 			flag.Usage()
@@ -43,9 +44,10 @@ func Main() {
 		part.Main(func(p *part.Part) error { return serve(p, *forPID) })
 		return
 	}
-	signal.Ignore(syscall.SIGHUP)
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
 	part.Frugal(1)
-	if err := ask(); err == errCancelled {
+	if err := ask(hup); err == errCancelled {
 		os.Exit(1)
 	} else if err != nil {
 		log.Fatal(err)
@@ -53,7 +55,7 @@ func Main() {
 }
 
 // ask shows the dialog for one request, and returns nil when polkit has accepted the answer.
-func ask() error {
+func ask(hup <-chan os.Signal) error {
 	var r request
 	in := json.NewDecoder(os.Stdin)
 	if err := in.Decode(&r); err != nil {
@@ -95,6 +97,9 @@ func ask() error {
 			d.handle(ev)
 		case do := <-d.posts:
 			do(d)
+		case <-hup:
+			d.setTheme(conf.Logged(conf.LoadTheme()))
+			d.draw()
 		case err := <-d.done:
 			return err
 		}

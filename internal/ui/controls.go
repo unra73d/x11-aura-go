@@ -43,7 +43,7 @@ const (
 	SliderTrack  = 6
 	SliderKnob   = 16
 
-	ChoiceHeight  = 36
+	ChoiceHeight  = 34
 	ChoiceRadius  = 6
 	ChoicePad     = 12
 	ChoiceIcon    = 24
@@ -566,11 +566,7 @@ func (p *Paint) Slider(img *image.RGBA, r image.Rectangle, share float64, stops 
 				s := float64(at.X-track.Min.X) / float64(track.Dx())
 				do(max(0, min(1, s)), done)
 			}
-			if p.Hold != nil {
-				p.Hold(move)
-			} else {
-				move(image.Point{X: track.Min.X + int(max(0, min(1, share))*float64(track.Dx())), Y: r.Min.Y + r.Dy()/2}, true)
-			}
+			p.Hold(move)
 		})
 	}
 	if hover {
@@ -774,7 +770,8 @@ func (p *Paint) ProgressBar(img *image.RGBA, r image.Rectangle, share float64) {
 	if r.Empty() {
 		return
 	}
-	RoundRect(img, r, ProgressRadius, p.Highlight)
+	// A solid track of Highlight over Background keeps the same pixels on any surface.
+	RoundRect(img, r, ProgressRadius, Mixed(p.Background, p.Highlight, p.Highlight.A))
 	share = max(0, min(1, share))
 	if share <= 0 {
 		return

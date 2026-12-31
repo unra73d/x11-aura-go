@@ -173,7 +173,7 @@ func (d *Dock) menuUI(m *Menu) *ui.Menu {
 		if e.label == "" {
 			continue
 		}
-		it := ui.MenuItem{Label: e.label, Key: e.hint, Danger: e.danger, Off: e.dim || e.run == nil}
+		it := ui.MenuItem{Label: e.label, Key: e.hint, Danger: e.danger, Off: e.dim}
 		switch {
 		case e.mark:
 			it.Mark = ui.MarkOn

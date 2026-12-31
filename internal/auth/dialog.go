@@ -69,9 +69,17 @@ func newDialog(x *ui.X, t conf.Theme, r *request) *dialog {
 	d.win, d.gc = x.Window("aura-auth", true, xproto.EventMaskExposure|xproto.EventMaskButtonPress|
 		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow)
 	x.SetType(d.win, "DIALOG")
+	d.setTheme(t)
+	return d
+}
+
+// setTheme rebuilds the dialog and changes the light of the dialog to the new theme.
+func (d *dialog) setTheme(t conf.Theme) {
 	t.Background.A = 0xff
 	d.paint = ui.NewPaint(t)
-	return d
+	if d.light != nil {
+		d.light.SetTheme(t)
+	}
 }
 
 func (d *dialog) show() {
