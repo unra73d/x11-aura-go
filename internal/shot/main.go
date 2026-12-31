@@ -11,7 +11,9 @@ import (
 	"image/png"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -32,15 +34,17 @@ func Main() {
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-shot: ")
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
 	time.Sleep(time.Duration(*delay) * time.Second)
-	if err := run(*screen, *window, *out, xproto.Window(*notify)); err != nil {
+	if err := run(*screen, *window, *out, xproto.Window(*notify), hup); err != nil {
 		log.Fatal(err)
 	}
 }
 
 var errStopped = errors.New("stopped")
 
-func run(screen, window bool, out string, notify xproto.Window) error {
+func run(screen, window bool, out string, notify xproto.Window, hup <-chan os.Signal) error {
 	x, err := ui.Open()
 	if err != nil {
 		return err
@@ -62,7 +66,7 @@ func run(screen, window bool, out string, notify xproto.Window) error {
 			area = windowArea(x, xproto.Window(v[0])).Intersect(shot.Rect)
 		}
 	default:
-		area, err = choose(x, events, shot)
+		area, err = choose(x, events, shot, hup)
 		if errors.Is(err, errStopped) {
 			return nil
 		}

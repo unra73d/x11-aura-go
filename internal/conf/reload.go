@@ -25,6 +25,7 @@ var programs = []struct {
 	{"aura-glow", true, true},
 	{"aura-listen", true, false},
 	{"aura-files", false, true},
+	{"aura-shot", false, true},
 	{"aura-view", false, true},
 	{"aura-notes", false, true},
 	{"aura-calc", false, true},
