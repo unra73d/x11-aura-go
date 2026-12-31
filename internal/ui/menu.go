@@ -58,7 +58,7 @@ func (m *Menu) Size(p *Paint) image.Point {
 			s.Y += MenuSepHeight
 			continue
 		}
-		w := 2*MenuPad + menuIndent(it) + p.TextWidth(it.Label, Small)
+		w := 2*(MenuInset+MenuPad) + menuIndent(it) + p.TextWidth(it.Label, Small)
 		if it.Key != "" {
 			w += p.TextWidth(it.Key, Hint) + MenuKeyGap
 		}
