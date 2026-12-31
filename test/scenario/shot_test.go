@@ -543,12 +543,25 @@ func editorButtons(d *desktop, editor xproto.Window) []image.Rectangle {
 		c.A = 255
 		return colorDiff(c, color.RGBA{bg.R, bg.G, bg.B, 255})
 	}
+	// Notifications are separate windows on top of the editor: what they draw over the panel is not an editor button.
+	var over []image.Rectangle
+	for _, w := range d.Windows("aura-notify") {
+		over = append(over, d.Rect(w))
+	}
+	hidden := func(x, y int) bool {
+		for _, r := range over {
+			if image.Pt(x, y).In(r) {
+				return true
+			}
+		}
+		return false
+	}
 	scan := func(from, to int) []image.Rectangle {
 		var cols []bool
 		for x := from; x < to; x++ {
 			lit := false
 			for y := band.Min.Y; y < band.Max.Y; y++ {
-				if diff(img.RGBAAt(x, y)) > 24 {
+				if diff(img.RGBAAt(x, y)) > 24 && !hidden(x, y) {
 					lit = true
 					break
 				}
@@ -578,7 +591,7 @@ func editorButtons(d *desktop, editor xproto.Window) []image.Rectangle {
 				minY, maxY := band.Max.Y, band.Min.Y
 				for x := from + start; x < from+end; x++ {
 					for y := band.Min.Y; y < band.Max.Y; y++ {
-						if diff(img.RGBAAt(x, y)) > 24 {
+						if diff(img.RGBAAt(x, y)) > 24 && !hidden(x, y) {
 							minY, maxY = min(minY, y), max(maxY, y)
 						}
 					}

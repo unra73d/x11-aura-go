@@ -300,11 +300,14 @@ func (d *desktop) read(s string, box func(desk.Line) image.Rectangle) *thing {
 			windows = append(windows, d.Windows(class)...)
 		}
 		for _, w := range windows {
-			lines, err := desk.OCR(d.Grab(d.Rect(w)))
-			d.must(err)
-			for _, line := range lines {
-				if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
-					return box(line), true
+			img := d.Grab(d.Rect(w))
+			for _, psm := range []string{"6", "11"} {
+				lines, err := ocrLines(img, psm)
+				d.must(err)
+				for _, line := range lines {
+					if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
+						return box(line), true
+					}
 				}
 			}
 		}
