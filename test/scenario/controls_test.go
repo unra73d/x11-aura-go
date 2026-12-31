@@ -1314,7 +1314,7 @@ func cxCompareFields(d *desktop, what string, a, b cxFieldLook) {
 func cxRowHoverLook(d *desktop, region image.Rectangle, label string) (image.Rectangle, color.RGBA, color.RGBA, int) {
 	d.Helper()
 	ink, _ := cxWaitWord(d, region, label)
-	d.Move(4, 300)
+	cxAway(d)
 	base := cxStill(d, region)
 	d.Move(mid(ink).X, mid(ink).Y)
 	var after *image.RGBA
@@ -1591,7 +1591,7 @@ type cxMenuInfo struct {
 func cxReadMenu(d *desktop, all image.Rectangle, first, hover, mark string) cxMenuInfo {
 	d.Helper()
 	var m cxMenuInfo
-	d.Move(4, 300)
+	cxAway(d)
 	m.img = cxStill(d, all)
 	m.words = cxReadWords(m.img)
 	firstInk, ok := cxOne(m.words, first, all)
@@ -1976,6 +1976,7 @@ func TestControlsSame(t *testing.T) {
 	all = cxScreen(d)
 	onInk, _ := cxWaitWord(d, settingsRect, "Show notifications")
 	offInk, _ := cxWaitWord(d, settingsRect, "Do not disturb")
+	cxAway(d)
 	settingsImg := d.Grab(settingsRect)
 	onBox, ok := cxSettingRowToggle(settingsImg, settingsRect, onInk)
 	if !ok {
@@ -1995,20 +1996,20 @@ func TestControlsSame(t *testing.T) {
 	_ = offKnobCol
 	// Clicking the off switch turns it on.
 	offCenter := mid(offBox)
-	beforeToggle := d.Grab(settingsRect)
 	d.Click(offCenter.X, offCenter.Y, left)
+	cxAway(d)
 	d.until("the switch turns on", func() bool {
 		img := d.Grab(settingsRect)
 		_, f, k, _ := cxToggleParts(img, offBox, cxMode(img, settingsRect))
-		return colorDiff(f, offFill) > 20 || !k.Empty()
+		return colorDiff(f, offFill) > 20 && !k.Empty() && k.Min.X > offKnob.Min.X+2
 	})
 	onAfter := d.Grab(settingsRect)
 	_, newFill, newKnob, _ := cxToggleParts(onAfter, offBox, cxMode(onAfter, settingsRect))
-	cxCheck(d, "the switch turns on and moves its knob", colorDiff(newFill, offFill) > 20 && !newKnob.Empty() && newKnob.Min.X > offKnob.Min.X,
+	cxCheck(d, "the switch turns on and moves its knob", colorDiff(newFill, offFill) > 20 && !newKnob.Empty() && newKnob.Min.X > offKnob.Min.X+2,
 		fmt.Sprintf("fill %v, knob %v was %v", newFill, newKnob, offKnob))
-	_ = beforeToggle
 	// Clicking it again turns it back off.
 	d.Click(offCenter.X, offCenter.Y, left)
+	cxAway(d)
 	d.until("the switch turns off again", func() bool {
 		img := d.Grab(settingsRect)
 		_, f, k, _ := cxToggleParts(img, offBox, cxMode(img, settingsRect))
@@ -2022,6 +2023,7 @@ func TestControlsSame(t *testing.T) {
 	d.Click(mid(thingInk).X, mid(thingInk).Y, left)
 	d.Key("Return")
 	alwaysInk, _ := cxWaitWord(d, all, "Always for files")
+	cxAway(d)
 	filesImg := d.Grab(all)
 	crop := image.Rect(alwaysInk.Min.X-42, mid(alwaysInk).Y-18, alwaysInk.Min.X-4, mid(alwaysInk).Y+18)
 	bg := cxMode(filesImg, all)
@@ -2049,6 +2051,7 @@ func TestControlsSame(t *testing.T) {
 	}
 	cbOff := blueIn(filesImg, cbBox)
 	d.Click(mid(cbBox).X, mid(cbBox).Y, left)
+	cxAway(d)
 	d.until("the checkbox gets a mark", func() bool { return blueIn(d.Grab(all), cbBox) > cbOff+10 })
 	cbOn := d.Grab(all)
 	cbOnBox := image.Rectangle{}
@@ -2063,6 +2066,7 @@ func TestControlsSame(t *testing.T) {
 	cxCheck(d, "a checkbox shows its mark when clicked", blueIn(cbOn, cbBox) > cbOff+10,
 		fmt.Sprintf("blue pixels %d became %d", cbOff, blueIn(cbOn, cbBox)))
 	d.Click(mid(cbBox).X, mid(cbBox).Y, left)
+	cxAway(d)
 	d.until("the checkbox clears again", func() bool { return blueIn(d.Grab(all), cbBox) <= cbOff+2 })
 	d.Key("Escape")
 	d.until("open with closed", func() bool {
@@ -2077,6 +2081,7 @@ func TestControlsSame(t *testing.T) {
 	d.until("files closed", func() bool { return len(d.Windows("aura-files")) == 0 })
 	settingsRun, settingsRect = cxOpen(d, "aura-settings", "-page", "Panel")
 	heightInk, _ := cxWaitWord(d, settingsRect, "Height")
+	cxAway(d)
 	sliderImg := d.Grab(settingsRect)
 	sliderCrop := image.Rect(heightInk.Max.X+10, mid(heightInk).Y-26, settingsRect.Max.X-80, mid(heightInk).Y+26)
 	var setSlider image.Rectangle
@@ -2093,6 +2098,7 @@ func TestControlsSame(t *testing.T) {
 	setTrackH, setKnobH, setKnobX, setTrackCol, setKnobCol := cxSliderParts(sliderImg, setSlider, setBg)
 	// Move the knob by clicking near the left of the track.
 	d.Click(setSlider.Min.X+setSlider.Dx()/5, mid(setSlider).Y, left)
+	cxAway(d)
 	var movedSet int
 	d.until("the settings slider moves", func() bool {
 		_, _, movedSet, _, _ = cxSliderParts(d.Grab(settingsRect), setSlider, setBg)
@@ -2112,6 +2118,7 @@ func TestControlsSame(t *testing.T) {
 	})
 	er = d.Rect(ed)
 	shotSliderBox := image.Rect(shotSlider.Min.X-2, shotSlider.Min.Y-10, shotSlider.Max.X+2, shotSlider.Max.Y+10)
+	cxAway(d)
 	shotSliderImg := d.Grab(er)
 	shotBg := commonColor(shotSliderImg.SubImage(panelBand(d, ed)).(*image.RGBA))
 	shotTrackH, shotKnobH, shotKnobX, shotTrackCol, shotKnobCol := cxSliderParts(shotSliderImg, shotSliderBox, shotBg)
@@ -2125,6 +2132,7 @@ func TestControlsSame(t *testing.T) {
 		fmt.Sprintf("settings track %v, shot track %v", setTrackCol, shotTrackCol))
 	// Clicking the shot slider moves its knob.
 	d.Click(shotSliderBox.Min.X+shotSliderBox.Dx()/5, mid(shotSliderBox).Y, left)
+	cxAway(d)
 	var movedShot int
 	d.until("the shot slider moves", func() bool {
 		_, _, movedShot, _, _ = cxSliderParts(d.Grab(er), shotSliderBox, shotBg)
@@ -2134,6 +2142,7 @@ func TestControlsSame(t *testing.T) {
 	d.until("shot closed", func() bool { return len(d.Windows("aura-shot")) == 0 })
 	// Put the settings slider back where it was.
 	d.Click(setKnobX, mid(setSlider).Y, left)
+	cxAway(d)
 	d.until("the settings slider goes back", func() bool {
 		_, _, back, _, _ := cxSliderParts(d.Grab(settingsRect), setSlider, setBg)
 		return abs(back-setKnobX) <= 3
@@ -2178,7 +2187,7 @@ func TestControlsSame(t *testing.T) {
 	cxClickMenuButton(d, filesRect)
 	cxWaitWord(d, all, "Show hidden files")
 	filesMenu := cxReadMenu(d, all, "Show hidden files", "Show hidden files", "Folders first")
-	d.Move(4, 300)
+	cxAway(d)
 	filesPlain := cxStill(d, all)
 	words = cxReadWords(filesPlain)
 	showInk, _ := cxOne(words, "Show hidden files", all)
@@ -2211,7 +2220,7 @@ func TestControlsSame(t *testing.T) {
 	cxWaitWord(d, all, "Word wrap")
 	notesMenu := cxReadMenu(d, all, "Word wrap", "Word wrap", "Word wrap")
 	cxCompareMenus(d, filesMenu, notesMenu)
-	d.Move(4, 300)
+	cxAway(d)
 	notesPlain := cxStill(d, all)
 	words = cxReadWords(notesPlain)
 	openInk, _ := cxOne(words, "Open...", all)
@@ -2270,6 +2279,7 @@ func TestControlsSame(t *testing.T) {
 	openSearchShow(d)
 	all = cxScreen(d)
 	barRect := searchBarRect(d)
+	cxAway(d)
 	runImg := d.Grab(all)
 	runOuter, runFill, runBorder, runHasBorder, runRadius, ok := cxCardFlood(runImg, image.Pt(barRect.Min.X+12, barRect.Max.Y-12))
 	if !ok {
@@ -2283,6 +2293,7 @@ func TestControlsSame(t *testing.T) {
 	b := editorButtons(d, ed)
 	d.Click(mid(b[0]).X, mid(b[0]).Y, left)
 	sw := waitPickerOpen(d, ed)
+	cxAway(d)
 	pickerImg := d.Grab(all)
 	pickOuter, pickFill, pickBorder, pickHasBorder, pickRadius, ok := cxCardFlood(pickerImg, image.Pt(sw.Min.X-6, mid(sw).Y))
 	if !ok {
@@ -2320,6 +2331,7 @@ func TestControlsSame(t *testing.T) {
 	d.Move(640, 400)
 
 	// Progress bars: the same bar at a quarter and at half.
+	cxAway(d)
 	id := cxNotify(d, "Progress title", "Body text here", map[string]dbus.Variant{"value": dbus.MakeVariant(int32(25))}, []string{"default", "Open"}, 8000)
 	card := cxNotifyCard(d)
 	var p25, p50 float64
