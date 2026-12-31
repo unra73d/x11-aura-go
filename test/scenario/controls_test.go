@@ -861,6 +861,33 @@ func cxProgress(img *image.RGBA, card image.Rectangle) (fraction float64, height
 	return
 }
 
+// cxFilesProgress reads the bar of a running file operation in the files window.
+// The status card sits near the bottom and may be drawn as a card, or the bar alone may stand out.
+func cxFilesProgress(d *desktop, all, win image.Rectangle) (fraction float64, height int, fill, track color.RGBA, ok bool) {
+	img := d.Grab(all)
+	bg := cxMode(img, win)
+	bottom := image.Rect(win.Min.X, win.Min.Y+win.Dy()*2/3, win.Max.X, win.Max.Y)
+	for _, c := range cxNonBG(img, bottom, bg, 10, 100) {
+		b := c.box
+		if b.Dx() < win.Dx()/3 {
+			continue
+		}
+		if b.Dy() >= 18 && b.Dy() <= 80 {
+			if fraction, height, fill, track, ok = cxProgress(img, b); ok {
+				return
+			}
+			continue
+		}
+		if b.Dy() >= 3 && b.Dy() <= 14 && b.Dx() >= 100 {
+			region := image.Rect(b.Min.X-12, b.Min.Y-12, b.Max.X+12, b.Max.Y+12).Intersect(win)
+			if fraction, height, fill, track, ok = cxProgress(img, region); ok {
+				return
+			}
+		}
+	}
+	return 0, 0, color.RGBA{}, color.RGBA{}, false
+}
+
 func cxNotify(d *desktop, summary, body string, hints map[string]dbus.Variant, actions []string, timeout int32) uint32 {
 	d.Helper()
 	conn, err := dbus.SessionBus()
@@ -1526,12 +1553,13 @@ func cxTopRightRadius(img *image.RGBA, outer image.Rectangle, target color.RGBA)
 }
 
 // cxCardFlood reads the rounded card that holds the pixel at seed.
-func cxCardFlood(img *image.RGBA, seed image.Point) (outer image.Rectangle, fill, border color.RGBA, hasBorder bool, radius int, ok bool) {
+func cxCardFlood(img *image.RGBA, seed image.Point) (outer, inner image.Rectangle, fill, border color.RGBA, hasBorder bool, radius int, ok bool) {
 	if !seed.In(img.Rect) {
 		return
 	}
 	fill = img.RGBAAt(seed.X, seed.Y)
-	inner, n := cxFlood(img, fill, 4, seed)
+	var n int
+	inner, n = cxFlood(img, fill, 4, seed)
 	if n < 200 {
 		return
 	}
@@ -1557,6 +1585,80 @@ func cxCardFlood(img *image.RGBA, seed image.Point) (outer image.Rectangle, fill
 	radius = cxTopRightRadius(img, outer, target)
 	ok = true
 	return
+}
+
+// cxBorderLook is how one control's edge looks against the background outside it.
+type cxBorderLook struct {
+	has      bool
+	col      color.RGBA
+	thick    int
+	contrast int
+}
+
+// cxBoxBorder reads the border just outside the fill box of a card or a tooltip.
+// It compares the border with the background beyond it and with the fill inside it.
+func cxBoxBorder(img *image.RGBA, inner image.Rectangle, fill color.RGBA) cxBorderLook {
+	cy := mid(inner).Y
+	best := cxBorderLook{}
+	consider := func(side string) {
+		edge := inner.Min.X
+		if side == "right" {
+			edge = inner.Max.X - 1
+		}
+		if cy < img.Rect.Min.Y || cy >= img.Rect.Max.Y {
+			return
+		}
+		if side == "left" && edge-6 < img.Rect.Min.X {
+			return
+		}
+		if side == "right" && edge+6 >= img.Rect.Max.X {
+			return
+		}
+		at := func(d int) color.RGBA {
+			if side == "left" {
+				return img.RGBAAt(edge-d, cy)
+			}
+			return img.RGBAAt(edge+d, cy)
+		}
+		bg := at(6)
+		b := cxBorderLook{}
+		var band []color.RGBA
+		for d := 1; d <= 4; d++ {
+			c := at(d)
+			if colorDiff(c, fill) <= 4 || colorDiff(c, bg) <= 6 {
+				break
+			}
+			band = append(band, c)
+		}
+		b.thick = len(band)
+		if b.thick > 0 {
+			b.col = band[0]
+			bestD := colorDiff(b.col, bg)
+			for _, c := range band[1:] {
+				if dd := colorDiff(c, bg); dd > bestD {
+					b.col, bestD = c, dd
+				}
+			}
+			b.contrast = colorDiff(b.col, bg)
+			b.has = b.contrast >= 8
+		}
+		if b.thick > best.thick || (b.thick == best.thick && b.contrast > best.contrast) {
+			best = b
+		}
+	}
+	consider("left")
+	consider("right")
+	return best
+}
+
+func (b cxBorderLook) same(o cxBorderLook) bool {
+	if b.has != o.has {
+		return false
+	}
+	if !b.has {
+		return true
+	}
+	return abs(b.thick-o.thick) <= 1 && colorDiff(b.col, o.col) <= 12 && abs(b.contrast-o.contrast) <= 12
 }
 
 func cxMenuButton(d *desktop, win image.Rectangle) image.Rectangle {
@@ -1801,7 +1903,7 @@ func cxCompareMenus(d *desktop, a, b cxMenuInfo) {
 		fmt.Sprintf("mark colours %v and %v", a.markCol, b.markCol))
 }
 
-func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rectangle, fill, text color.RGBA, inkH, radius int) {
+func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rectangle, fill, text color.RGBA, inkH, radius int, border cxBorderLook) {
 	d.Helper()
 	ink, _ := cxWaitWord(d, all, label)
 	img := cxStill(d, all)
@@ -1817,6 +1919,7 @@ func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rec
 	radius = cxTopRightRadius(img, box, fill)
 	text = cxStrongest(img, ink, fill)
 	inkH = cxTextHeight(img, ink, fill)
+	border = cxBoxBorder(img, box, fill)
 	return
 }
 
@@ -2338,10 +2441,11 @@ func TestControlsSame(t *testing.T) {
 	barRect := searchBarRect(d)
 	cxAway(d)
 	runImg := d.Grab(all)
-	runOuter, runFill, runBorder, runHasBorder, runRadius, ok := cxCardFlood(runImg, image.Pt(barRect.Min.X+12, barRect.Max.Y-12))
+	runOuter, runInner, runFill, runBorder, runHasBorder, runRadius, ok := cxCardFlood(runImg, image.Pt(barRect.Min.X+12, barRect.Max.Y-12))
 	if !ok {
 		d.fail("the run bar card", fmt.Sprint(barRect))
 	}
+	runEdge := cxBoxBorder(runImg, runInner, runFill)
 	d.Key("Escape")
 	waitSearchClosed(d)
 
@@ -2352,7 +2456,7 @@ func TestControlsSame(t *testing.T) {
 	sw := waitPickerOpen(d, ed)
 	cxAway(d)
 	pickerImg := d.Grab(all)
-	pickOuter, pickFill, pickBorder, pickHasBorder, pickRadius, ok := cxCardFlood(pickerImg, image.Pt(sw.Min.X-6, mid(sw).Y))
+	pickOuter, _, pickFill, pickBorder, pickHasBorder, pickRadius, ok := cxCardFlood(pickerImg, image.Pt(sw.Min.X-6, mid(sw).Y))
 	if !ok {
 		d.fail("the colour picker card", fmt.Sprint(sw))
 	}
@@ -2371,10 +2475,10 @@ func TestControlsSame(t *testing.T) {
 	dr := d.Rect(d.Windows("aura-dock")[0])
 	red := colorBounds(d.Grab(dr), color.RGBA{255, 0, 0, 255}, 16)
 	d.Move(mid(red).X, mid(red).Y)
-	dockBox, dockFill, dockText, dockInkH, dockRadius := cxTooltipLook(d, all, "Tip for red")
+	dockBox, dockFill, dockText, dockInkH, dockRadius, dockEdge := cxTooltipLook(d, all, "Tip for red")
 	clockText := d.word(time.Now().Format("Mon 2 Jan"))
 	clockText.point()
-	panelBox, panelFill, panelText, panelInkH, panelRadius := cxTooltipLook(d, all, time.Now().Format("Monday"))
+	panelBox, panelFill, panelText, panelInkH, panelRadius, panelEdge := cxTooltipLook(d, all, time.Now().Format("Monday"))
 	cxCheck(d, "tooltips have the same height", abs(dockBox.Dy()-panelBox.Dy()) <= 1,
 		fmt.Sprintf("heights %d and %d (%v %v)", dockBox.Dy(), panelBox.Dy(), dockBox, panelBox))
 	cxCheck(d, "tooltips have the same rounded shape", abs(dockRadius-panelRadius) <= 2,
@@ -2385,6 +2489,10 @@ func TestControlsSame(t *testing.T) {
 		fmt.Sprintf("text colours %v and %v", dockText, panelText))
 	cxCheck(d, "tooltips have the same text size", abs(dockInkH-panelInkH) <= 1,
 		fmt.Sprintf("text heights %d and %d", dockInkH, panelInkH))
+	cxCheck(d, "tooltips have the same border", dockEdge.same(panelEdge),
+		fmt.Sprintf("borders %+v and %+v", dockEdge, panelEdge))
+	cxCheck(d, "tooltip borders match a card's border", runEdge.same(dockEdge) && runEdge.same(panelEdge),
+		fmt.Sprintf("card border %+v, dock tooltip %+v, panel tooltip %+v", runEdge, dockEdge, panelEdge))
 	d.Move(640, 400)
 
 	// Progress bars: the same bar at a quarter and at half.
@@ -2414,6 +2522,43 @@ func TestControlsSame(t *testing.T) {
 		fmt.Sprintf("fractions %.3f and %.3f", p25, p50))
 	cxCloseNotify(id)
 	d.until("notify gone", func() bool { return len(d.Windows("aura-notify")) == 0 })
+
+	// A progress bar in the files window while a large copy is running.
+	bigPath := filepath.Join(d.home, "big.bin")
+	bigFile, err := os.Create(bigPath)
+	d.must(err)
+	chunk := make([]byte, 1<<20)
+	for i := range chunk {
+		chunk[i] = byte(i)
+	}
+	for i := 0; i < 1024; i++ {
+		_, err = bigFile.Write(chunk)
+		d.must(err)
+	}
+	d.must(bigFile.Close())
+	filesRun, filesRect = cxOpen(d, "aura-files")
+	all = cxScreen(d)
+	bigInk, _ := cxWaitWord(d, all, "big.bin")
+	d.Click(mid(bigInk).X, mid(bigInk).Y, left)
+	d.Key("Control", "c")
+	d.Key("Control", "v")
+	var pf float64
+	var hf int
+	var fillF, trackF color.RGBA
+	var okF bool
+	d.until("the progress bar in files", func() bool {
+		pf, hf, fillF, trackF, okF = cxFilesProgress(d, all, filesRect)
+		return okF && pf > 0.01
+	})
+	cxCheck(d, "progress bars in files and a notification have the same thickness", hf == h25 && hf > 0,
+		fmt.Sprintf("heights %d in files and %d in a notification", hf, h25))
+	cxCheck(d, "progress bars in files and a notification have the same colours",
+		colorDiff(fillF, fill25) <= 12 && colorDiff(trackF, track25) <= 12,
+		fmt.Sprintf("files fill %v track %v, notification fill %v track %v", fillF, trackF, fill25, track25))
+	filesRun.stop()
+	d.until("files closed", func() bool { return len(d.Windows("aura-files")) == 0 })
+	os.Remove(bigPath)
+	os.Remove(filepath.Join(d.home, "big (2).bin"))
 
 }
 
