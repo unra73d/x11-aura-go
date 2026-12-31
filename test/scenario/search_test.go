@@ -880,6 +880,29 @@ func TestSearchChoosing(t *testing.T) {
 			t.Fatalf("a click ran %q, not %q", got, last)
 		}
 		waitSearchClosed(d)
+		clearSearchLog(d, "ran")
+
+		// A click in the side padding of a row still runs it, on either side.
+		open()
+		typed("loop")
+		row := d.text(strings.ReplaceAll(second, "-", " ")).wait()
+		bar := searchBarRect(d)
+		d.Click(bar.Min.X+3, mid(row).Y, 1)
+		if got := nextSearchLine(d, "ran", "a click in the left padding runs the second row"); got != second {
+			t.Fatalf("a click in the left padding ran %q, not %q", got, second)
+		}
+		waitSearchClosed(d)
+		clearSearchLog(d, "ran")
+
+		open()
+		typed("loop")
+		row = d.text(strings.ReplaceAll(last, "-", " ")).wait()
+		bar = searchBarRect(d)
+		d.Click(bar.Max.X-3, mid(row).Y, 1)
+		if got := nextSearchLine(d, "ran", "a click in the right padding runs the third row"); got != last {
+			t.Fatalf("a click in the right padding ran %q, not %q", got, last)
+		}
+		waitSearchClosed(d)
 
 		// A list taller than the bar: Down reaches rows below it, and the last Down wraps to the first.
 		selectNeutral := func() {
@@ -946,12 +969,45 @@ func TestSearchChoosing(t *testing.T) {
 		searchPicture(d, "list scrolled", initialList)
 		expectNoSearchLine(d, "ran", "before Return after Down")
 		expectNoSearchLine(d, "opened", "before Return after Down")
+		// A click on the field while the list is scrolled starts no row and keeps the chosen row.
+		bar = searchBarRect(d)
+		d.Click(bar.Min.X+bar.Dx()/2, bar.Min.Y+searchFieldH/2, 1)
+		expectNoSearchLine(d, "ran", "after a click on the field")
+		expectNoSearchLine(d, "opened", "after a click on the field")
+		if len(d.Windows("aura-run")) == 0 {
+			t.Fatal("a click on the field closed the bar")
+		}
 		d.Key("Return")
 		row12 := observe()
 		waitSearchClosed(d)
 		if row12 == "" || row12 == firstOver {
 			t.Fatalf("Down to a row below the bar gave %q (first %q)", row12, firstOver)
 		}
+
+		// A click on the field while the list is scrolled keeps the caret in it, so keys still edit the text.
+		clearSearchLog(d, "ran")
+		clearSearchLog(d, "opened")
+		selectNeutral()
+		open()
+		beforeList = d.Grab(listArea(d))
+		d.Type("overflow")
+		waitListChangedStill(d, beforeList)
+		for range 12 {
+			d.Key("Down")
+		}
+		bar = searchBarRect(d)
+		d.Click(bar.Min.X+bar.Dx()/2, bar.Min.Y+searchFieldH/2, 1)
+		expectNoSearchLine(d, "ran", "after a click on the field")
+		expectNoSearchLine(d, "opened", "after a click on the field")
+		if len(d.Windows("aura-run")) == 0 {
+			t.Fatal("a click on the field closed the bar")
+		}
+		d.Type("z")
+		d.text("nothing found").isThere()
+		expectNoSearchLine(d, "ran", "after typing in the field")
+		expectNoSearchLine(d, "opened", "after typing in the field")
+		d.Key("Escape")
+		waitSearchClosed(d)
 
 		clearSearchLog(d, "ran")
 		clearSearchLog(d, "opened")
