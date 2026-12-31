@@ -1093,36 +1093,197 @@ type cxFieldLook struct {
 	cursorCol color.RGBA
 }
 
-func cxFieldAt(d *desktop, region image.Rectangle, ink image.Rectangle) cxFieldLook {
-	d.Helper()
-	// Click first, so the field is in the same active state in every window.
-	d.Click(mid(ink).X, mid(ink).Y, left)
-	img := cxStill(d, region)
-	bg := cxMode(img, ink.Inset(-8))
-	box, fill, ok := cxFillBox(img, ink)
-	look := cxLook{}
-	cursorRegion := ink.Inset(-24)
-	huge := ok && box.Dx()*box.Dy() > region.Dx()*region.Dy()/2
-	if ok && !huge {
-		look = cxLookFromBox(img, box, fill, ink)
-		cursorRegion = box.Inset(-4)
-	} else {
-		// No filled box stands out from the card: keep the hint and cursor.
-		hint := image.Rectangle{}
-		r := ink.Inset(-2).Intersect(img.Rect)
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			for x := r.Min.X; x < r.Max.X; x++ {
-				c := img.RGBAAt(x, y)
-				if colorDiff(c, bg) > 40 && !(int(c.B) > 140 && int(c.B)-int(c.R) > 40 && int(c.G)-int(c.R) > 15) {
-					hint = hint.Union(image.Rect(x, y, x+1, y+1))
+func cxAccentBlue(c color.RGBA) bool {
+	return int(c.B) > 140 && int(c.B)-int(c.R) > 40 && int(c.G)-int(c.R) > 15
+}
+
+type cxPatch struct {
+	box  image.Rectangle
+	fill color.RGBA
+	n    int
+}
+
+// cxColorPatches splits region into connected patches of nearly one colour.
+// A filled field is one such patch even when it sits inside another window or card whose colour is different.
+func cxColorPatches(img *image.RGBA, region image.Rectangle, tol, minArea int) []cxPatch {
+	region = region.Intersect(img.Rect)
+	if region.Empty() {
+		return nil
+	}
+	w, h := region.Dx(), region.Dy()
+	seen := make([]bool, w*h)
+	idx := func(x, y int) int { return (y-region.Min.Y)*w + (x - region.Min.X) }
+	dirs := [4]image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+	var out []cxPatch
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			if seen[idx(x, y)] {
+				continue
+			}
+			base := img.RGBAAt(x, y)
+			seen[idx(x, y)] = true
+			stack := []image.Point{image.Pt(x, y)}
+			box := image.Rect(x, y, x+1, y+1)
+			n := 0
+			for len(stack) > 0 {
+				p := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				n++
+				box = box.Union(image.Rect(p.X, p.Y, p.X+1, p.Y+1))
+				for _, dd := range dirs {
+					q := p.Add(dd)
+					if !q.In(region) || seen[idx(q.X, q.Y)] || colorDiff(img.RGBAAt(q.X, q.Y), base) > tol {
+						continue
+					}
+					seen[idx(q.X, q.Y)] = true
+					stack = append(stack, q)
 				}
 			}
+			if n >= minArea {
+				out = append(out, cxPatch{box: box, fill: base, n: n})
+			}
 		}
-		look.fill = bg
-		if !hint.Empty() {
-			look.text = cxStrongest(img, hint, bg)
-			look.inkH = cxTextHeight(img, hint, bg)
+	}
+	return out
+}
+
+// cxHintInk reads the faint hint letters inside a field or another region, without OCR.
+// Accent blue is left out because that is the cursor, not the hint.
+func cxHintInk(img *image.RGBA, region image.Rectangle, fill color.RGBA) (ink image.Rectangle, text color.RGBA, h, strongest int, ok bool) {
+	region = region.Intersect(img.Rect)
+	if region.Empty() {
+		return
+	}
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if cxAccentBlue(c) {
+				continue
+			}
+			dd := colorDiff(c, fill)
+			if dd <= 20 {
+				continue
+			}
+			ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			if dd > strongest {
+				strongest, text = dd, c
+			}
 		}
+	}
+	if ink.Empty() {
+		return image.Rectangle{}, color.RGBA{}, 0, 0, false
+	}
+	h = cxTextHeight(img, ink, fill)
+	return ink, text, h, strongest, true
+}
+
+// cxFindField finds an empty field box by appearance: a wide, short patch of one fill colour
+// with faint hint letters in it. It takes the widest such patch, so a menu row or dimmed background
+// row does not win over the search field.
+func cxFindField(img *image.RGBA, region image.Rectangle) (box image.Rectangle, fill color.RGBA, hint image.Rectangle, text color.RGBA, h int, ok bool) {
+	region = region.Intersect(img.Rect)
+	var best cxPatch
+	for _, p := range cxColorPatches(img, region, 4, 300) {
+		b := p.box
+		if b.Dx() < 120 || b.Dy() < 24 || b.Dy() > 70 {
+			continue
+		}
+		if b.Min.X <= region.Min.X+3 || b.Max.X >= region.Max.X-3 || b.Min.Y <= region.Min.Y+3 || b.Max.Y >= region.Max.Y-3 {
+			continue
+		}
+		inner := b.Inset(min(7, b.Dy()/4)).Intersect(img.Rect)
+		ink, tx, hh, strongest, has := cxHintInk(img, inner, p.fill)
+		if !has || strongest > 140 {
+			continue
+		}
+		if best.box.Empty() || b.Dx() > best.box.Dx() || (b.Dx() == best.box.Dx() && b.Min.Y < best.box.Min.Y) {
+			best, hint, text, h, ok = p, ink, tx, hh, true
+		}
+	}
+	if best.box.Empty() {
+		return image.Rectangle{}, color.RGBA{}, image.Rectangle{}, color.RGBA{}, 0, false
+	}
+	return best.box, best.fill, hint, text, h, true
+}
+
+// cxTopHint finds a line of faint letters near the top of a region when the field has no box of its own.
+func cxTopHint(img *image.RGBA, region image.Rectangle) (ink image.Rectangle, text color.RGBA, h int, ok bool) {
+	region = region.Intersect(img.Rect)
+	if region.Empty() {
+		return
+	}
+	top := image.Rect(region.Min.X, region.Min.Y, region.Max.X, min(region.Max.Y, region.Min.Y+120)).Intersect(img.Rect)
+	bg := cxMode(img, region)
+	var glyphs []image.Rectangle
+	for _, c := range cxNonBG(img, top, bg, 6, 3) {
+		b := c.box
+		if b.Dx() > 20 || b.Dy() > 23 || b.Dy() < 4 || b.Dx() > top.Dx()/2 || b.Dy() > top.Dy()/2 {
+			continue
+		}
+		if cxAccentBlue(cxMode(img, b)) {
+			continue
+		}
+		glyphs = append(glyphs, b)
+	}
+	sort.Slice(glyphs, func(i, j int) bool {
+		if glyphs[i].Min.X != glyphs[j].Min.X {
+			return glyphs[i].Min.X < glyphs[j].Min.X
+		}
+		return glyphs[i].Min.Y < glyphs[j].Min.Y
+	})
+	var best image.Rectangle
+	for i := range glyphs {
+		group, last, count := glyphs[i], glyphs[i], 1
+		for j := i + 1; j < len(glyphs); j++ {
+			g := glyphs[j]
+			if abs(mid(g).Y-mid(last).Y) > 6 {
+				continue
+			}
+			if g.Min.X < group.Min.X || g.Min.X-last.Max.X > 14 {
+				if g.Min.X-last.Max.X > 14 {
+					break
+				}
+				continue
+			}
+			group = group.Union(g)
+			last = g
+			count++
+		}
+		if count >= 3 && (best.Empty() || group.Dx() > best.Dx()) {
+			best = group
+		}
+	}
+	if best.Empty() {
+		return image.Rectangle{}, color.RGBA{}, 0, false
+	}
+	ink, text, h, _, ok = cxHintInk(img, best, bg)
+	return ink, text, h, ok
+}
+
+func cxFieldAt(d *desktop, region image.Rectangle) cxFieldLook {
+	d.Helper()
+	base := cxStill(d, region)
+	box, _, hint, hintText, hintH, found := cxFindField(base, region)
+	var cursorRegion image.Rectangle
+	look := cxLook{}
+	if found {
+		// Click first, so the field is in the same active state in every window.
+		d.Click(box.Min.X+min(12, box.Dx()/4), mid(box).Y, left)
+		active := cxStill(d, region)
+		activeFill := cxMode(active, box)
+		look = cxLookFromBox(active, box, activeFill, image.Rectangle{})
+		look.ink, look.text, look.inkH = hint, hintText, hintH
+		cursorRegion = box.Inset(-4)
+	} else {
+		// No filled box stands out from the card: locate its faint hint at the top and keep the cursor.
+		var ok bool
+		hint, hintText, hintH, ok = cxTopHint(base, region)
+		if !ok {
+			d.fail("a field or its hint", fmt.Sprint(region))
+		}
+		look = cxLook{fill: cxMode(base, region), ink: hint, text: hintText, inkH: hintH}
+		d.Click(mid(hint).X, mid(hint).Y, left)
+		cursorRegion = hint.Inset(-30).Intersect(region)
 	}
 	d.Type("a")
 	cursor, ccol, _ := cxCursorUntil(d, cursorRegion)
@@ -1765,8 +1926,7 @@ func TestControlsSame(t *testing.T) {
 	d.until("files closed", func() bool { return len(d.Windows("aura-files")) == 0 })
 	d.step("When a window shows a text field or text area, its box, hint and cursor, where it has them, look as in other windows.")
 	settingsRun, settingsRect = cxOpen(d, "aura-settings", "-page", "Notifications")
-	settingsHintInk, _ := cxWaitWord(d, image.Rect(settingsRect.Min.X, settingsRect.Min.Y, settingsRect.Min.X+240, settingsRect.Min.Y+80), "Search")
-	fieldSettings := cxFieldAt(d, settingsRect, settingsHintInk)
+	fieldSettings := cxFieldAt(d, settingsRect)
 	settingsRun.stop()
 	d.until("settings closed", func() bool { return len(d.Windows("aura-settings")) == 0 })
 
@@ -1775,9 +1935,8 @@ func TestControlsSame(t *testing.T) {
 	thingInk, _ = cxWaitWord(d, filesRect, "thing.xyzzy")
 	d.Click(mid(thingInk).X, mid(thingInk).Y, left)
 	d.Key("Return")
-	fieldFilesInk, wordsOpen := cxWaitWord(d, all, "Type to search")
-	_ = wordsOpen
-	fieldFiles := cxFieldAt(d, all, fieldFilesInk)
+	cxWaitWord(d, all, "Cancel")
+	fieldFiles := cxFieldAt(d, filesRect)
 	cxCompareFields(d, "search fields", fieldSettings, fieldFiles)
 	d.Key("Escape")
 	d.until("open with closed", func() bool {
@@ -1790,15 +1949,7 @@ func TestControlsSame(t *testing.T) {
 
 	openSearchShow(d)
 	bar := searchBarRect(d)
-	barWords := cxReadWords(d.Grab(bar))
-	fieldRunInk, ok := cxOne(barWords, "Type and they come flying", bar)
-	if !ok {
-		for _, wd := range barWords {
-			fmt.Printf("BARWORD %q %v\n", wd.text, wd.rect)
-		}
-		d.fail("the hint of the search field", fmt.Sprint(barWords))
-	}
-	fieldRun := cxFieldAt(d, bar, fieldRunInk)
+	fieldRun := cxFieldAt(d, bar)
 	cxCompareFields(d, "search fields", fieldSettings, fieldRun)
 	cxCompareFields(d, "search fields", fieldFiles, fieldRun)
 	d.Key("Escape")
