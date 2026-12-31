@@ -861,6 +861,33 @@ func cxProgress(img *image.RGBA, card image.Rectangle) (fraction float64, height
 	return
 }
 
+// cxFilesProgress reads the bar of a running file operation in the files window.
+// The status card sits near the bottom and may be drawn as a card, or the bar alone may stand out.
+func cxFilesProgress(d *desktop, all, win image.Rectangle) (fraction float64, height int, fill, track color.RGBA, ok bool) {
+	img := d.Grab(all)
+	bg := cxMode(img, win)
+	bottom := image.Rect(win.Min.X, win.Min.Y+win.Dy()*2/3, win.Max.X, win.Max.Y)
+	for _, c := range cxNonBG(img, bottom, bg, 10, 100) {
+		b := c.box
+		if b.Dx() < win.Dx()/3 {
+			continue
+		}
+		if b.Dy() >= 18 && b.Dy() <= 80 {
+			if fraction, height, fill, track, ok = cxProgress(img, b); ok {
+				return
+			}
+			continue
+		}
+		if b.Dy() >= 3 && b.Dy() <= 14 && b.Dx() >= 100 {
+			region := image.Rect(b.Min.X-12, b.Min.Y-12, b.Max.X+12, b.Max.Y+12).Intersect(win)
+			if fraction, height, fill, track, ok = cxProgress(img, region); ok {
+				return
+			}
+		}
+	}
+	return 0, 0, color.RGBA{}, color.RGBA{}, false
+}
+
 func cxNotify(d *desktop, summary, body string, hints map[string]dbus.Variant, actions []string, timeout int32) uint32 {
 	d.Helper()
 	conn, err := dbus.SessionBus()
@@ -1024,6 +1051,69 @@ func cxSameButton(d *desktop, what string, a, b cxLook, ha, hb cxLook, da, db im
 		fmt.Sprintf("hover deltas (%d,%d,%d) and (%d,%d,%d)", dar, dag, dab, dbr, dbg, dbb))
 	cxCheck(d, what+" hover covers it", !da.Empty() && !db.Empty() && abs(da.Dy()-a.box.Dy()) <= 3 && abs(db.Dy()-b.box.Dy()) <= 3,
 		fmt.Sprintf("hover boxes %v and %v for %v and %v", da, db, a.box, b.box))
+}
+
+type cxIconLook struct {
+	glyph    image.Rectangle
+	box      image.Rectangle
+	bg       color.RGBA
+	rest     color.RGBA
+	fill     color.RGBA
+	icon     color.RGBA
+	contrast int
+	radius   int
+}
+
+// cxIconButton measures the icon in glyph: the window background and colour of the icon at rest,
+// then its box, corner, fill and hover delta when the pointer is over it.
+func cxIconButton(d *desktop, region image.Rectangle, glyph image.Rectangle) cxIconLook {
+	d.Helper()
+	cxAway(d)
+	base := cxStill(d, region)
+	around := glyph.Inset(-14).Intersect(region)
+	bg := cxMode(base, around)
+	icon := cxStrongest(base, glyph, bg)
+	rest := base.RGBAAt(max(region.Min.X, glyph.Min.X-4), mid(glyph).Y)
+	d.Move(mid(glyph).X, mid(glyph).Y)
+	hover := cxStill(d, region)
+	box := cxLargestChange(base, hover, glyph.Inset(-40).Intersect(region))
+	fill, radius := bg, 0
+	if !box.Empty() {
+		fill = cxMode(hover, box.Inset(2))
+		radius = cxRadius(hover, box, fill)
+	}
+	cxAway(d)
+	return cxIconLook{glyph: glyph, box: box, bg: bg, rest: rest, fill: fill,
+		icon: icon, contrast: colorDiff(icon, bg), radius: radius}
+}
+
+func cxSameIconButton(d *desktop, what string, a, b cxIconLook) {
+	d.Helper()
+	cxCheck(d, what+" the same box",
+		!a.box.Empty() && !b.box.Empty() && abs(a.box.Dx()-b.box.Dx()) <= 1 && abs(a.box.Dy()-b.box.Dy()) <= 1,
+		fmt.Sprintf("boxes %v (%dx%d) and %v (%dx%d)", a.box, a.box.Dx(), a.box.Dy(), b.box, b.box.Dx(), b.box.Dy()))
+	cxCheck(d, what+" the same square shape",
+		!a.box.Empty() && !b.box.Empty() && abs(a.box.Dx()-a.box.Dy()) <= 1 && abs(b.box.Dx()-b.box.Dy()) <= 1,
+		fmt.Sprintf("boxes %dx%d and %dx%d", a.box.Dx(), a.box.Dy(), b.box.Dx(), b.box.Dy()))
+	cxCheck(d, what+" the same corner", abs(a.radius-b.radius) <= 1,
+		fmt.Sprintf("radii %d and %d", a.radius, b.radius))
+	dar, dag, dab := cxDeltaColor(a.bg, a.fill)
+	dbr, dbg, dbb := cxDeltaColor(b.bg, b.fill)
+	cxCheck(d, what+" the same hover colour",
+		abs(dar-dbr) <= 10 && abs(dag-dbg) <= 10 && abs(dab-dbb) <= 10,
+		fmt.Sprintf("hover deltas (%d,%d,%d) and (%d,%d,%d)", dar, dag, dab, dbr, dbg, dbb))
+	cxCheck(d, what+" show their shape only under the pointer",
+		colorDiff(a.rest, a.bg) <= 8 && colorDiff(b.rest, b.bg) <= 8 && colorDiff(a.fill, a.bg) > 10 && colorDiff(b.fill, b.bg) > 10,
+		fmt.Sprintf("rest %v/%v and %v/%v, hover %v/%v and %v/%v", a.rest, a.bg, b.rest, b.bg, a.fill, a.bg, b.fill, b.bg))
+	cxCheck(d, what+" hover covers the icon", a.glyph.In(a.box) && b.glyph.In(b.box),
+		fmt.Sprintf("boxes %v %v and icons %v %v", a.box, b.box, a.glyph, b.glyph))
+	cxCheck(d, what+" have the same icon size",
+		abs(a.glyph.Dx()-b.glyph.Dx()) <= 1 && abs(a.glyph.Dy()-b.glyph.Dy()) <= 1,
+		fmt.Sprintf("icons %dx%d and %dx%d", a.glyph.Dx(), a.glyph.Dy(), b.glyph.Dx(), b.glyph.Dy()))
+	cxCheck(d, what+" have the same icon colour", colorDiff(a.icon, b.icon) <= 30,
+		fmt.Sprintf("icon colours %v and %v (diff %d)", a.icon, b.icon, colorDiff(a.icon, b.icon)))
+	cxCheck(d, what+" have the same icon contrast", abs(a.contrast-b.contrast) <= 30,
+		fmt.Sprintf("icon contrasts %d and %d", a.contrast, b.contrast))
 }
 
 func cxStill(d *desktop, r image.Rectangle) *image.RGBA {
@@ -1463,12 +1553,13 @@ func cxTopRightRadius(img *image.RGBA, outer image.Rectangle, target color.RGBA)
 }
 
 // cxCardFlood reads the rounded card that holds the pixel at seed.
-func cxCardFlood(img *image.RGBA, seed image.Point) (outer image.Rectangle, fill, border color.RGBA, hasBorder bool, radius int, ok bool) {
+func cxCardFlood(img *image.RGBA, seed image.Point) (outer, inner image.Rectangle, fill, border color.RGBA, hasBorder bool, radius int, ok bool) {
 	if !seed.In(img.Rect) {
 		return
 	}
 	fill = img.RGBAAt(seed.X, seed.Y)
-	inner, n := cxFlood(img, fill, 4, seed)
+	var n int
+	inner, n = cxFlood(img, fill, 4, seed)
 	if n < 200 {
 		return
 	}
@@ -1496,7 +1587,81 @@ func cxCardFlood(img *image.RGBA, seed image.Point) (outer image.Rectangle, fill
 	return
 }
 
-func cxClickMenuButton(d *desktop, win image.Rectangle) {
+// cxBorderLook is how one control's edge looks against the background outside it.
+type cxBorderLook struct {
+	has      bool
+	col      color.RGBA
+	thick    int
+	contrast int
+}
+
+// cxBoxBorder reads the border just outside the fill box of a card or a tooltip.
+// It compares the border with the background beyond it and with the fill inside it.
+func cxBoxBorder(img *image.RGBA, inner image.Rectangle, fill color.RGBA) cxBorderLook {
+	cy := mid(inner).Y
+	best := cxBorderLook{}
+	consider := func(side string) {
+		edge := inner.Min.X
+		if side == "right" {
+			edge = inner.Max.X - 1
+		}
+		if cy < img.Rect.Min.Y || cy >= img.Rect.Max.Y {
+			return
+		}
+		if side == "left" && edge-6 < img.Rect.Min.X {
+			return
+		}
+		if side == "right" && edge+6 >= img.Rect.Max.X {
+			return
+		}
+		at := func(d int) color.RGBA {
+			if side == "left" {
+				return img.RGBAAt(edge-d, cy)
+			}
+			return img.RGBAAt(edge+d, cy)
+		}
+		bg := at(6)
+		b := cxBorderLook{}
+		var band []color.RGBA
+		for d := 1; d <= 4; d++ {
+			c := at(d)
+			if colorDiff(c, fill) <= 4 || colorDiff(c, bg) <= 6 {
+				break
+			}
+			band = append(band, c)
+		}
+		b.thick = len(band)
+		if b.thick > 0 {
+			b.col = band[0]
+			bestD := colorDiff(b.col, bg)
+			for _, c := range band[1:] {
+				if dd := colorDiff(c, bg); dd > bestD {
+					b.col, bestD = c, dd
+				}
+			}
+			b.contrast = colorDiff(b.col, bg)
+			b.has = b.contrast >= 8
+		}
+		if b.thick > best.thick || (b.thick == best.thick && b.contrast > best.contrast) {
+			best = b
+		}
+	}
+	consider("left")
+	consider("right")
+	return best
+}
+
+func (b cxBorderLook) same(o cxBorderLook) bool {
+	if b.has != o.has {
+		return false
+	}
+	if !b.has {
+		return true
+	}
+	return abs(b.thick-o.thick) <= 1 && colorDiff(b.col, o.col) <= 12 && abs(b.contrast-o.contrast) <= 12
+}
+
+func cxMenuButton(d *desktop, win image.Rectangle) image.Rectangle {
 	d.Helper()
 	img := d.Grab(win)
 	crop := image.Rect(win.Max.X-80, win.Min.Y+4, win.Max.X-4, win.Min.Y+44).Intersect(img.Rect)
@@ -1550,6 +1715,12 @@ func cxClickMenuButton(d *desktop, win image.Rectangle) {
 	if best.Empty() {
 		d.fail("a menu button at the top right of the window", fmt.Sprint(crop))
 	}
+	return best
+}
+
+func cxClickMenuButton(d *desktop, win image.Rectangle) {
+	d.Helper()
+	best := cxMenuButton(d, win)
 	d.Click(mid(best).X, mid(best).Y, left)
 }
 
@@ -1732,7 +1903,7 @@ func cxCompareMenus(d *desktop, a, b cxMenuInfo) {
 		fmt.Sprintf("mark colours %v and %v", a.markCol, b.markCol))
 }
 
-func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rectangle, fill, text color.RGBA, inkH, radius int) {
+func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rectangle, fill, text color.RGBA, inkH, radius int, border cxBorderLook) {
 	d.Helper()
 	ink, _ := cxWaitWord(d, all, label)
 	img := cxStill(d, all)
@@ -1748,6 +1919,7 @@ func cxTooltipLook(d *desktop, all image.Rectangle, label string) (box image.Rec
 	radius = cxTopRightRadius(img, box, fill)
 	text = cxStrongest(img, ink, fill)
 	inkH = cxTextHeight(img, ink, fill)
+	border = cxBoxBorder(img, box, fill)
 	return
 }
 
@@ -1773,6 +1945,8 @@ func TestControlsSame(t *testing.T) {
 	filesRun, filesRect := cxOpen(d, "aura-files")
 	all := cxScreen(d)
 	filesBase := d.Grab(all)
+	// The menu icon buttons in files and notes have the same look and size.
+	filesIcon := cxIconButton(d, filesRect, cxMenuButton(d, filesRect))
 	d.Key("Control", "Shift", "n")
 	cancelInk, _ := cxWaitWord(d, all, "Cancel")
 	img := d.Grab(all)
@@ -1806,7 +1980,9 @@ func TestControlsSame(t *testing.T) {
 	filesRun.stop()
 	d.until("files closed", func() bool { return len(d.Windows("aura-files")) == 0 })
 
-	notesRun, _ := cxOpen(d, "aura-notes")
+	notesRun, notesRect := cxOpen(d, "aura-notes")
+	notesIcon := cxIconButton(d, notesRect, cxMenuButton(d, notesRect))
+	cxSameIconButton(d, "icon buttons", filesIcon, notesIcon)
 	notesAll := cxScreen(d)
 	d.Type("hello")
 	d.Key("Control", "s")
@@ -1939,7 +2115,7 @@ func TestControlsSame(t *testing.T) {
 	d.Key("Escape")
 	waitSearchClosed(d)
 
-	notesRun, notesRect := cxOpen(d, "aura-notes")
+	notesRun, notesRect = cxOpen(d, "aura-notes")
 	notesPic := d.Grab(notesRect)
 	notesText := image.Rect(notesRect.Min.X+40, notesRect.Min.Y+60, notesRect.Max.X-40, notesRect.Max.Y-80)
 	d.Click(mid(notesText).X, mid(notesText).Y, left)
@@ -2265,10 +2441,11 @@ func TestControlsSame(t *testing.T) {
 	barRect := searchBarRect(d)
 	cxAway(d)
 	runImg := d.Grab(all)
-	runOuter, runFill, runBorder, runHasBorder, runRadius, ok := cxCardFlood(runImg, image.Pt(barRect.Min.X+12, barRect.Max.Y-12))
+	runOuter, runInner, runFill, runBorder, runHasBorder, runRadius, ok := cxCardFlood(runImg, image.Pt(barRect.Min.X+12, barRect.Max.Y-12))
 	if !ok {
 		d.fail("the run bar card", fmt.Sprint(barRect))
 	}
+	runEdge := cxBoxBorder(runImg, runInner, runFill)
 	d.Key("Escape")
 	waitSearchClosed(d)
 
@@ -2279,7 +2456,7 @@ func TestControlsSame(t *testing.T) {
 	sw := waitPickerOpen(d, ed)
 	cxAway(d)
 	pickerImg := d.Grab(all)
-	pickOuter, pickFill, pickBorder, pickHasBorder, pickRadius, ok := cxCardFlood(pickerImg, image.Pt(sw.Min.X-6, mid(sw).Y))
+	pickOuter, _, pickFill, pickBorder, pickHasBorder, pickRadius, ok := cxCardFlood(pickerImg, image.Pt(sw.Min.X-6, mid(sw).Y))
 	if !ok {
 		d.fail("the colour picker card", fmt.Sprint(sw))
 	}
@@ -2298,10 +2475,10 @@ func TestControlsSame(t *testing.T) {
 	dr := d.Rect(d.Windows("aura-dock")[0])
 	red := colorBounds(d.Grab(dr), color.RGBA{255, 0, 0, 255}, 16)
 	d.Move(mid(red).X, mid(red).Y)
-	dockBox, dockFill, dockText, dockInkH, dockRadius := cxTooltipLook(d, all, "Tip for red")
+	dockBox, dockFill, dockText, dockInkH, dockRadius, dockEdge := cxTooltipLook(d, all, "Tip for red")
 	clockText := d.word(time.Now().Format("Mon 2 Jan"))
 	clockText.point()
-	panelBox, panelFill, panelText, panelInkH, panelRadius := cxTooltipLook(d, all, time.Now().Format("Monday"))
+	panelBox, panelFill, panelText, panelInkH, panelRadius, panelEdge := cxTooltipLook(d, all, time.Now().Format("Monday"))
 	cxCheck(d, "tooltips have the same height", abs(dockBox.Dy()-panelBox.Dy()) <= 1,
 		fmt.Sprintf("heights %d and %d (%v %v)", dockBox.Dy(), panelBox.Dy(), dockBox, panelBox))
 	cxCheck(d, "tooltips have the same rounded shape", abs(dockRadius-panelRadius) <= 2,
@@ -2312,6 +2489,10 @@ func TestControlsSame(t *testing.T) {
 		fmt.Sprintf("text colours %v and %v", dockText, panelText))
 	cxCheck(d, "tooltips have the same text size", abs(dockInkH-panelInkH) <= 1,
 		fmt.Sprintf("text heights %d and %d", dockInkH, panelInkH))
+	cxCheck(d, "tooltips have the same border", dockEdge.same(panelEdge),
+		fmt.Sprintf("borders %+v and %+v", dockEdge, panelEdge))
+	cxCheck(d, "tooltip borders match a card's border", runEdge.same(dockEdge) && runEdge.same(panelEdge),
+		fmt.Sprintf("card border %+v, dock tooltip %+v, panel tooltip %+v", runEdge, dockEdge, panelEdge))
 	d.Move(640, 400)
 
 	// Progress bars: the same bar at a quarter and at half.
@@ -2341,6 +2522,43 @@ func TestControlsSame(t *testing.T) {
 		fmt.Sprintf("fractions %.3f and %.3f", p25, p50))
 	cxCloseNotify(id)
 	d.until("notify gone", func() bool { return len(d.Windows("aura-notify")) == 0 })
+
+	// A progress bar in the files window while a large copy is running.
+	bigPath := filepath.Join(d.home, "big.bin")
+	bigFile, err := os.Create(bigPath)
+	d.must(err)
+	chunk := make([]byte, 1<<20)
+	for i := range chunk {
+		chunk[i] = byte(i)
+	}
+	for i := 0; i < 1024; i++ {
+		_, err = bigFile.Write(chunk)
+		d.must(err)
+	}
+	d.must(bigFile.Close())
+	filesRun, filesRect = cxOpen(d, "aura-files")
+	all = cxScreen(d)
+	bigInk, _ := cxWaitWord(d, all, "big.bin")
+	d.Click(mid(bigInk).X, mid(bigInk).Y, left)
+	d.Key("Control", "c")
+	d.Key("Control", "v")
+	var pf float64
+	var hf int
+	var fillF, trackF color.RGBA
+	var okF bool
+	d.until("the progress bar in files", func() bool {
+		pf, hf, fillF, trackF, okF = cxFilesProgress(d, all, filesRect)
+		return okF && pf > 0.01
+	})
+	cxCheck(d, "progress bars in files and a notification have the same thickness", hf == h25 && hf > 0,
+		fmt.Sprintf("heights %d in files and %d in a notification", hf, h25))
+	cxCheck(d, "progress bars in files and a notification have the same colours",
+		colorDiff(fillF, fill25) <= 12 && colorDiff(trackF, track25) <= 12,
+		fmt.Sprintf("files fill %v track %v, notification fill %v track %v", fillF, trackF, fill25, track25))
+	filesRun.stop()
+	d.until("files closed", func() bool { return len(d.Windows("aura-files")) == 0 })
+	os.Remove(bigPath)
+	os.Remove(filepath.Join(d.home, "big (2).bin"))
 
 }
 

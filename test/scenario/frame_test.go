@@ -290,9 +290,19 @@ func (d *desktop) word(s string) *thing {
 	return d.read(s, func(l desk.Line) image.Rectangle { return l.Ink })
 }
 
+// faintText is text that is faded or dim, such as a busy row of a menu, so a person can read it while plain OCR
+// misses it.
+func (d *desktop) faintText(s string) *thing {
+	return d.readWith(s, func(l desk.Line) image.Rectangle { return l.Rect }, ocrLinesFaint)
+}
+
 // read is the line of text that contains s, without its spaces: OCR often joins or splits words. It reads the dock,
 // the panel, the settings, the search bar and the swarm of names.
 func (d *desktop) read(s string, box func(desk.Line) image.Rectangle) *thing {
+	return d.readWith(s, box, ocrLines)
+}
+
+func (d *desktop) readWith(s string, box func(desk.Line) image.Rectangle, ocr func(*image.RGBA, string) ([]desk.Line, error)) *thing {
 	q := strings.ReplaceAll(norm(s), " ", "")
 	return &thing{d: d, desc: fmt.Sprintf("text %q", s), find: func() (image.Rectangle, bool) {
 		var windows []xproto.Window
@@ -300,11 +310,14 @@ func (d *desktop) read(s string, box func(desk.Line) image.Rectangle) *thing {
 			windows = append(windows, d.Windows(class)...)
 		}
 		for _, w := range windows {
-			lines, err := desk.OCR(d.Grab(d.Rect(w)))
-			d.must(err)
-			for _, line := range lines {
-				if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
-					return box(line), true
+			img := d.Grab(d.Rect(w))
+			for _, psm := range []string{"6", "11"} {
+				lines, err := ocr(img, psm)
+				d.must(err)
+				for _, line := range lines {
+					if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
+						return box(line), true
+					}
 				}
 			}
 		}

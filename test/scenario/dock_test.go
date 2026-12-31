@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unra73d/x11-aura-go/test/desk"
 )
 
 // spec: dock/wheel
@@ -169,15 +167,17 @@ func above(pic *image.RGBA, top int) *image.RGBA {
 // inPicture fails unless OCR reads the words s somewhere in the picture.
 func (d *desktop) inPicture(pic *image.RGBA, s string) {
 	d.Helper()
-	lines, err := desk.OCR(pic)
-	d.must(err)
 	q := strings.ReplaceAll(norm(s), " ", "")
 	var read []string
-	for _, line := range lines {
-		if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
-			return
+	for _, psm := range []string{"6", "11"} {
+		lines, err := ocrLines(pic, psm)
+		d.must(err)
+		for _, line := range lines {
+			if strings.Contains(strings.ReplaceAll(norm(line.Text), " ", ""), q) {
+				return
+			}
+			read = append(read, line.Text)
 		}
-		read = append(read, line.Text)
 	}
 	d.fail(fmt.Sprintf("the words %q in the picture", s), fmt.Sprintf("%q", read))
 }

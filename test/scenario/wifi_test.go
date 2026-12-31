@@ -31,8 +31,8 @@ func openMenu(d *desktop) {
 	d.Key("Escape")
 	d.widget().click()
 	d.text("Turn Wi-Fi").isThere()
-	d.text("Connecting to").isGone()
-	d.text("Scanning").isGone()
+	d.faintText("Connecting to").isGone()
+	d.faintText("Scanning").isGone()
 }
 
 // ask opens the question for the password of a network, and sends the text.
@@ -102,7 +102,7 @@ func wifiConnect(t *testing.T, program string) {
 	d.patience(20 * time.Second) // it is busy with going back to the network from before
 	current.is("HomeNet")
 	d.text("CafeOpen").isThere()
-	d.text("Scanning").isGone()
+	d.faintText("Scanning").isGone()
 	saved.hasNot("WrongNet")
 
 	d.step("When the user chooses to disconnect, the computer leaves the network.")
