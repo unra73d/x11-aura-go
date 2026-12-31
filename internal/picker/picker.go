@@ -227,7 +227,11 @@ func (b *Box) draw() {
 	for i := range b.rows() {
 		c := b.found[b.top+i]
 		r := image.Rect(pad, fieldH+i*rowH, boxW-pad, fieldH+(i+1)*rowH)
-		p.Choice(img, r, ui.ChoiceItem{Label: c.Name, Hint: c.Hint, Icon: b.icon(c), Selected: b.top+i == b.at}, nil)
+		idx := b.top + i
+		p.Choice(img, r, ui.ChoiceItem{Label: c.Name, Hint: c.Hint, Icon: b.icon(c), Selected: idx == b.at}, func() {
+			b.at = idx
+			b.choose()
+		})
 	}
 	b.x.Put(b.win, b.gc, img)
 }
@@ -307,9 +311,15 @@ func (b *Box) Handle(ev xgb.Event) {
 			b.draw()
 		}
 	case xproto.MotionNotifyEvent:
-		if i := b.rowAt(e.EventX, e.EventY); b.open && i >= 0 && i != b.at {
-			b.at, b.question = i, nil
-			b.draw()
+		if b.open {
+			changed := b.paint.Point(e.EventX, e.EventY)
+			if i := b.rowAt(e.EventX, e.EventY); i >= 0 && i != b.at {
+				b.at, b.question = i, nil
+				changed = true
+			}
+			if changed {
+				b.draw()
+			}
 		}
 	case xproto.ButtonPressEvent:
 		if !b.open {

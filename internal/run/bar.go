@@ -659,8 +659,12 @@ func (b *Bar) Handle(ev xgb.Event) {
 	case xproto.MotionNotifyEvent:
 		if b.open {
 			b.pointer, b.pointerMoved = image.Pt(int(e.EventX), int(e.EventY)), true
+			changed := b.paint.Point(e.EventX, e.EventY)
 			if i := b.rowAt(e.EventX, e.EventY); i >= 0 && i != b.at {
 				b.at, b.question = i, nil
+				changed = true
+			}
+			if changed {
 				b.drawBar()
 			}
 		}
@@ -713,6 +717,7 @@ func (b *Bar) drawBar() {
 		return
 	}
 	p := b.paint
+	p.Reset()
 	h := b.rect.Dy()
 	img := b.img
 	copy(img.Pix, b.base.Pix)
@@ -759,7 +764,11 @@ func (b *Bar) drawBar() {
 			if b.swarm != nil && b.swarm.coming(r.Key) {
 				continue
 			}
-			p.Choice(dst, rect, ui.ChoiceItem{Label: r.Name, Hint: r.Hint, Icon: b.rowIcon(r), Selected: l.rowIdx == b.at}, nil)
+			idx := l.rowIdx
+			p.Choice(dst, rect, ui.ChoiceItem{Label: r.Name, Hint: r.Hint, Icon: b.rowIcon(r), Selected: idx == b.at}, func() {
+				b.at = idx
+				b.choose()
+			})
 		}
 	}
 	b.put(img)

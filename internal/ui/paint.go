@@ -60,9 +60,12 @@ func NewPaint(t conf.Theme) *Paint {
 
 // Begin starts a new picture.
 func (p *Paint) Begin(size image.Point) *image.RGBA {
-	p.spots = p.spots[:0]
+	p.Reset()
 	return image.NewRGBA(image.Rectangle{Max: size})
 }
+
+// Reset forgets the places of the last picture, for a window that draws into its own buffer.
+func (p *Paint) Reset() { p.spots = p.spots[:0] }
 
 // Spot makes a place that reacts to a click, and reports whether the pointer is there.
 func (p *Paint) Spot(r image.Rectangle, do func()) bool {

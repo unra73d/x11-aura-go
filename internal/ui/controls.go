@@ -642,7 +642,7 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 		fill := Fade(p.Highlight, p.Highlight.A/2)
 		if c.Drop {
 			fill = Fade(p.Accent, fadeDrop)
-		} else if c.Selected {
+		} else if c.Selected && !hover {
 			fill = p.Highlight
 		}
 		RoundRect(img, r, ChoiceRadius, fill)
