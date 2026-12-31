@@ -34,7 +34,7 @@ func (w *window) menuKey(k ui.Key) {
 	m := w.menu
 	m.Key(k)
 	if k.Sym == ui.KeyReturn && w.menu != nil && w.menu != m && len(w.menu.Items) == len(m.Items) {
-		w.menu.Sel = m.Sel // it has stayed open
+		w.menu.Select(m.Selected()) // it has stayed open
 	}
 }
 

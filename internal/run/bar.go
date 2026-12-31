@@ -192,9 +192,7 @@ func (b *Bar) Show(t xproto.Timestamp) {
 	b.screen, b.rect = s, image.Rectangle{Min: at, Max: at.Add(image.Pt(barW, h))}
 	b.x.Move(b.win, b.rect)
 	b.base = image.NewRGBA(image.Rect(0, 0, barW, h))
-	bg := b.Theme.Background
-	bg.A = max(bg.A, 0xec)
-	b.paint.Card(b.base, b.base.Rect, ui.CardStyle{Fill: bg, Border: true})
+	b.paint.Card(b.base, b.base.Rect, ui.CardStyle{Surface: ui.DialogSurface, Border: true})
 	b.img = image.NewRGBA(b.base.Rect)
 	b.putBuf = make([]byte, 24+max(1, 200000/(barW*4))*barW*4)
 	b.field, b.other = ui.Field{}, ui.Field{}
@@ -446,6 +444,7 @@ func (b *Bar) build() {
 func (b *Bar) targets() []flightTarget {
 	var out []flightTarget
 	offset := b.rect.Min.Sub(b.screen.Min)
+	p := b.paint
 	for i := range b.lines {
 		l := &b.lines[i]
 		if l.kind != lineRow || !l.fly || l.row.Key == "" {
@@ -453,18 +452,9 @@ func (b *Bar) targets() []flightTarget {
 		}
 		r := l.row
 		rowRect := image.Rect(barPad, barFieldH+l.contentY-b.scroll, barW-barPad, barFieldH+l.contentY-b.scroll+barRowH)
-		mid := (rowRect.Min.Y + rowRect.Max.Y) / 2
-		p := b.paint
-		nameX := rowRect.Min.X + ui.ChoicePad + ui.ChoiceIcon + ui.ChoiceIconGap
-		hw := 0
-		if r.Hint != "" {
-			if hint := p.ClipText(r.Hint, ui.Hint, rowRect.Dx()/3); hint != "" {
-				hw = p.TextWidth(hint, ui.Hint) + 10
-			}
-		}
-		avail := rowRect.Max.X - ui.ChoicePad - hw - nameX
-		nw := min(p.TextWidth(r.Name, ui.Body), avail)
-		at := image.Pt(nameX+nw/2, mid).Add(offset)
+		row := p.ChoiceLayout(rowRect, true, r.Hint, false)
+		nw := min(p.TextWidth(r.Name, ui.Body), row.Label.Dx())
+		at := image.Pt(row.Label.Min.X+nw/2, row.Mid).Add(offset)
 		out = append(out, flightTarget{key: r.Key, group: r.Group, name: r.Name, at: at})
 	}
 	return out

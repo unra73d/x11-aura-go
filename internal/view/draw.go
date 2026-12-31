@@ -148,7 +148,7 @@ func (w *window) drawAbove() {
 		n := w.TextWidth(text, ui.Title) + 36
 		y := w.size.Y - stripH - 34
 		r := image.Rect((w.size.X-n)/2, y-18, (w.size.X+n)/2, y+18)
-		w.Card(img, r, ui.CardStyle{Fill: ui.Fade(w.Background, 0xf0), Border: true})
+		w.Card(img, r, ui.CardStyle{Surface: ui.MenuSurface, Border: true})
 		w.LabelIn(img, r, text, ui.Title, ui.Center, color.NRGBA{})
 	}
 }

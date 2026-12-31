@@ -636,14 +636,8 @@ func (d *Dock) setHover(i int) {
 }
 
 func (d *Dock) showTip(text string, i int) {
-	p := d.paint
-	text = p.ClipText(text, ui.Body, d.screen.Dx()/3)
-	w, h := p.TextWidth(text, ui.Body)+2*ui.TipPad, p.LabelLineHeight(ui.Body)+2*ui.TipPad
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	bg := d.cfg.Background
-	bg.A = max(bg.A, 0xe6)
-	p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
-	p.LabelIn(img, img.Rect, text, ui.Body, ui.Center, ui.Fade(p.Text, 0xff))
+	img := d.paint.Tooltip(text, ui.HoverTip, d.screen.Dx()/3)
+	w, h := img.Rect.Dx(), img.Rect.Dy()
 
 	d.x.Move(d.tip, d.beside(i, w, h))
 	xproto.ConfigureWindow(d.x.Conn, d.tip, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})

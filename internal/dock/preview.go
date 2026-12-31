@@ -125,13 +125,11 @@ const iconClose = `<path d="M6 6l12 12M18 6L6 18"/>`
 func (d *Dock) drawPreview() {
 	pr, p := d.preview, d.paint
 	img := image.NewRGBA(image.Rect(0, 0, pr.rect.Dx(), pr.rect.Dy()))
-	bg := d.cfg.Background
-	bg.A = max(bg.A, 0xf0)
-	p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	p.Card(img, img.Rect, ui.CardStyle{Surface: ui.MenuSurface, Border: true})
 	for i, c := range pr.cells {
 		w := pr.wins[i]
 		if i == pr.hover {
-			p.Card(img, c, ui.CardStyle{Fill: bg, Hover: true})
+			p.Card(img, c, ui.CardStyle{Surface: ui.MenuSurface, Hover: true})
 		}
 		title := d.x.Title(w)
 		if title == "" {

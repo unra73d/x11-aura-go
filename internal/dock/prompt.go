@@ -36,6 +36,7 @@ func (d *Dock) openWidgetAsk(it *Item, a *widget.Ask) {
 	}
 	p := &Prompt{ask: a, field: ui.NewSecret(promptMax(a))}
 	p.field.SetMasked(a.Secret)
+	p.field.SetASCII(true)
 	d.showMenu(&Menu{item: it, prompt: p, rect: d.beside(i, promptW, promptH)}, 0)
 	if d.menu != nil && d.menu.prompt != p {
 		// the menu could not take the pointer

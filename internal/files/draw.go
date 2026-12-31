@@ -13,10 +13,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
-const (
-	iconMenu  = `<path d="M5 7h14M5 12h14M5 17h14"/>`
-	iconEject = `<path d="M12 15V4M8 8l4-4 4 4M5 18h14"/>`
-)
+const iconEject = `<path d="M12 15V4M8 8l4-4 4 4M5 18h14"/>`
 
 func (w *window) draw() {
 	w.dirty = false
@@ -48,14 +45,19 @@ func (w *window) drawBar(img *image.RGBA) {
 		at += 34
 	}
 	more := image.Rect(w.size.X-12-ui.IconButtonSize, (barH-ui.IconButtonSize)/2, w.size.X-12, (barH+ui.IconButtonSize)/2)
-	w.IconButton(img, more, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.optionsMenu)
+	w.IconButton(img, more, ui.IconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.optionsMenu)
 	box := image.Rect(at+6, mid-ui.ControlHeight/2, more.Min.X-8, mid+ui.ControlHeight/2)
 	if w.pathField != nil {
 		w.FieldBox(img, box, w.pathField, "", true, nil)
 		return
 	}
 	if len(w.find.Text) > 0 {
-		w.FieldBox(img, box, &w.find, "", true, nil)
+		label := "Find: "
+		x := box.Min.X + ui.FieldPadLeft
+		labelW := w.TextWidth(label, ui.Body)
+		text := image.Rect(x+labelW, box.Min.Y, box.Max.X-ui.FieldPadRight, box.Max.Y)
+		w.FieldBoxIn(img, box, text, &w.find, "", true, nil)
+		w.LabelIn(img, image.Rect(x, box.Min.Y, x+labelW, box.Max.Y), label, ui.Body, ui.Left, ui.Fade(w.Text, ui.FadeHint))
 		return
 	}
 	// The parts of the path, from the right, as many as fit.
@@ -296,7 +298,7 @@ func (w *window) drawList(img *image.RGBA) {
 			s = "The trash is empty"
 		}
 		cy := a.Min.Y + a.Dy()/3
-		w.LabelIn(part, image.Rect(a.Min.X+20, cy-15, a.Max.X-20, cy+15), s, ui.Body, ui.Center, ui.Fade(w.Text, 0x90))
+		w.LabelIn(part, image.Rect(a.Min.X+20, cy-15, a.Max.X-20, cy+15), s, ui.Body, ui.Center, ui.Fade(w.Text, ui.FadeHint))
 	}
 	if m := w.maxScroll(); m > 0 {
 		w.ScrollBar(img, image.Rect(a.Max.X-8, a.Min.Y, a.Max.X-3, a.Max.Y), w.scroll, a.Dy(), a.Dy()+m)
@@ -378,6 +380,6 @@ func (w *window) drawStatus(img *image.RGBA) {
 	if w.dir != trashPath {
 		s := freeText(w.dir)
 		sw := w.TextWidth(s, ui.Hint)
-		w.LabelIn(img, image.Rect(w.size.X-14-sw, y, w.size.X-14, y+statusH), s, ui.Hint, ui.Right, ui.Fade(w.Text, 0x90))
+		w.LabelIn(img, image.Rect(w.size.X-14-sw, y, w.size.X-14, y+statusH), s, ui.Hint, ui.Right, ui.Fade(w.Text, ui.FadeHint))
 	}
 }

@@ -310,20 +310,13 @@ func (d *Dock) drawMenu() {
 	m := d.menu
 	if m.prompt != nil {
 		img := image.NewRGBA(image.Rect(0, 0, m.rect.Dx(), m.rect.Dy()))
-		bg := d.cfg.Background
-		bg.A = max(bg.A, 0xf0)
-		d.paint.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+		d.paint.Card(img, img.Rect, ui.CardStyle{Surface: ui.MenuSurface, Border: true})
 		d.drawPrompt(img)
 		d.x.Put(d.menuWin, d.menuGC, img)
 		return
 	}
 	img := d.paint.Begin(image.Pt(m.rect.Dx()+2, m.rect.Dy()+2))
-	old := d.paint.Background.A
-	if old < 0xf0 {
-		d.paint.Background.A = 0xf0
-	}
 	m.ui.DrawAt(d.paint, img, image.Rect(1, 1, 1+m.rect.Dx(), 1+m.rect.Dy()))
-	d.paint.Background.A = old
 	d.x.Put(d.menuWin, d.menuGC, img)
 }
 

@@ -308,16 +308,12 @@ type tip struct {
 	img *image.RGBA
 }
 
+const tipMaxW = 260
+
 func newTip(w *window, label string) *tip {
-	label = w.ClipText(label, ui.Body, 260)
-	width, height := w.TextWidth(label, ui.Body)+2*ui.TipPad, w.LabelLineHeight(ui.Body)+2*ui.TipPad
-	t := &tip{x: w.x, img: image.NewRGBA(image.Rect(0, 0, width, height))}
+	t := &tip{x: w.x, img: w.Tooltip(label, ui.DragTip, tipMaxW)}
 	t.win, t.gc = w.x.Window("aura-files", true, 0)
 	w.x.SetType(t.win, "DND")
-	bg := w.Background
-	bg.A = max(bg.A, 0xe6)
-	w.Card(t.img, t.img.Rect, ui.CardStyle{Fill: bg, Border: true})
-	w.LabelIn(t.img, t.img.Rect, label, ui.Body, ui.Center, ui.Fade(w.Text, 0xff))
 	return t
 }
 

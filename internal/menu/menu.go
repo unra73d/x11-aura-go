@@ -68,9 +68,9 @@ func (m *menu) activate(i int) {
 	e := m.list[i]
 	if e.confirm != "" && m.asked != i {
 		m.asked = i
-		sel := m.ui.Sel
+		sel := m.ui.Selected()
 		m.ui = m.build()
-		m.ui.Sel = sel
+		m.ui.Select(sel)
 		m.done, m.last = false, true
 		return
 	}
@@ -99,12 +99,7 @@ func placed(p image.Point, w, h int, s image.Rectangle) image.Rectangle {
 func (m *menu) draw() {
 	s := m.rect.Size()
 	img := m.paint.Begin(image.Pt(s.X+2, s.Y+2))
-	old := m.paint.Background.A
-	if old < 0xf0 {
-		m.paint.Background.A = 0xf0
-	}
 	m.ui.DrawAt(m.paint, img, image.Rect(1, 1, 1+s.X, 1+s.Y))
-	m.paint.Background.A = old
 	m.x.Put(m.win, m.gc, img)
 }
 
@@ -135,7 +130,7 @@ func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
 					m.asked = -1
 					m.ui = m.build()
 				}
-				m.ui.Sel = -1
+				m.ui.ClearSelection()
 				m.draw()
 			}
 		case xproto.ButtonPressEvent:

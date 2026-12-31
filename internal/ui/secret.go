@@ -31,6 +31,9 @@ func (s *Secret) SetMasked(on bool) { s.masked = on }
 // ToggleMasked covers or shows the text.
 func (s *Secret) ToggleMasked() { s.masked = !s.masked }
 
+// SetASCII makes the input take only printable ASCII.
+func (s *Secret) SetASCII(on bool) { s.field.ascii = on }
+
 // Len is the number of characters.
 func (s *Secret) Len() int { return len(s.field.Text) }
 

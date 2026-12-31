@@ -1,6 +1,9 @@
 package ui
 
-import "image"
+import (
+	"image"
+	"image/color"
+)
 
 // MenuMark is the mark in front of a row of a menu.
 type MenuMark uint8
@@ -26,14 +29,24 @@ type MenuItem struct {
 type Menu struct {
 	At     image.Point
 	Items  []MenuItem
-	Sel    int    // the row with the keys, or -1
 	Closed func() // called when the menu closes itself
+
+	sel int // the row with the keys, or -1
 }
 
 // NewMenu makes a menu at a place, with what happens when it closes.
 func NewMenu(at image.Point, items []MenuItem, closed func()) *Menu {
-	return &Menu{At: at, Items: items, Sel: -1, Closed: closed}
+	return &Menu{At: at, Items: items, sel: -1, Closed: closed}
 }
+
+// Selected is the row with the keys, or -1.
+func (m *Menu) Selected() int { return m.sel }
+
+// Select puts the row with the keys on i, or clears it with -1.
+func (m *Menu) Select(i int) { m.sel = i }
+
+// ClearSelection takes the keys off every row.
+func (m *Menu) ClearSelection() { m.sel = -1 }
 
 func menuSeparator(it MenuItem) bool {
 	return it.Label == "" && it.Key == "" && it.Icon == nil && it.Mark == NoMark
@@ -50,8 +63,7 @@ func menuIndent(it MenuItem) int {
 	return n
 }
 
-// Size is the space that the menu needs.
-func (m *Menu) Size(p *Paint) image.Point {
+func (m *Menu) size(p *Paint, rowH int) image.Point {
 	s := image.Pt(MenuMinWidth, 2*MenuInset)
 	for _, it := range m.Items {
 		if menuSeparator(it) {
@@ -63,9 +75,32 @@ func (m *Menu) Size(p *Paint) image.Point {
 			w += p.TextWidth(it.Key, Hint) + MenuKeyGap
 		}
 		s.X = max(s.X, w)
-		s.Y += MenuRowHeight
+		s.Y += rowH
 	}
 	return s
+}
+
+// Size is the space that the menu needs.
+func (m *Menu) Size(p *Paint) image.Point {
+	return m.size(p, MenuRowHeight)
+}
+
+// rowHeight shrinks the rows so that the whole menu fits inside a window of the
+// given height.
+func (m *Menu) rowHeight(bounds image.Point) int {
+	rows, seps := 0, 0
+	for _, it := range m.Items {
+		if menuSeparator(it) {
+			seps++
+		} else {
+			rows++
+		}
+	}
+	if rows == 0 {
+		return MenuRowHeight
+	}
+	room := bounds.Y - 2*MenuMargin - 2*MenuInset - seps*MenuSepHeight
+	return max(MenuRowMin, min(MenuRowHeight, room/rows))
 }
 
 func (m *Menu) close() {
@@ -79,24 +114,29 @@ func (m *Menu) Draw(p *Paint, img *image.RGBA, bounds image.Point) image.Rectang
 	if m == nil || len(m.Items) == 0 {
 		return image.Rectangle{}
 	}
-	s := m.Size(p)
+	rowH := m.rowHeight(bounds)
+	s := m.size(p, rowH)
 	at := image.Pt(max(MenuMargin, min(m.At.X, bounds.X-s.X-MenuMargin)),
 		max(MenuMargin, min(m.At.Y, bounds.Y-s.Y-MenuMargin)))
 	r := image.Rectangle{Min: at, Max: at.Add(s)}
-	m.DrawAt(p, img, r)
+	m.drawAt(p, img, r, rowH, p.Background)
 	return r
 }
 
 // DrawAt shows the menu in the rectangle r, the size that Size gives, without
 // moving it. A window of its own uses this when it has already placed the menu.
 func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
+	m.drawAt(p, img, r, MenuRowHeight, surfaceFill(p.Background, MenuSurface))
+}
+
+func (m *Menu) drawAt(p *Paint, img *image.RGBA, r image.Rectangle, rowH int, bg color.NRGBA) {
 	if m == nil || len(m.Items) == 0 {
 		return
 	}
 	p.ClipSpots(0, image.Rectangle{})
 	p.Spot(img.Rect, m.close)
 	RoundRect(img, r.Inset(-1), MenuRadius+1, Fade(p.Text, 0x40))
-	RoundRect(img, r, MenuRadius, p.Background)
+	RoundRect(img, r, MenuRadius, bg)
 
 	fs, px, _ := p.role(Small)
 	kfs, kpx, _ := p.role(Hint)
@@ -107,7 +147,7 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 			y += MenuSepHeight
 			continue
 		}
-		row := image.Rect(r.Min.X+MenuInset, y, r.Max.X-MenuInset, y+MenuRowHeight)
+		row := image.Rect(r.Min.X+MenuInset, y, r.Max.X-MenuInset, y+rowH)
 		can := !it.Off && it.Do != nil
 		hover := false
 		if can {
@@ -118,10 +158,10 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 		} else {
 			p.Spot(row, func() {})
 		}
-		if can && (hover || i == m.Sel) {
+		if can && (hover || i == m.sel) {
 			RoundRect(img, row, ChoiceRadius, p.Highlight)
 		}
-		mid := y + MenuRowHeight/2
+		mid := y + rowH/2
 		col := p.Text
 		if it.Off {
 			col = faded(col, fadeOff)
@@ -142,7 +182,7 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 		}
 		if it.Mark != NoMark {
 			box := image.Rect(x, mid-MenuMarkBox/2, x+MenuMarkBox, mid+MenuMarkBox/2)
-			line, fill, on := Fade(p.Text, 0x60), p.Background, p.Accent
+			line, fill, on := Fade(p.Text, 0x60), bg, p.Accent
 			if it.Off {
 				line, on = faded(line, fadeOff), faded(on, fadeOff)
 			}
@@ -166,7 +206,7 @@ func (m *Menu) DrawAt(p *Paint, img *image.RGBA, r image.Rectangle) {
 		if right > x {
 			fs.Left(img, fs.Clip(it.Label, px, right-x), x, mid, px, col)
 		}
-		y += MenuRowHeight
+		y += rowH
 	}
 }
 
@@ -177,8 +217,10 @@ func OffIcon(src *image.RGBA) *image.RGBA {
 	}
 	out := image.NewRGBA(src.Rect)
 	copy(out.Pix, src.Pix)
-	for i := 3; i < len(out.Pix); i += 4 {
-		out.Pix[i] = uint8(int(out.Pix[i]) * fadeOff / 0xff)
+	for i := 0; i < len(out.Pix); i += 4 {
+		for j := i; j < i+4; j++ {
+			out.Pix[j] = uint8(int(out.Pix[j]) * fadeOff / 0xff)
+		}
 	}
 	return out
 }
@@ -192,7 +234,7 @@ func (m *Menu) step(by int) {
 	if n == 0 {
 		return
 	}
-	at := m.Sel
+	at := m.sel
 	if at < 0 {
 		if by < 0 {
 			at = 0
@@ -203,7 +245,7 @@ func (m *Menu) step(by int) {
 	for range n {
 		at = (at + by + n) % n
 		if m.enabled(at) {
-			m.Sel = at
+			m.sel = at
 			return
 		}
 	}
@@ -216,9 +258,9 @@ func (m *Menu) Key(k Key) bool {
 	case KeyEscape:
 		m.close()
 	case KeyReturn:
-		if m.Sel >= 0 && m.Sel < len(m.Items) {
-			it := m.Items[m.Sel]
-			if m.enabled(m.Sel) {
+		if m.sel >= 0 && m.sel < len(m.Items) {
+			it := m.Items[m.sel]
+			if m.enabled(m.sel) {
 				m.close()
 				if it.Do != nil {
 					it.Do()

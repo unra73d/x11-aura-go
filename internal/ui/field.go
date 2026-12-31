@@ -12,9 +12,10 @@ import (
 
 // Field is a line of text being edited.
 type Field struct {
-	Text []rune
-	At   int // the cursor
-	max  int // characters, or 0 for the default
+	Text  []rune
+	At    int  // the cursor
+	max   int  // characters, or 0 for the default
+	ascii bool // takes only printable ASCII
 }
 
 func NewField(s string) Field { r := []rune(s); return Field{Text: r, At: len(r)} }
@@ -31,6 +32,12 @@ func (f *Field) String() string { return string(f.Text) }
 // Insert adds what can be shown on one line.
 func (f *Field) Insert(s string) {
 	add := []rune(strings.Map(func(r rune) rune {
+		if f.ascii {
+			if r < ' ' || r > '~' {
+				return -1
+			}
+			return r
+		}
 		if r == '\n' || r == '\t' {
 			return ' '
 		}

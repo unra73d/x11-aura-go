@@ -95,9 +95,7 @@ func (d *Dock) drawWidgetPopup() {
 		return
 	}
 	img := image.NewRGBA(image.Rect(0, 0, wp.rect.Dx(), wp.rect.Dy()))
-	bg := d.cfg.Background
-	bg.A = max(bg.A, 0xf0)
-	d.paint.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	d.paint.Card(img, img.Rect, ui.CardStyle{Surface: ui.MenuSurface, Border: true})
 	if wp.pic != nil {
 		ui.DrawIcon(img, wp.pic, img.Rect)
 	}

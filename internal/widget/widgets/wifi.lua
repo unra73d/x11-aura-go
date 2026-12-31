@@ -783,6 +783,19 @@ local function switchRadio(on)
 	end)
 end
 
+local function chars(s)
+	local n, i = 0, 1
+	while i <= #s do
+		local b = s:byte(i)
+		if b < 0xc0 then i = i + 1
+		elseif b < 0xe0 then i = i + 2
+		elseif b < 0xf0 then i = i + 3
+		else i = i + 4 end
+		n = n + 1
+	end
+	return n
+end
+
 local function needsPassword(n)
 	return not n.known and (n.sec == "psk" or n.sec == "sae" or n.sec == "psksae")
 end
@@ -797,7 +810,8 @@ local function choose(c, n)
 		secret = true,
 		max = 64,
 		check = function(text)
-			if #text < 8 or #text > 63 then
+			local n = chars(text)
+			if n < 8 or n > 63 then
 				return "8 to 63 characters"
 			end
 		end,

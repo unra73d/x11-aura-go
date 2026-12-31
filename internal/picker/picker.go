@@ -211,9 +211,7 @@ func (b *Box) icon(c *Choice) *image.RGBA {
 func (b *Box) draw() {
 	p := b.paint
 	img := p.Begin(image.Pt(b.rect.Dx(), b.rect.Dy()))
-	bg := b.Theme.Background
-	bg.A = max(bg.A, 0xec)
-	p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+	p.Card(img, img.Rect, ui.CardStyle{Surface: ui.DialogSurface, Border: true})
 	head := image.Rect(20, 0, boxW-20, fieldH)
 	switch {
 	case b.failure != "":

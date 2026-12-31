@@ -232,13 +232,10 @@ func (b *board) place() {
 func (b *board) draw(c *card) {
 	p := c.paint
 	img := p.Begin(image.Pt(cardW, c.h))
-	bg := b.cfg.Background
-	bg.A = max(bg.A, 0xe6)
 	if c.critical {
-		bg.A = 0xff
-		p.Card(img, img.Rect.Inset(3), ui.CardStyle{Fill: bg, Accent: ui.Red})
+		p.Card(img, img.Rect.Inset(3), ui.CardStyle{Surface: ui.CriticalSurface, Accent: ui.Red})
 	} else {
-		p.Card(img, img.Rect, ui.CardStyle{Fill: bg, Border: true})
+		p.Card(img, img.Rect, ui.CardStyle{Surface: ui.NoticeSurface, Border: true})
 	}
 	ui.DrawIcon(img, c.icon, image.Rect(pad, pad, pad+iconSize, pad+iconSize))
 	x := 2*pad + iconSize

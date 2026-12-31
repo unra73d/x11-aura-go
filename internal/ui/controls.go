@@ -57,6 +57,7 @@ const (
 	MenuRadius     = 8
 	MenuInset      = 6
 	MenuRowHeight  = 30
+	MenuRowMin     = 15
 	MenuSepHeight  = 9
 	MenuPad        = 12
 	MenuMargin     = 6
@@ -69,11 +70,10 @@ const (
 	ProgressHeight = 6
 	ProgressRadius = 3
 	ScrollRadius   = 2
-	TipPad         = 8
 )
 
 const (
-	fadeHint         = 0x90
+	FadeHint         = 0x90
 	fadeOff          = 0x50
 	fadeDisabled     = 0x60
 	fadeDisabledIcon = 0x70
@@ -83,6 +83,7 @@ const (
 	bodyPx           = 15
 	smallPx          = 13
 	hintPx           = 12
+	contentMinPx     = 12
 )
 
 // Role is the part a label plays in a window.
@@ -113,7 +114,7 @@ func (p *Paint) role(r Role) (fs *Fonts, px int, c color.NRGBA) {
 	case Small:
 		return p.Thin, smallPx, p.Text
 	default:
-		return p.Thin, hintPx, Fade(p.Text, fadeHint)
+		return p.Thin, hintPx, Fade(p.Text, FadeHint)
 	}
 }
 
@@ -216,19 +217,6 @@ func (p *Paint) WrapText(s string, role Role, maxW, max int) []string {
 	return fs.Wrap(s, px, maxW, max)
 }
 
-// LabelWrap draws wrapped lines in a role inside r, from the top.
-func (p *Paint) LabelWrap(img *image.RGBA, r image.Rectangle, s string, role Role) {
-	if r.Empty() {
-		return
-	}
-	fs, px, c := p.role(role)
-	step := p.LabelLineHeight(role)
-	lines := fs.Wrap(s, px, r.Dx(), max(1, r.Dy()/step))
-	for i, l := range lines {
-		fs.Left(img, l, r.Min.X, r.Min.Y+step*i+step/2, px, c)
-	}
-}
-
 // ContentText draws large text that is content, as large as fits r, in regular
 // or bold weight, in the middle. It returns the size that was used.
 func (p *Paint) ContentText(img *image.RGBA, r image.Rectangle, s string, bold bool, c color.NRGBA) int {
@@ -247,8 +235,8 @@ func (p *Paint) ContentTextIn(img *image.RGBA, r image.Rectangle, s string, bold
 	if c.A == 0 {
 		c = p.Text
 	}
-	px := max(8, r.Dy())
-	for px > 7 && (fs.Width(s, px) > r.Dx() || px > r.Dy()) {
+	px := max(contentMinPx, r.Dy())
+	for px > contentMinPx && (fs.Width(s, px) > r.Dx() || px > r.Dy()) {
 		px--
 	}
 	x := r.Min.X
@@ -285,11 +273,6 @@ func (p *Paint) Button(img *image.RGBA, r image.Rectangle, label string, do func
 	p.ButtonAs(img, r, label, ButtonStyle{}, do)
 }
 
-// ButtonIn draws a tonal button with a text colour of its own.
-func (p *Paint) ButtonIn(img *image.RGBA, r image.Rectangle, label string, text color.NRGBA, do func()) {
-	p.ButtonAs(img, r, label, ButtonStyle{Color: text}, do)
-}
-
 // ButtonAs draws a text button of a kind.
 func (p *Paint) ButtonAs(img *image.RGBA, r image.Rectangle, label string, st ButtonStyle, do func()) {
 	if r.Empty() {
@@ -313,7 +296,7 @@ func (p *Paint) ButtonAs(img *image.RGBA, r image.Rectangle, label string, st Bu
 		}
 		text = p.Background
 	case Quiet:
-		text = Fade(p.Text, fadeHint)
+		text = Fade(p.Text, FadeHint)
 		if hover {
 			fill = Fade(p.Highlight, p.Highlight.A/2)
 			text = p.Text
@@ -634,6 +617,42 @@ type ChoiceItem struct {
 	Hit      image.Rectangle // the click area, when larger than the row; empty means the row
 }
 
+// ChoiceLayout is where Choice puts the parts of a row inside its rectangle.
+// A window that has to line another thing up with a choice row, such as a name
+// flying to it, uses this instead of working the places out again.
+type ChoiceLayout struct {
+	Mid      int             // the middle line of the row
+	Icon     image.Rectangle // the icon; empty when there is none
+	Mark     image.Rectangle // the chosen mark; empty when the row is not chosen
+	Hint     image.Rectangle // the hint; empty when there is none
+	HintText string          // the hint as it is clipped to its room
+	Label    image.Rectangle // the area of the label
+}
+
+// ChoiceLayout works out the places of the parts of a choice row in r.
+func (p *Paint) ChoiceLayout(r image.Rectangle, icon bool, hint string, chosen bool) ChoiceLayout {
+	mid := (r.Min.Y + r.Max.Y) / 2
+	x := r.Min.X + ChoicePad
+	right := r.Max.X - ChoicePad
+	l := ChoiceLayout{Mid: mid}
+	if chosen {
+		l.Mark = image.Rect(right-12, mid-2, right-1, mid+6)
+		right -= 24
+	}
+	if hint != "" {
+		l.HintText = p.ClipText(hint, Hint, r.Dx()/3)
+		hw := p.TextWidth(l.HintText, Hint)
+		l.Hint = image.Rect(right-hw, r.Min.Y, right, r.Max.Y)
+		right -= hw + 10
+	}
+	if icon {
+		l.Icon = image.Rect(x, mid-ChoiceIcon/2, x+ChoiceIcon, mid+ChoiceIcon/2)
+		x += ChoiceIcon + ChoiceIconGap
+	}
+	l.Label = image.Rect(x, r.Min.Y, right, r.Max.Y)
+	return l
+}
+
 // Choice draws one row with an icon, a label and a hint. It reports whether the pointer is on it.
 func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func()) bool {
 	if r.Empty() {
@@ -665,52 +684,44 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 		if c.Disabled {
 			bar = faded(bar, fadeDisabled)
 		} else if c.Dim {
-			bar = faded(bar, fadeHint)
+			bar = faded(bar, FadeHint)
 		}
 		p.RowMark(img, r, bar)
 	}
-	mid := (r.Min.Y + r.Max.Y) / 2
-	x := r.Min.X + ChoicePad
-	right := r.Max.X - ChoicePad
+	l := p.ChoiceLayout(r, c.Icon != nil, c.Hint, c.Chosen)
 	text := p.Text
 	if c.Disabled {
 		text = faded(text, fadeDisabled)
 	} else if c.Dim {
-		text = faded(text, fadeHint)
+		text = faded(text, FadeHint)
 	}
 	if c.Chosen {
 		mark := p.Accent
 		if c.Disabled {
 			mark = faded(mark, fadeDisabled)
 		} else if c.Dim {
-			mark = faded(mark, fadeHint)
+			mark = faded(mark, FadeHint)
 		}
-		p.tick(img, right-12, mid, mark)
-		right -= 24
+		p.tick(img, l.Mark.Min.X, l.Mid, mark)
 	}
 	if c.Hint != "" {
-		hint := p.ClipText(c.Hint, Hint, r.Dx()/3)
-		hw := p.TextWidth(hint, Hint)
-		hintCol := Fade(p.Text, fadeHint)
+		hintCol := Fade(p.Text, FadeHint)
 		if c.Disabled {
 			hintCol = faded(hintCol, fadeDisabled)
 		} else if c.Dim {
-			hintCol = faded(hintCol, fadeHint)
+			hintCol = faded(hintCol, FadeHint)
 		}
-		p.LabelIn(img, image.Rect(right-hw, r.Min.Y, right, r.Max.Y), hint, Hint, Left, hintCol)
-		right -= hw + 10
+		p.LabelIn(img, l.Hint, l.HintText, Hint, Left, hintCol)
 	}
 	if c.Icon != nil {
-		at := image.Rect(x, mid-ChoiceIcon/2, x+ChoiceIcon, mid+ChoiceIcon/2)
-		DrawIcon(img, c.Icon, at)
-		x += ChoiceIcon + ChoiceIconGap
+		DrawIcon(img, c.Icon, l.Icon)
 	}
-	if right > x {
+	if !l.Label.Empty() {
 		fs, px := p.Thin, bodyPx
 		if c.Font != nil {
 			fs = c.Font
 		}
-		fs.Left(img, fs.Clip(c.Label, px, right-x), x, mid, px, text)
+		fs.Left(img, fs.Clip(c.Label, px, l.Label.Dx()), l.Label.Min.X, l.Mid, px, text)
 	}
 	return hover
 }
@@ -731,9 +742,54 @@ func (p *Paint) tick(img *image.RGBA, x, mid int, c color.NRGBA) {
 	}
 }
 
+// Surface is the kind of floating surface behind a card or a menu.
+type Surface uint8
+
+const (
+	NoSurface       Surface = iota
+	MenuSurface             // menus, prompts, popups and the view toast
+	DialogSurface           // the picker box and the run bar
+	NoticeSurface           // a notification card
+	CriticalSurface         // a notification card that must be seen
+)
+
+const (
+	surfaceMenu   = 0xf0
+	surfaceDialog = 0xec
+	surfaceNotice = 0xe6
+	surfaceSolid  = 0xff
+)
+
+type surfaceLook struct {
+	strength uint8
+	atLeast  bool // a stronger background of the theme stays
+}
+
+var surfaceLooks = [...]surfaceLook{
+	MenuSurface:     {strength: surfaceMenu},
+	DialogSurface:   {strength: surfaceDialog, atLeast: true},
+	NoticeSurface:   {strength: surfaceNotice, atLeast: true},
+	CriticalSurface: {strength: surfaceSolid},
+}
+
+// surfaceFill returns fill with the strength of a floating surface.
+func surfaceFill(fill color.NRGBA, s Surface) color.NRGBA {
+	if s == NoSurface {
+		return fill
+	}
+	look := surfaceLooks[s]
+	if look.atLeast {
+		fill.A = max(fill.A, look.strength)
+	} else {
+		fill.A = look.strength
+	}
+	return fill
+}
+
 // CardStyle is the look of a card behind the content of a window.
 type CardStyle struct {
 	Fill        color.NRGBA // zero means Background
+	Surface     Surface     // the floating surface behind it; zero uses Fill as it is
 	Border      bool        // a faint line around it
 	BorderColor color.NRGBA // the line colour, when Border is set; zero means Fade(Text, 0x40)
 	Hover       bool        // a light ring around it under the pointer
@@ -756,6 +812,7 @@ func (p *Paint) Card(img *image.RGBA, r image.Rectangle, st CardStyle) {
 	if fill.A == 0 {
 		fill = p.Background
 	}
+	fill = surfaceFill(fill, st.Surface)
 	if st.Border {
 		line := st.BorderColor
 		if line.A == 0 {

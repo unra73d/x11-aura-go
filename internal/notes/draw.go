@@ -336,8 +336,6 @@ func (w *window) slideTabs(by int) {
 	w.dirty = true
 }
 
-const iconMenu = `<path d="M5 7h14M5 12h14M5 17h14"/>`
-
 func (w *window) drawHead(img *image.RGBA) {
 	// The strip is a bit lighter, and the active tab is a part of the page.
 	ui.RoundRect(img, image.Rect(0, 0, w.size.X, headH), 0, ui.Fade(w.Highlight, w.Highlight.A/3))
@@ -393,7 +391,7 @@ func (w *window) drawHead(img *image.RGBA) {
 	}
 	w.ButtonAs(img, plus, "+", ui.ButtonStyle{Kind: ui.Quiet}, w.newTab)
 	w.drawPlay(img, play)
-	w.IconButton(img, more, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.mainMenu)
+	w.IconButton(img, more, ui.IconMenu, ui.IconButtonStyle{On: w.menu != nil}, w.mainMenu)
 }
 
 // shine puts the colours of the aura on the upper edge of the active tab. They stand still.

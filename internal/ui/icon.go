@@ -15,6 +15,9 @@ const (
 	maxIconSVG    = 4 << 20
 )
 
+// IconMenu is the SVG path of the menu button: three lines.
+const IconMenu = `<path d="M5 7h14M5 12h14M5 17h14"/>`
+
 func LoadIcon(path string, size int) *image.RGBA {
 	if path == "" {
 		return nil

@@ -711,8 +711,6 @@ func (w *window) askPowers() {
 	})
 }
 
-const iconMenu = `<path d="M5 7h14M5 12h14M5 17h14"/>`
-
 // powerItems are the sessions and the ways to turn the computer off.
 func (w *window) powerItems() []ui.MenuItem {
 	items := make([]ui.MenuItem, 0, len(w.sessions)+len(w.powers)+1)
@@ -751,7 +749,7 @@ func (w *window) drawMenu(img *image.RGBA) image.Rectangle {
 	at := image.Pt(max(ui.MenuMargin, min(button.Max.X-size.X, w.all.Dx()-size.X-ui.MenuMargin)),
 		max(ui.MenuMargin, min(button.Min.Y-10-size.Y, w.all.Dy()-size.Y-ui.MenuMargin)))
 	box := image.Rectangle{Min: at, Max: at.Add(size)}
-	p.IconButton(img, button, iconMenu, ui.IconButtonStyle{On: w.menu != nil}, func() {
+	p.IconButton(img, button, ui.IconMenu, ui.IconButtonStyle{On: w.menu != nil}, func() {
 		if w.menu == nil {
 			w.menu = w.openMenu()
 			w.askPowers()
@@ -852,10 +850,16 @@ func (w *window) handle(ev xgb.Event) {
 func (w *window) key(e xproto.KeyPressEvent) {
 	k := w.x.Key(e)
 	w.caps = e.State&xproto.ModMaskLock != 0
-	w.sure = ""
-	if w.menu != nil && w.menu.Key(k) {
-		return
+	if w.menu != nil {
+		was := w.sure
+		if w.menu.Key(k) {
+			if k.Sym == ui.KeyEscape || k.Sym == ui.KeyReturn && w.sure == was {
+				w.sure = ""
+			}
+			return
+		}
 	}
+	w.sure = ""
 	switch {
 	case k.Sym == ui.KeyCapsLock: // Caps Lock changes with this press
 		w.caps = !w.caps
