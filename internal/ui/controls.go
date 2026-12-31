@@ -33,6 +33,7 @@ const (
 
 	ToggleWidth  = 46
 	ToggleHeight = 26
+	ToggleKnob   = 20
 	CheckSize    = 18
 	CheckRadius  = 4
 
@@ -494,7 +495,7 @@ func (p *Paint) Toggle(img *image.RGBA, r image.Rectangle, on, enabled bool, do 
 		hover = p.Spot(r, do)
 	}
 	if hover {
-		RoundRect(img, r.Inset(-3), float64(r.Dy()+6)/2, Fade(p.Highlight, p.Highlight.A/2))
+		RoundRect(img, r, float64(r.Dy())/2, Fade(p.Highlight, p.Highlight.A/2))
 	}
 	track := p.Highlight
 	x := r.Min.X + ToggleHeight/2
@@ -511,7 +512,7 @@ func (p *Paint) Toggle(img *image.RGBA, r image.Rectangle, on, enabled bool, do 
 	}
 	RoundRect(img, r, float64(r.Dy())/2, track)
 	mid := (r.Min.Y + r.Max.Y) / 2
-	half := ToggleHeight / 2
+	half := ToggleKnob / 2
 	if r.Dy() < ToggleHeight {
 		half = r.Dy() * 10 / 26
 	}
@@ -532,7 +533,7 @@ func (p *Paint) Checkbox(img *image.RGBA, r image.Rectangle, on, enabled bool, d
 		hover = p.Spot(r, do)
 	}
 	if hover {
-		RoundRect(img, r.Inset(-3), CheckRadius+3, Fade(p.Highlight, p.Highlight.A/2))
+		RoundRect(img, r, CheckRadius, Fade(p.Highlight, p.Highlight.A/2))
 	}
 	boxCol, mark := p.Highlight, p.Accent
 	if !enabled {
