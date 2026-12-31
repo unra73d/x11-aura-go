@@ -806,73 +806,57 @@ func cxProgress(img *image.RGBA, card image.Rectangle) (fraction float64, height
 	if region.Empty() {
 		return
 	}
-	w, h := region.Dx(), region.Dy()
-	mask := make([]bool, w*h)
-	idx := func(x, y int) int { return (y-region.Min.Y)*w + (x - region.Min.X) }
-	blue := func(c color.RGBA) bool {
-		return int(c.B) > 180 && int(c.B)-int(c.R) > 50 && int(c.G)-int(c.R) > 25
+	// The track and fill together form a wide, short, solid shape that differs from the card.
+	// Find that whole shape instead of a single row or one colour piece, so its real height and width are read.
+	inner := region.Inset(3)
+	if inner.Empty() {
+		return
 	}
-	for y := region.Min.Y; y < region.Max.Y; y++ {
-		for x := region.Min.X; x < region.Max.X; x++ {
-			if blue(img.RGBAAt(x, y)) {
-				mask[idx(x, y)] = true
-			}
-		}
-	}
-	seen := make([]bool, w*h)
+	cardFill := cxMode(img, card.Inset(4))
 	var bar image.Rectangle
-	most := 0
-	dirs := [4]image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
-	for y := region.Min.Y; y < region.Max.Y; y++ {
-		for x := region.Min.X; x < region.Max.X; x++ {
-			if !mask[idx(x, y)] || seen[idx(x, y)] {
-				continue
-			}
-			queue := []image.Point{image.Pt(x, y)}
-			seen[idx(x, y)] = true
-			box := image.Rect(x, y, x+1, y+1)
-			n := 0
-			for len(queue) > 0 {
-				p := queue[0]
-				queue = queue[1:]
-				n++
-				box = box.Union(image.Rect(p.X, p.Y, p.X+1, p.Y+1))
-				for _, dd := range dirs {
-					q := p.Add(dd)
-					if !q.In(region) || seen[idx(q.X, q.Y)] || !mask[idx(q.X, q.Y)] {
-						continue
-					}
-					seen[idx(q.X, q.Y)] = true
-					queue = append(queue, q)
-				}
-			}
-			if box.Dx() > most {
-				most, bar = box.Dx(), box
-			}
+	barPixels := 0
+	for _, c := range cxNonBG(img, inner, cardFill, 10, 40) {
+		b := c.box
+		if b.Dx() < 30 || b.Dy() < 3 || b.Dy() > 12 || b.Dx() < b.Dy()*4 {
+			continue
+		}
+		if c.n*10 < b.Dx()*b.Dy()*4 {
+			continue
+		}
+		if b.Dx() > bar.Dx() || (b.Dx() == bar.Dx() && c.n > barPixels) {
+			bar, barPixels = b, c.n
 		}
 	}
 	if bar.Empty() {
 		return
 	}
 	cy := mid(bar).Y
-	cardFill := cxMode(img, card.Inset(4))
-	right := bar.Max.X
-	for x := bar.Max.X; x < region.Max.X; x++ {
-		if colorDiff(img.RGBAAt(x, cy), cardFill) > 10 {
-			right = x + 1
-		} else {
-			break
+	// Sample a small block on the left for the fill and on the right for the track, not one pixel.
+	sample := func(x int) color.RGBA {
+		r := image.Rect(x-1, cy-1, x+2, cy+2).Intersect(bar).Intersect(img.Rect)
+		if r.Empty() {
+			return img.RGBAAt(x, cy)
+		}
+		return cxMode(img, r)
+	}
+	offset := max(1, min(6, bar.Dx()/8))
+	fill = sample(bar.Min.X + offset)
+	track = sample(bar.Max.X - offset - 1)
+	if colorDiff(fill, track) <= 8 {
+		return 0, 0, color.RGBA{}, color.RGBA{}, false
+	}
+	fillW := 0
+	for x := bar.Min.X; x < bar.Max.X; x++ {
+		c := img.RGBAAt(x, cy)
+		if colorDiff(c, fill) <= colorDiff(c, track) {
+			fillW = x - bar.Min.X + 1
 		}
 	}
-	total := right - bar.Min.X
-	if total <= 0 {
-		return
+	if fillW <= 0 {
+		return 0, 0, color.RGBA{}, color.RGBA{}, false
 	}
-	fraction = float64(bar.Dx()) / float64(total)
+	fraction = float64(fillW) / float64(bar.Dx())
 	height = bar.Dy()
-	fill = img.RGBAAt(mid(bar).X, cy)
-	tx := max(bar.Max.X+2, right-5)
-	track = img.RGBAAt(tx, cy)
 	ok = true
 	return
 }
