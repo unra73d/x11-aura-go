@@ -14,9 +14,17 @@ import (
 type Field struct {
 	Text []rune
 	At   int // the cursor
+	max  int // characters, or 0 for the default
 }
 
-func NewField(s string) Field { r := []rune(s); return Field{r, len(r)} }
+func NewField(s string) Field { r := []rune(s); return Field{Text: r, At: len(r)} }
+
+func (f *Field) limit() int {
+	if f.max > 0 {
+		return f.max
+	}
+	return 1000
+}
 
 func (f *Field) String() string { return string(f.Text) }
 
@@ -31,7 +39,7 @@ func (f *Field) Insert(s string) {
 		}
 		return r
 	}, strings.TrimRight(s, "\r\n")))
-	add = add[:min(len(add), max(0, 1000-len(f.Text)))]
+	add = add[:min(len(add), max(0, f.limit()-len(f.Text)))]
 	f.Text = slices.Insert(f.Text, f.At, add...)
 	f.At += len(add)
 }

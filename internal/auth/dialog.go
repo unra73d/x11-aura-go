@@ -42,8 +42,7 @@ type dialog struct {
 	size  image.Point
 	lines []string
 
-	text   []byte
-	hidden bool   // show dots
+	field  ui.Secret
 	prompt string // what the helper asks, or "" while it thinks
 	note   string
 	bad    bool // the note is an error
@@ -61,7 +60,7 @@ type dialog struct {
 }
 
 func newDialog(x *ui.X, t conf.Theme, r *request) *dialog {
-	d := &dialog{x: x, r: r, done: make(chan error, 1), posts: make(chan func(*dialog)), helper: startHelper, fingers: fingerOn()}
+	d := &dialog{x: x, r: r, done: make(chan error, 1), posts: make(chan func(*dialog)), helper: startHelper, fingers: fingerOn(), field: ui.NewSecret(maxLen)}
 	d.xkb, _ = ui.NewXkb(x.Conn)
 	if d.xkb != nil {
 		d.group = d.xkb.Group()
@@ -162,7 +161,7 @@ func (d *dialog) open() (*helper, error) {
 func (d *dialog) heard(kind sayKind, text string) {
 	switch kind {
 	case askHidden, askShown:
-		d.hidden = kind == askHidden
+		d.field.SetMasked(kind == askHidden)
 		d.prompt = strings.TrimSuffix(strings.TrimSpace(text), ":")
 		if d.prompt == "" {
 			d.prompt = "Password"
@@ -215,8 +214,7 @@ func (d *dialog) stopHelper() {
 }
 
 func (d *dialog) wipe() {
-	clear(d.text[:cap(d.text)])
-	d.text = make([]byte, 0, maxLen+8) // never grows, so no copy of it stays behind
+	d.field.Wipe()
 	d.enter = false
 }
 
@@ -226,12 +224,14 @@ func (d *dialog) send() {
 		return
 	}
 	if d.prompt == "" {
-		d.enter = len(d.text) > 0
+		d.enter = d.field.Len() > 0
 		return
 	}
 	d.prompt, d.note = "", ""
 	d.draw()
-	d.h.answer(d.text)
+	b := d.field.Bytes()
+	d.h.answer(b)
+	clear(b)
 	d.wipe()
 }
 
@@ -279,13 +279,8 @@ func (d *dialog) draw() {
 	}
 	y += 18
 	field := image.Rect(pad, y, boxW-pad, y+36)
-	text := string(d.text)
-	if d.hidden {
-		text = strings.Repeat("•", len([]rune(text)))
-	}
-	f := ui.NewField(text)
 	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
-	p.FieldBoxIn(img, field, textR, &f, "", true, nil)
+	p.SecretBoxIn(img, field, textR, &d.field, "", true, nil)
 	lang := d.x.LayoutName(d.group)
 	p.LabelFont(img, image.Rect(field.Max.X-ui.FieldMarkPad, field.Min.Y, field.Max.X-ui.FieldPadRight, field.Max.Y), lang, p.Bold, ui.Hint, ui.Right, p.Accent)
 	y += 52
@@ -316,6 +311,11 @@ func (d *dialog) handle(ev xgb.Event) {
 	switch e := ev.(type) {
 	case xproto.ExposeEvent:
 		if e.Count == 0 {
+			d.draw()
+		}
+	case xproto.SelectionNotifyEvent:
+		if e.Property != 0 {
+			d.field.Paste(d.x, d.win)
 			d.draw()
 		}
 	case xproto.MotionNotifyEvent:
@@ -352,17 +352,8 @@ func (d *dialog) key(e xproto.KeyPressEvent) {
 	case k.Sym == ui.KeyReturn:
 		d.send()
 		return
-	case k.Sym == ui.KeyBackspace && k.Ctrl, k.Ctrl && k.Code == 30: // Ctrl+U
-		d.wipe()
-	case k.Sym == ui.KeyBackspace:
-		r := []rune(string(d.text))
-		if len(r) > 0 {
-			n := len(d.text) - len(string(r[len(r)-1]))
-			clear(d.text[n:])
-			d.text = d.text[:n]
-		}
-	case k.Text != 0 && len(d.text) < maxLen:
-		d.text = append(d.text, string(k.Text)...)
+	default:
+		d.field.Press(d.x, d.win, k, e.Time)
 	}
 	d.draw()
 }

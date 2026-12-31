@@ -88,7 +88,7 @@ type window struct {
 	enter    bool // the password is complete, and goes out when it is asked for
 	busy     bool // a session starts
 	over     bool // the check has ended
-	text     []byte
+	field    ui.Secret
 	note     string
 	bad      bool
 	group    int
@@ -98,7 +98,7 @@ type window struct {
 func newWindow(p *part.Part, x *ui.X, cfg *Config, s *server, demo, small bool) *window {
 	cfg.Background.A = 0xff
 	w := &window{p: p, x: x, cfg: cfg, s: s, demo: demo, small: small, paint: ui.NewPaint(cfg.Theme), who: -1, posts: make(chan func()), minute: -1, hot: -1,
-		born: time.Now(), used: time.Now()}
+		born: time.Now(), used: time.Now(), field: ui.NewSecret(maxLen)}
 	w.xkb, _ = ui.NewXkb(x.Conn)
 	if w.xkb != nil {
 		w.group = w.xkb.Group()
@@ -394,9 +394,9 @@ func (w *window) send() {
 	case w.over:
 		w.begin()
 	case len(w.ask) == 0:
-		w.enter = len(w.text) > 0
+		w.enter = w.field.Len() > 0
 	default:
-		w.replies = append(w.replies, slices.Clone(w.text))
+		w.replies = append(w.replies, w.field.Bytes())
 		w.ask = w.ask[1:]
 		w.wipe()
 		w.enter = false
@@ -416,8 +416,7 @@ func (w *window) send() {
 }
 
 func (w *window) wipe() {
-	clear(w.text[:cap(w.text)])
-	w.text = make([]byte, 0, maxLen+8) // never grows, so no copy of it stays behind
+	w.field.Wipe()
 }
 
 func (w *window) say(text string, bad bool) { w.note, w.bad = text, bad }
@@ -558,11 +557,7 @@ func (w *window) drawCard(img *image.RGBA) {
 	p.LabelIn(img, image.Rect(mid.X-100, mid.Y-62, mid.X+100, mid.Y-38), p.ClipText(name, ui.Title, 190), ui.Title, ui.Center, color.NRGBA{})
 
 	field := image.Rect(mid.X-112, mid.Y-20, mid.X+112, mid.Y+20)
-	text, hidden := string(w.text), len(w.ask) == 0 || w.ask[0].style == askHidden
-	if hidden {
-		text = strings.Repeat("•", len([]rune(text)))
-	}
-	f := ui.NewField(text)
+	w.field.SetMasked(len(w.ask) == 0 || w.ask[0].style == askHidden)
 	hint := "Password"
 	if len(w.ask) > 0 {
 		hint = strings.TrimSuffix(strings.TrimSpace(w.ask[0].text), ":")
@@ -576,12 +571,12 @@ func (w *window) drawCard(img *image.RGBA) {
 	var click func()
 	if w.ready {
 		hint = "Log in"
-		if text == "" {
+		if w.field.Len() == 0 {
 			click = w.send // a click does what Enter does
 		}
 	}
 	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
-	p.FieldBoxIn(img, field, textR, &f, hint, true, click)
+	p.SecretBoxIn(img, field, textR, &w.field, hint, true, click)
 	lang := w.x.LayoutName(w.group)
 	langR := image.Rect(field.Max.X-ui.FieldMarkPad, mid.Y-ui.ButtonHeight/2, field.Max.X-ui.FieldPadRight, mid.Y+ui.ButtonHeight/2)
 	if n := len(w.x.Layouts()); n > 1 && w.xkb != nil {
@@ -842,6 +837,11 @@ func (w *window) handle(ev xgb.Event) {
 		if w.small && e.Type == w.x.Atom("WM_PROTOCOLS") && e.Data.Data32[0] == uint32(w.x.Atom("WM_DELETE_WINDOW")) {
 			os.Exit(0)
 		}
+	case xproto.SelectionNotifyEvent:
+		if e.Property != 0 {
+			w.field.Paste(w.x, w.win)
+			w.draw()
+		}
 	case xproto.KeyPressEvent:
 		w.used = time.Now()
 		w.key(e)
@@ -874,16 +874,10 @@ func (w *window) key(e xproto.KeyPressEvent) {
 			}
 			w.choose((w.who+1+step)%n - 1)
 		}
-	case k.Sym == ui.KeyBackspace && k.Ctrl, k.Ctrl && k.Code == 30: // Ctrl+U
-		w.wipe()
-	case k.Sym == ui.KeyBackspace:
-		if r := []rune(string(w.text)); len(r) > 0 {
-			n := len(w.text) - len(string(r[len(r)-1]))
-			clear(w.text[n:])
-			w.text = w.text[:n]
+	default:
+		if !w.busy {
+			w.field.Press(w.x, w.win, k, e.Time)
 		}
-	case k.Text != 0 && !w.busy && len(w.text) < maxLen:
-		w.text = append(w.text, string(k.Text)...)
 	}
 }
 

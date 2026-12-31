@@ -271,7 +271,7 @@ func (d *Dock) closeMenu() {
 	}
 	m := d.menu
 	if p := m.prompt; p != nil {
-		p.clear()
+		p.field.Wipe()
 	} else if m.item != nil && m.item.wgt != nil {
 		it := m.item
 		st := d.widgetState(it, it.wgt.part)
