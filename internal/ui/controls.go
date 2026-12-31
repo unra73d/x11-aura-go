@@ -475,7 +475,7 @@ func (p *Paint) FieldBoxIn(img *image.RGBA, r, text image.Rectangle, f *Field, h
 		cursor = p.Accent
 	}
 	if len(f.Text) == 0 && hint != "" {
-		p.LabelIn(img, text, hint, Hint, Left, color.NRGBA{})
+		p.LabelIn(img, image.Rect(text.Min.X+6, text.Min.Y, text.Max.X, text.Max.Y), hint, Hint, Left, color.NRGBA{})
 	}
 	f.Draw(img, p.Thin, text, bodyPx, p.Text, cursor)
 }
