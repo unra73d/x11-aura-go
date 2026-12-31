@@ -51,6 +51,8 @@ const (
 
 	CardRadius  = 12
 	SheetRadius = 12
+	TabRadius   = 7
+	TabHoverGap = 4
 
 	MenuRadius     = 8
 	MenuInset      = 6
@@ -457,13 +459,22 @@ func (p *Paint) Swatch(c color.NRGBA, size int) *image.RGBA {
 // FieldBox draws the rounded box around a field, with a hint while it is empty.
 // active shows the cursor. A click calls do, if there is one.
 func (p *Paint) FieldBox(img *image.RGBA, r image.Rectangle, f *Field, hint string, active bool, do func()) {
+	p.FieldBoxSel(img, r, f, hint, active, 0, 0, do)
+}
+
+// FieldBoxSel is FieldBox with the runes between from and to marked as chosen.
+func (p *Paint) FieldBoxSel(img *image.RGBA, r image.Rectangle, f *Field, hint string, active bool, from, to int, do func()) {
 	in := image.Rect(r.Min.X+FieldPadLeft, r.Min.Y, r.Max.X-FieldPadRight, r.Max.Y)
-	p.FieldBoxIn(img, r, in, f, hint, active, do)
+	p.fieldBoxIn(img, r, in, f, hint, active, from, to, do)
 }
 
 // FieldBoxIn is FieldBox with the field drawn inside text, for a box that keeps
 // room for a mark or another part of the window.
 func (p *Paint) FieldBoxIn(img *image.RGBA, r, text image.Rectangle, f *Field, hint string, active bool, do func()) {
+	p.fieldBoxIn(img, r, text, f, hint, active, 0, 0, do)
+}
+
+func (p *Paint) fieldBoxIn(img *image.RGBA, r, text image.Rectangle, f *Field, hint string, active bool, from, to int, do func()) {
 	if r.Empty() {
 		return
 	}
@@ -478,7 +489,7 @@ func (p *Paint) FieldBoxIn(img *image.RGBA, r, text image.Rectangle, f *Field, h
 	if len(f.Text) == 0 && hint != "" {
 		p.LabelIn(img, image.Rect(text.Min.X+6, text.Min.Y, text.Max.X, text.Max.Y), hint, Hint, Left, color.NRGBA{})
 	}
-	f.Draw(img, p.Thin, text, bodyPx, p.Text, cursor)
+	f.DrawSel(img, p.Thin, text, bodyPx, p.Text, cursor, Fade(p.Accent, fadeTextAreaSel), from, to)
 }
 
 // Toggle draws the switch in r. When it cannot act it is faded and does nothing.
@@ -619,6 +630,7 @@ type ChoiceItem struct {
 	Bar      bool   // a mark at the left of the row
 	Drop     bool   // something would be dropped on the row
 	Disabled bool
+	Dim      bool // faded and without the hover fill, but it still acts
 }
 
 // Choice draws one row with an icon, a label and a hint. It reports whether the pointer is on it.
@@ -634,11 +646,11 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 	} else if do != nil {
 		hover = p.Spot(r, do)
 	}
-	if !c.Disabled && (c.Drop || c.Selected || hover) {
+	if !c.Disabled && (c.Drop || c.Selected || hover && !c.Dim) {
 		fill := Fade(p.Highlight, p.Highlight.A/2)
 		if c.Drop {
 			fill = Fade(p.Accent, fadeDrop)
-		} else if c.Selected && !hover {
+		} else if c.Selected {
 			fill = p.Highlight
 		}
 		RoundRect(img, r, ChoiceRadius, fill)
@@ -647,6 +659,8 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 		bar := p.Accent
 		if c.Disabled {
 			bar = faded(bar, fadeDisabled)
+		} else if c.Dim {
+			bar = faded(bar, fadeHint)
 		}
 		p.RowMark(img, r, bar)
 	}
@@ -656,11 +670,15 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 	text := p.Text
 	if c.Disabled {
 		text = faded(text, fadeDisabled)
+	} else if c.Dim {
+		text = faded(text, fadeHint)
 	}
 	if c.Chosen {
 		mark := p.Accent
 		if c.Disabled {
 			mark = faded(mark, fadeDisabled)
+		} else if c.Dim {
+			mark = faded(mark, fadeHint)
 		}
 		p.tick(img, right-12, mid, mark)
 		right -= 24
@@ -671,6 +689,8 @@ func (p *Paint) Choice(img *image.RGBA, r image.Rectangle, c ChoiceItem, do func
 		hintCol := Fade(p.Text, fadeHint)
 		if c.Disabled {
 			hintCol = faded(hintCol, fadeDisabled)
+		} else if c.Dim {
+			hintCol = faded(hintCol, fadeHint)
 		}
 		p.LabelIn(img, image.Rect(right-hw, r.Min.Y, right, r.Max.Y), hint, Hint, Left, hintCol)
 		right -= hw + 10
@@ -708,10 +728,11 @@ func (p *Paint) tick(img *image.RGBA, x, mid int, c color.NRGBA) {
 
 // CardStyle is the look of a card behind the content of a window.
 type CardStyle struct {
-	Fill   color.NRGBA // zero means Background
-	Border bool        // a faint line around it
-	Hover  bool        // a light ring around it under the pointer
-	Accent color.NRGBA // a ring around it when chosen; zero means none
+	Fill        color.NRGBA // zero means Background
+	Border      bool        // a faint line around it
+	BorderColor color.NRGBA // the line colour, when Border is set; zero means Fade(Text, 0x40)
+	Hover       bool        // a light ring around it under the pointer
+	Accent      color.NRGBA // a ring around it when chosen; zero means none
 }
 
 // Card draws a rounded background with an optional border and ring.
@@ -731,10 +752,31 @@ func (p *Paint) Card(img *image.RGBA, r image.Rectangle, st CardStyle) {
 		fill = p.Background
 	}
 	if st.Border {
-		RoundRect(img, r, CardRadius, Fade(p.Text, 0x40))
+		line := st.BorderColor
+		if line.A == 0 {
+			line = Fade(p.Text, 0x40)
+		}
+		RoundRect(img, r, CardRadius, line)
 		RoundRect(img, r.Inset(1), CardRadius-1, fill)
 	} else {
 		RoundRect(img, r, CardRadius, fill)
+	}
+}
+
+// Tab draws the ground of a tab in a strip. The active tab joins the page
+// under the strip, and a hovered one gets a soft light.
+func (p *Paint) Tab(img *image.RGBA, r image.Rectangle, active, hover bool) {
+	if r.Empty() {
+		return
+	}
+	if active {
+		RoundRect(img, r, TabRadius, p.Background)
+		RoundRect(img, image.Rect(r.Min.X, max(r.Min.Y, r.Max.Y-TabRadius), r.Max.X, r.Max.Y), 0, p.Background)
+	} else if hover {
+		h := image.Rect(r.Min.X, r.Min.Y, r.Max.X, max(r.Min.Y, r.Max.Y-TabHoverGap))
+		if !h.Empty() {
+			RoundRect(img, h, TabRadius, Fade(p.Highlight, p.Highlight.A/2))
+		}
 	}
 }
 

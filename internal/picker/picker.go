@@ -334,10 +334,7 @@ func (b *Box) Handle(ev xgb.Event) {
 		case e.Detail == 5 && b.at < len(b.found)-1:
 			b.move(1)
 		case e.Detail == 1:
-			if i := b.rowAt(e.EventX, e.EventY); i >= 0 {
-				b.at = i
-				b.choose()
-			}
+			b.paint.Click(e.EventX, e.EventY)
 		}
 	case xproto.ExposeEvent:
 		if b.open && e.Count == 0 {
