@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"os/exec"
 	"strconv"
@@ -16,12 +17,24 @@ import (
 // It enlarges the picture four times and gives it a margin of its background first, because tesseract
 // misses small text close to the edge of a window and words in a sparse screenshot.
 func ocrLines(img *image.RGBA, psm string) ([]desk.Line, error) {
+	return ocrLinesWith(img, psm, false)
+}
+
+// ocrLinesFaint reads the faint, faded text that the plain pass misses, by stretching the brightness
+// away from the background before tesseract sees it.
+func ocrLinesFaint(img *image.RGBA, psm string) ([]desk.Line, error) {
+	return ocrLinesWith(img, psm, true)
+}
+
+func ocrLinesWith(img *image.RGBA, psm string, faint bool) ([]desk.Line, error) {
 	if img.Rect.Empty() {
 		return nil, nil
 	}
 	const margin = 20 // pixels of the picture around it, before the four times enlargement
 	big := image.NewRGBA(image.Rect(0, 0, (img.Rect.Dx()+2*margin)*4, (img.Rect.Dy()+2*margin)*4))
 	bg := img.RGBAAt(img.Rect.Min.X, img.Rect.Min.Y)
+	gray := func(c color.RGBA) int { return (int(c.R) + int(c.G) + int(c.B)) / 3 }
+	bgGray := gray(bg)
 	for i := 0; i < len(big.Pix); i += 4 {
 		big.Pix[i], big.Pix[i+1], big.Pix[i+2], big.Pix[i+3] = bg.R, bg.G, bg.B, 255
 	}
@@ -29,6 +42,16 @@ func ocrLines(img *image.RGBA, psm string) ([]desk.Line, error) {
 		for x := 0; x < img.Rect.Dx(); x++ {
 			c := img.RGBAAt(img.Rect.Min.X+x, img.Rect.Min.Y+y)
 			c.A = 255
+			if faint {
+				v := gray(c)
+				if v >= bgGray {
+					v = bgGray + (v-bgGray)*4
+				} else {
+					v = bgGray - (bgGray-v)*4
+				}
+				v = max(0, min(255, v))
+				c.R, c.G, c.B = uint8(v), uint8(v), uint8(v)
+			}
 			for dy := 0; dy < 4; dy++ {
 				for dx := 0; dx < 4; dx++ {
 					big.SetRGBA((margin+x)*4+dx, (margin+y)*4+dy, c)
