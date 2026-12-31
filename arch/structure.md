@@ -1,11 +1,6 @@
 # Structure
 
-Which processes and packages Aura has, and who may know whom.
-
-    keeper                 starts the processes below, and starts them again
-      desktop              the session and all parts that are always there
-      window manager       a process of its own
-    windows and dialogs    run only while they are used
+Which rules the processes and packages follow, and who may know whom. The [map](map.md) shows them.
 
 Packages have three layers. Each may use the ones below it.
 

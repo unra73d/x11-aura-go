@@ -9,17 +9,16 @@ How everything that the user sees is drawn and reacts.
 
 Each layer uses the ones below it, and none knows the ones above.
 
-## controls: Controls are shared, and a window only places them
+## controls: Controls are shared, and a window lays them out and places them
 Why: Copies drift apart, and then the same thing looks and reacts differently in each window.
-- Follows: The window says where a control is, what it shows and what it does. The control owns its look, its state
-  and how it reacts to the mouse and the keys.
-- Breaks: A window draws its own version of a control, or two windows have the same code for one.
-
-## interface: A window asks a control and never looks inside it
-Why: When the control changes, the window is wrong and nobody notices.
-- Follows: A window asks the control for its size, or where its parts are.
-- Breaks: A window repeats the sums of a control, or changes something inside of it for a moment to get another
-  result.
+- Follows: A window lays out its content and gives a control its rectangle and what it shows. The control owns how it
+  is drawn there and its own geometry; when a window uses a shared field or menu, the control also keeps its text or
+  choice and handles its keys. A field, secret or not, owns its text and keys through the shared input control. A
+  window may keep the model and editing of its own content, such as the text of notes, and give the control only what
+  to draw. A window asks for a size it needs and never repeats the sums of a control.
+- Breaks: A window draws its own version of a control, two windows keep the same code for one, a window keeps the
+  text or keys of a field itself, or a window repeats the sums of a control or changes something inside it to get
+  another result.
 
 ## place: What is drawn and what reacts come from the same place
 Why: Otherwise the user clicks one thing and gets another.
@@ -27,11 +26,22 @@ Why: Otherwise the user clicks one thing and gets another.
   too small.
 - Breaks: The area for a click is worked out a second time, or something out of sight still reacts.
 
-## look: The theme and the shared drawing decide the look
+## look: The theme and the shared controls decide the look
 Why: Aura has to look like one thing, and follow the theme everywhere.
-- Follows: A window names the role of a colour, such as text or accent. A size or strength that several windows share
-  has one name, in the shared package that owns it. The lights of Aura come from one package.
-- Breaks: A window has a fixed colour for something the theme decides, or the same value stands in several windows.
+- Follows: A window names the role of a colour, such as text or accent. A size or strength that a shared control or
+  a floating surface uses has one name, in the shared package that owns it.
+- Breaks: A window has a fixed colour for something the theme decides, or draws a shared control or a floating
+  surface with a size or strength of its own instead of the shared one.
+
+## light: One shared package owns the window light; the window gives its rectangle, corner, screen and what the light does
+Why: Copies of the window light drifted apart in reach, form and motion.
+- Follows: The window light is the light around a window's rectangle. A window gives the shared package that
+  rectangle, its own corner radius, the bounds it counts as the screen, the window the light stays below, whether the
+  light is urgent, and how bright it should be and whether it still moves. The shared package decides how far the
+  light reaches, how far it goes inside at a screen edge, its form, its motion, its colours and its own X window. A
+  window that paints the window light in its own picture gets it from the same package.
+- Breaks: A window works out the reach, the inside inset, the form, the motion or the colours of the window light,
+  or makes a light window of its own.
 
 ## loop: One goroutine owns a window
 Why: Two that change it at once give faults that nobody can repeat, and slow work there freezes the window.
