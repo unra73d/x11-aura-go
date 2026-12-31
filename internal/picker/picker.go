@@ -224,15 +224,18 @@ func (b *Box) draw() {
 		box := image.Rect(20, (fieldH-ui.ControlHeight)/2, boxW-20, (fieldH+ui.ControlHeight)/2)
 		p.FieldBox(img, box, &b.field, b.Hint, true, nil)
 	}
+	from := p.Count()
 	for i := range b.rows() {
 		c := b.found[b.top+i]
 		r := image.Rect(pad, fieldH+i*rowH, boxW-pad, fieldH+(i+1)*rowH)
 		idx := b.top + i
-		p.Choice(img, r, ui.ChoiceItem{Label: c.Name, Hint: c.Hint, Icon: b.icon(c), Selected: idx == b.at}, func() {
+		p.Choice(img, r, ui.ChoiceItem{Label: c.Name, Hint: c.Hint, Icon: b.icon(c), Selected: idx == b.at,
+			Hit: image.Rect(0, fieldH+i*rowH, boxW, fieldH+(i+1)*rowH)}, func() {
 			b.at = idx
 			b.choose()
 		})
 	}
+	p.ClipSpots(from, image.Rect(0, fieldH, boxW, fieldH+b.rows()*rowH))
 	b.x.Put(b.win, b.gc, img)
 }
 

@@ -732,6 +732,7 @@ func (b *Bar) drawBar() {
 	}
 	view := image.Rect(0, barFieldH, barW, h-barPad)
 	dst := img.SubImage(view).(*image.RGBA)
+	from := p.Count()
 	switch {
 	case len(b.field.Text) == 0:
 	case len(b.rows) == 0:
@@ -764,12 +765,14 @@ func (b *Bar) drawBar() {
 				continue
 			}
 			idx := l.rowIdx
-			p.Choice(dst, rect, ui.ChoiceItem{Label: r.Name, Hint: r.Hint, Icon: b.rowIcon(r), Selected: idx == b.at}, func() {
+			p.Choice(dst, rect, ui.ChoiceItem{Label: r.Name, Hint: r.Hint, Icon: b.rowIcon(r), Selected: idx == b.at,
+				Hit: image.Rect(0, top, barW, top+barRowH)}, func() {
 				b.at = idx
 				b.choose()
 			})
 		}
 	}
+	p.ClipSpots(from, view)
 	b.put(img)
 }
 
