@@ -6,7 +6,8 @@ and events go. There is one architecture for all of Aura. What the user gets is 
 - [map](map.md): what Aura consists of, as diagrams of the C4 model.
 - [structure](structure.md): processes, packages and how they talk to each other.
 - [ui](ui.md): windows, drawing and input.
-- [data](data.md): settings, files and secrets.
+- [data](data.md): settings, and where Aura keeps what it knows.
+- [code](code.md): rules for every piece of code. Read it before you write any.
 - `decisions.md`: why the architecture is like this, a few lines for each decision. It is there from the first one on.
 
 A principle has this form:
@@ -18,6 +19,10 @@ A principle has this form:
 
 A principle belongs here if somebody who builds a new window or a new part has to know it. Details of one control, one
 feature or one change stay in the code. A file has at most seven principles.
+
+Each rule stands in one file only. It goes into `code.md` if a reader can judge it from one piece of code, and into one
+of the others if they must know who owns what. A rule of `code.md` is one or two lines, `- **id**: rule`, and there may
+be as many as the code needs.
 
 The rules say how the code should be. Older code may still break one: that is a fault of the code and no example to
 follow.

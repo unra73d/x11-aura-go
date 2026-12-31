@@ -23,24 +23,7 @@ Why: With two ways to the same change, programs do it twice or show different th
 - Breaks: The new value is sent past the file, one change reaches a program twice, or a program needs a new start for
   it.
 
-## mistake: A bad value costs only itself
-Why: A typo must not lock the user out of the desktop.
-- Follows: A program says what is wrong, leaves out the bad line, and goes on with the rest and the usual values.
-- Breaks: A program does not start because of a setting, or drops good lines together with a bad one.
-
 ## kinds: What the user chose, what the user made and what Aura noted are kept apart
 Why: The user must know what to copy to a new computer, and what can be deleted.
 - Follows: Settings, data, state and cache each have their usual folder of the system. Aura can build the cache again.
 - Breaks: A program writes notes of its own into the settings, or something the user made is only in the cache.
-
-## safe: No failure may cost the user a file
-Why: Lost work cannot be repaired by a later version.
-- Follows: A file appears under its name only when it is complete. Work on the files of the user goes through one
-  shared package, which replaces nothing without a yes.
-- Breaks: A program writes over a file in place, or copies, moves or deletes files of the user in its own way.
-
-## secret: A secret stays in the process that needs it
-Why: Every other place is one more from which it can leak.
-- Follows: It goes to its receiver directly, and is forgotten after use where the language allows it.
-- Breaks: A password or a token is in a log, in the arguments of a process, or in the memory of a program that only
-  passes by.

@@ -43,13 +43,6 @@ Why: Copies of the window light drifted apart in reach, form and motion.
 - Breaks: A window works out the reach, the inside inset, the form, the motion or the colours of the window light,
   or makes a light window of its own.
 
-## loop: One goroutine owns a window
-Why: Two that change it at once give faults that nobody can repeat, and slow work there freezes the window.
-- Follows: One loop takes all events, changes the state and draws. Slow work runs beside it, and sends its result to
-  the loop.
-- Breaks: Work in the background changes the state of the window, or the loop waits for a disk, a network or a
-  program.
-
 ## pixels: Only the lowest layer has the loops for speed
 Why: Fast code is hard to get right, and must give the same picture on every processor.
 - Follows: Drawing goes through the shared loops. Each fast version has a plain one with the same result.
