@@ -15,10 +15,11 @@ func TestWidgetFiles(t *testing.T) {
 	d.must(d.With("aura-settings", []string{"-page", "Panel"}, func() error {
 		d.word("Add a widget").clickAt(0.9, 0.5) // its line may begin with a page name on the left
 		d.text("My Test Widget").click()
+		// Wait for the bar before the settings window closes, so it is not stopped before it tells the bar.
+		d.cfg("panel").has("left = probe")
+		bar.colour("red").isThere()
 		return nil
 	}))
-	d.cfg("panel").has("left = probe")
-	bar.colour("red").isThere()
 
 	d.step("When the file has the name of a widget of Aura, it replaces that widget.")
 	bar.colour("orange").isThere()
