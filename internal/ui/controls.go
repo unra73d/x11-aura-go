@@ -770,7 +770,8 @@ func (p *Paint) ProgressBar(img *image.RGBA, r image.Rectangle, share float64) {
 	if r.Empty() {
 		return
 	}
-	RoundRect(img, r, ProgressRadius, p.Highlight)
+	// A solid track of Highlight over Background keeps the same pixels on any surface.
+	RoundRect(img, r, ProgressRadius, Mixed(p.Background, p.Highlight, p.Highlight.A))
 	share = max(0, min(1, share))
 	if share <= 0 {
 		return
