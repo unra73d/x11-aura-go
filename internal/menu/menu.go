@@ -47,7 +47,7 @@ func (m *menu) build() *ui.Menu {
 		if i == m.asked {
 			label, danger = e.confirm, true
 		}
-		it := ui.MenuItem{Label: m.paint.ClipText(label, ui.Small, maxLabel), Danger: danger, Off: e.run == nil}
+		it := ui.MenuItem{Label: m.paint.ClipText(label, ui.Small, maxLabel), Danger: danger}
 		switch {
 		case e.mark:
 			it.Mark = ui.MarkOn
