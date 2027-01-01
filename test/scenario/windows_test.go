@@ -3,9 +3,11 @@ package scenario
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -396,6 +398,353 @@ func TestWindowsArranging(t *testing.T) {
 	xproto.DestroyWindow(x.Conn, dock)
 	d.until("the room is used", func() bool { return s.rect(a).Max.Y == whole.Max.Y })
 	s.keys(super, ui.KeyDown)
+}
+
+// titleButtons finds the buttons at the right of the title, from left to right.
+func (s *screen) titleButtons(d *desktop, w xproto.Window) []image.Point {
+	s.Helper()
+	r := s.rect(w)
+	band := image.Rect(r.Min.X+2, r.Min.Y-titleH+2, r.Max.X-2, r.Min.Y-2)
+	img := d.Grab(band)
+	counts := map[color.RGBA]int{}
+	for y := band.Min.Y; y < band.Max.Y; y++ {
+		for x := band.Min.X; x < band.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			c.A = 255
+			counts[c]++
+		}
+	}
+	var bg color.RGBA
+	best := -1
+	for c, n := range counts {
+		if n > best {
+			bg, best = c, n
+		}
+	}
+	ink := func(x, y int) bool {
+		c := img.RGBAAt(x, y)
+		return abs(int(c.R)-int(bg.R))+abs(int(c.G)-int(bg.G))+abs(int(c.B)-int(bg.B)) > 45
+	}
+	type span struct{ a, b int }
+	var runs []span
+	for x := band.Min.X; x < band.Max.X; x++ {
+		on := false
+		for y := band.Min.Y; y < band.Max.Y && !on; y++ {
+			on = ink(x, y)
+		}
+		if on {
+			if len(runs) > 0 && x == runs[len(runs)-1].b {
+				runs[len(runs)-1].b = x + 1
+			} else {
+				runs = append(runs, span{x, x + 1})
+			}
+		}
+	}
+	var groups []span
+	for _, rn := range runs {
+		if len(groups) > 0 && rn.a-groups[len(groups)-1].b <= 6 {
+			groups[len(groups)-1].b = rn.b
+		} else {
+			groups = append(groups, rn)
+		}
+	}
+	var glyphs []span
+	for _, g := range groups {
+		if g.b-g.a >= 2 {
+			glyphs = append(glyphs, g)
+		}
+	}
+	if len(glyphs) == 0 {
+		return nil
+	}
+	// The buttons are the cluster on the right, apart from the title.
+	i := len(glyphs) - 1
+	for i > 0 && glyphs[i].a-glyphs[i-1].b <= 45 {
+		i--
+	}
+	var out []image.Point
+	for _, g := range glyphs[i:] {
+		minY, maxY := band.Max.Y, band.Min.Y
+		for y := band.Min.Y; y < band.Max.Y; y++ {
+			for x := g.a; x < g.b; x++ {
+				if ink(x, y) {
+					if y < minY {
+						minY = y
+					}
+					if y+1 > maxY {
+						maxY = y + 1
+					}
+				}
+			}
+		}
+		out = append(out, image.Pt((g.a+g.b)/2, (minY+maxY)/2))
+	}
+	return out
+}
+
+// menuWords reads the lines of the window menu.
+func menuWords(d *desktop) []string {
+	var words []string
+	for _, w := range d.Windows("aura-menu") {
+		img := d.Grab(d.Rect(w))
+		for _, psm := range []string{"6", "11"} {
+			lines, err := ocrLines(img, psm)
+			if err != nil {
+				continue
+			}
+			for _, l := range lines {
+				words = append(words, strings.ReplaceAll(norm(l.Text), " ", ""))
+			}
+		}
+	}
+	return words
+}
+
+func menuHas(word string, words []string) bool {
+	q := strings.ReplaceAll(norm(word), " ", "")
+	for _, w := range words {
+		if strings.Contains(w, q) {
+			return true
+		}
+	}
+	return false
+}
+
+// expectMenu waits until the window menu offers all of present and none of absent.
+func expectMenu(d *desktop, present, absent []string) {
+	d.Helper()
+	waitFor(d, fmt.Sprintf("the window menu offers %v and not %v", present, absent), func() (bool, string, bool) {
+		if len(d.Windows("aura-menu")) == 0 {
+			return true, "no menu", false
+		}
+		words := menuWords(d)
+		var missing, extra []string
+		for _, p := range present {
+			if !menuHas(p, words) {
+				missing = append(missing, p)
+			}
+		}
+		for _, a := range absent {
+			if menuHas(a, words) {
+				extra = append(extra, a)
+			}
+		}
+		return true, fmt.Sprintf("missing %v, unwanted %v, lines %q", missing, extra, words), len(missing) == 0 && len(extra) == 0
+	})
+}
+
+// expectTitleButtons waits until the title has want buttons at the right, and returns them.
+func (s *screen) expectTitleButtons(d *desktop, w xproto.Window, want int) []image.Point {
+	d.Helper()
+	var buttons []image.Point
+	waitFor(d, fmt.Sprintf("%d title buttons", want), func() (bool, string, bool) {
+		buttons = s.titleButtons(d, w)
+		return true, fmt.Sprint(buttons), len(buttons) == want
+	})
+	return buttons
+}
+
+// checkTitleMenuButton expects want buttons in the title, and clicks the first one to open the window menu.
+func (s *screen) checkTitleMenuButton(d *desktop, w xproto.Window, want int) {
+	s.Helper()
+	buttons := s.expectTitleButtons(d, w, want)
+	s.button(1, buttons[0])
+	d.until("the menu button opens the window menu", func() bool { return len(d.Windows("aura-menu")) > 0 })
+	s.keys(ui.KeyEscape)
+	d.until("the window menu closes", func() bool { return len(d.Windows("aura-menu")) == 0 })
+}
+
+func (s *screen) openFixed(title string, size image.Point) xproto.Window {
+	return s.open(title, size, func(w xproto.Window) {
+		n := make([]uint32, 18)
+		n[0] = 16 | 32 // PMinSize | PMaxSize
+		n[5], n[6], n[7], n[8] = uint32(size.X), uint32(size.Y), uint32(size.X), uint32(size.Y)
+		s.x.Set32(w, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, n...)
+	})
+}
+
+func (s *screen) openDialog(title string, size image.Point, parent xproto.Window) xproto.Window {
+	return s.open(title, size, func(w xproto.Window) {
+		if parent != 0 {
+			s.x.Set32(w, "WM_TRANSIENT_FOR", xproto.AtomWindow, uint32(parent))
+			s.x.Set32(w, "_NET_WM_STATE", xproto.AtomAtom, uint32(s.x.Atom("_NET_WM_STATE_MODAL")))
+		}
+		s.x.SetType(w, "DIALOG")
+	})
+}
+
+func closeMenu(d *desktop, s *screen) {
+	d.Helper()
+	s.keys(ui.KeyEscape)
+	d.until("the window menu closes", func() bool { return len(d.Windows("aura-menu")) == 0 })
+}
+
+// spec: windows/menu
+func TestWindowsMenu(t *testing.T) {
+	d := newDesktop(t)
+	s := &screen{T: t, x: d.X}
+	d.cfg("session").set("panel = true\ndock = false")
+	d.cfg("panel").set("position = top\nheight = 40\nmenu = false\ntitle = true\nautohide = false")
+	d.cfg("wm").set("key.super+m = :menu")
+	d.start()
+	x := d.X
+
+	a := s.open("one", image.Pt(400, 300), nil)
+	d.until("the normal window is active", s.isActive(a))
+
+	d.step("Every window with a frame, also a fixed-size one or a dialog, has a menu button in the title.")
+	s.checkTitleMenuButton(d, a, 4)
+	fixed := s.openFixed("fixed", image.Pt(400, 200))
+	d.until("the fixed-size window is active", s.isActive(fixed))
+	s.checkTitleMenuButton(d, fixed, 2)
+	xproto.DestroyWindow(x.Conn, fixed)
+	alone := s.openDialog("alone", image.Pt(400, 160), 0)
+	d.until("the standalone dialog is active", s.isActive(alone))
+	s.checkTitleMenuButton(d, alone, 4)
+	xproto.DestroyWindow(x.Conn, alone)
+	ask := s.openDialog("ask", image.Pt(400, 160), a)
+	d.until("the dialog is active", s.isActive(ask))
+	s.checkTitleMenuButton(d, ask, 2)
+	xproto.DestroyWindow(x.Conn, ask)
+
+	d.step("The menu button is the first button in the group on the right of the title, left of minimize.")
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the window is active", s.isActive(a))
+	buttons := s.expectTitleButtons(d, a, 4)
+	s.button(1, buttons[0])
+	d.until("the first button opens the window menu", func() bool { return len(d.Windows("aura-menu")) > 0 })
+	closeMenu(d, s)
+	ar := s.rect(a)
+	foundMinimize := false
+	for _, b := range buttons[1:] {
+		if b.X <= buttons[0].X {
+			continue
+		}
+		spare := s.open("spare", image.Pt(400, 200), nil)
+		d.until("the spare window is active", s.isActive(spare))
+		sr := s.rect(spare)
+		at := image.Pt(sr.Min.X+b.X-ar.Min.X, sr.Min.Y+b.Y-ar.Min.Y)
+		s.button(1, at)
+		minimized := false
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
+			if s.has(spare, "HIDDEN") {
+				minimized = true
+				break
+			}
+		}
+		xproto.DestroyWindow(x.Conn, spare)
+		if minimized {
+			foundMinimize = true
+			break
+		}
+	}
+	if !foundMinimize {
+		d.fail("a minimize button to the right of the menu button", fmt.Sprint(buttons))
+	}
+
+	d.step("The menu button opens the window menu, as a right click on the title and the :menu key do.")
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the window is active", s.isActive(a))
+	s.button(1, s.titleButtons(d, a)[0])
+	d.text("minim").isThere()
+	closeMenu(d, s)
+	ar = s.rect(a)
+	s.button(3, ar.Min.Add(image.Pt(80, -titleH/2)))
+	d.text("minim").isThere()
+	closeMenu(d, s)
+	s.keys(super, 'm')
+	d.text("minim").isThere()
+	closeMenu(d, s)
+
+	d.step("The window menu offers minimize, maximized, full screen, always on top, close and force quit.")
+	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the window is active", s.isActive(a))
+	all := []string{"minim", "maxim", "full", "top", "close", "quit"}
+	s.button(1, s.titleButtons(d, a)[0])
+	expectMenu(d, all, nil)
+	closeMenu(d, s)
+
+	d.step("An item in the window menu that is on has a mark.")
+	s.button(1, s.titleButtons(d, a)[0])
+	d.text("Maximized").isThere()
+	d.text("Maximized").colour("accent").isGone()
+	closeMenu(d, s)
+	s.keys(super, ui.KeyUp)
+	d.until("the window is maximized", func() bool { return s.has(a, "MAXIMIZED_VERT") })
+	s.button(1, s.titleButtons(d, a)[0])
+	d.text("Maximized").isThere()
+	d.text("Maximized").colour("accent").isThere()
+	closeMenu(d, s)
+	s.keys(super, ui.KeyDown)
+	d.until("the window is restored", func() bool { return !s.has(a, "MAXIMIZED_VERT") })
+
+	d.step("In a dialog that belongs to a window or a fixed-size window the window menu has no maximized and no full screen, and keeps always on top.")
+	kept := []string{"minim", "top", "close", "quit"}
+	gone := []string{"maxim", "full"}
+	fixed = s.openFixed("fixed", image.Pt(400, 200))
+	d.until("the fixed-size window is active", s.isActive(fixed))
+	s.button(1, s.titleButtons(d, fixed)[0])
+	expectMenu(d, kept, gone)
+	closeMenu(d, s)
+	xproto.DestroyWindow(x.Conn, fixed)
+	dyn := s.open("dyn", image.Pt(400, 200), nil)
+	d.until("the changing window is active", s.isActive(dyn))
+	s.expectTitleButtons(d, dyn, 4)
+	r := s.rect(dyn)
+	n := make([]uint32, 18)
+	n[0] = 16 | 32 // PMinSize | PMaxSize
+	n[5], n[6], n[7], n[8] = uint32(r.Dx()), uint32(r.Dy()), uint32(r.Dx()), uint32(r.Dy())
+	x.Set32(dyn, "WM_NORMAL_HINTS", xproto.AtomWmSizeHints, n...)
+	x.Sync()
+	s.expectTitleButtons(d, dyn, 2)
+	s.button(1, s.titleButtons(d, dyn)[0])
+	expectMenu(d, kept, gone)
+	closeMenu(d, s)
+	xproto.DestroyWindow(x.Conn, dyn)
+	alone = s.openDialog("alone", image.Pt(400, 160), 0)
+	d.until("the standalone dialog is active", s.isActive(alone))
+	s.button(1, s.titleButtons(d, alone)[0])
+	expectMenu(d, all, nil)
+	closeMenu(d, s)
+	xproto.DestroyWindow(x.Conn, alone)
+	ask = s.openDialog("ask", image.Pt(400, 160), a)
+	d.until("the dialog is active", s.isActive(ask))
+	s.button(1, s.titleButtons(d, ask)[0])
+	expectMenu(d, kept, gone)
+	closeMenu(d, s)
+
+	d.step("The window menu acts on the window whose menu button or title was clicked, even if its dialog has focus; from the panel or :menu it acts on the active one.")
+	x.Ask(ask, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the dialog has the focus", s.isActive(ask))
+	ar = s.rect(a)
+	s.button(3, ar.Min.Add(image.Pt(80, -titleH/2)))
+	d.text("Always on top").isThere()
+	d.text("Always on top").click()
+	d.until("the window menu closes", func() bool { return len(d.Windows("aura-menu")) == 0 })
+	d.until("the clicked window is always on top", func() bool { return s.has(a, "ABOVE") })
+	x.Ask(ask, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the dialog has the focus again", s.isActive(ask))
+	s.button(1, s.titleButtons(d, a)[0])
+	d.text("Always on top").isThere()
+	d.text("Always on top").click()
+	d.until("the window menu closes", func() bool { return len(d.Windows("aura-menu")) == 0 })
+	d.until("the clicked window is not always on top", func() bool { return !s.has(a, "ABOVE") })
+	x.Ask(ask, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the dialog has the focus for the panel", s.isActive(ask))
+	panelWas := s.has(ask, "ABOVE")
+	d.word("ask").click(right)
+	d.text("Always on top").isThere()
+	d.text("Always on top").click()
+	d.until("the window menu closes", func() bool { return len(d.Windows("aura-menu")) == 0 })
+	d.until("the panel menu acts on the active window", func() bool { return s.has(ask, "ABOVE") != panelWas })
+	x.Ask(ask, "_NET_ACTIVE_WINDOW", 2, 0, 0)
+	d.until("the dialog has the focus once more", s.isActive(ask))
+	was := s.has(ask, "ABOVE")
+	s.keys(super, 'm')
+	d.text("Always on top").isThere()
+	d.text("Always on top").click()
+	d.until("the window menu closes", func() bool { return len(d.Windows("aura-menu")) == 0 })
+	d.until("the active window gets the action", func() bool { return s.has(ask, "ABOVE") != was })
 }
 
 // spec: windows/focus

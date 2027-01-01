@@ -143,7 +143,7 @@ func (w *wm) key(e xproto.KeyPressEvent) {
 			w.activate(c)
 		}
 	case ":menu":
-		w.menu("window")
+		w.menu("window", 0)
 	}
 }
 
@@ -189,9 +189,13 @@ func (w *wm) focusBeside(where string) {
 	}
 }
 
-func (w *wm) menu(which string) {
+func (w *wm) menu(which string, win xproto.Window) {
 	w.x.Sync() // it asks which window is active
-	if err := apps.Start("", "aura-menu", which); err != nil {
+	args := []string{"aura-menu", which}
+	if win != 0 {
+		args = append(args, strconv.FormatUint(uint64(win), 10))
+	}
+	if err := apps.Start("", args...); err != nil {
 		log.Print(err)
 	}
 }
@@ -323,7 +327,7 @@ func (w *wm) press(e xproto.ButtonPressEvent) {
 		return
 	}
 	if e.Detail == rightButton {
-		w.menu("window")
+		w.menu("window", c.win)
 		return
 	}
 	if p.Y >= c.in.top || !c.maximized() && (p.X == 0 || p.Y == 0 || p.X == c.outer().Dx()-1) {
@@ -345,9 +349,9 @@ func (w *wm) press(e xproto.ButtonPressEvent) {
 func (w *wm) pressDesktop(e xproto.ButtonPressEvent) {
 	switch e.Detail {
 	case middleButton:
-		w.menu("windows")
+		w.menu("windows", 0)
 	case rightButton:
-		w.menu("desktop")
+		w.menu("desktop", 0)
 	}
 }
 
@@ -370,6 +374,8 @@ func (w *wm) release(e xproto.ButtonReleaseEvent) {
 		return
 	}
 	switch b {
+	case menuButton:
+		w.menu("window", c.win)
 	case minimizeButton:
 		c.over = noButton
 		w.minimize(c)

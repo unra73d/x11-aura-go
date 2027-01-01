@@ -16,6 +16,16 @@ Why: Both habits are common, and a try must never cost the old arrangement.
 - After any of these the window can get its own place and size back.
 - A maximized window leaves room for docks, a full screen one covers them.
 
+## menu: Every framed window has its menu in the title
+Why: The window's actions should be at hand from its title.
+- Every window with a frame, also a fixed-size one or a dialog, has a menu button in the title.
+- The menu button is the first button in the group on the right of the title, left of minimize.
+- The menu button opens the window menu, as a right click on the title and the :menu key do.
+- The window menu offers minimize, maximized, full screen, always on top, close and force quit.
+- An item in the window menu that is on has a mark.
+- In a dialog that belongs to a window or a fixed-size window the window menu has no maximized and no full screen, and keeps always on top.
+- The window menu acts on the window whose menu button or title was clicked, even if its dialog has focus; from the panel or :menu it acts on the active one.
+
 ## focus: It is always clear which window takes the keys
 Why: Text that goes to the wrong window is lost, or worse.
 - A click makes a window active and brings it to the front.

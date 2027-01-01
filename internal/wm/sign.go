@@ -29,6 +29,10 @@ func drawSign(img *image.RGBA, b button, r image.Rectangle, c color.NRGBA, small
 		bar(x1-1, y0+1, x1, y1-1)
 	}
 	switch b {
+	case menuButton:
+		bar(0, 1, 10, 2)
+		bar(0, 4, 10, 5)
+		bar(0, 7, 10, 8)
 	case minimizeButton:
 		bar(0, 8, 10, 9)
 	case maximizeButton:

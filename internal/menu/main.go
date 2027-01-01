@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -14,9 +15,9 @@ import (
 
 const usage = `aura-menu opens a menu at the pointer. The session binds it to the mouse in Openbox.
 
-  aura-menu desktop   programs, settings and ways to leave
-  aura-menu window    what to do with the active window
-  aura-menu windows   the list of windows
+  aura-menu desktop      programs, settings and ways to leave
+  aura-menu window [id]  what to do with that window, or the active one
+  aura-menu windows      the list of windows
 `
 
 func Main() {
@@ -37,7 +38,16 @@ func Main() {
 	case "desktop":
 		list = desktopEntries()
 	case "window":
-		list = windowEntries(x)
+		var win xproto.Window
+		if s := flag.Arg(1); s != "" {
+			v, err := strconv.ParseUint(s, 10, 32)
+			if err != nil {
+				log.Print(err)
+			} else {
+				win = xproto.Window(v)
+			}
+		}
+		list = windowEntries(x, win)
 	case "windows":
 		list = listEntries(x)
 	default:

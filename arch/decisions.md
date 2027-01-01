@@ -2,6 +2,10 @@
 
 Why the architecture is like this, the newest first.
 
+## 2027-01-01: The window manager publishes each window's allowed actions in `_NET_WM_ALLOWED_ACTIONS`, and the menu reads them
+Why: One owner keeps the title buttons and the menu in agreement, and the standard property lets Openbox and other window managers use the same menu.
+Rejected: Reading the type and size hints again in aura-menu, because the rule would be copied; passing a private flag to aura-menu, because it would break the Openbox binding and other window managers.
+
 ## 2027-01-01: One shared package owns keyboard layout entries, names, variants and settings
 Why: The same layout entry is used by the settings, the session, notifications, the widget and agents, and separate copies had already shown a variant as a raw name.
 Rejected: Keeping names in the session and settings, because variants made the copies disagree and each new place would parse raw XKB names itself.

@@ -297,7 +297,7 @@ func (d *desktop) faintText(s string) *thing {
 }
 
 // read is the line of text that contains s, without its spaces: OCR often joins or splits words. It reads the dock,
-// the panel, the settings, the search bar and the swarm of names.
+// the panel, the window menu, the settings, the search bar and the swarm of names.
 func (d *desktop) read(s string, box func(desk.Line) image.Rectangle) *thing {
 	return d.readWith(s, box, ocrLines)
 }
@@ -306,7 +306,7 @@ func (d *desktop) readWith(s string, box func(desk.Line) image.Rectangle, ocr fu
 	q := strings.ReplaceAll(norm(s), " ", "")
 	return &thing{d: d, desc: fmt.Sprintf("text %q", s), find: func() (image.Rectangle, bool) {
 		var windows []xproto.Window
-		for _, class := range []string{"aura-dock", "aura-settings", "aura-run", "aura-run-swarm"} {
+		for _, class := range []string{"aura-dock", "aura-settings", "aura-run", "aura-run-swarm", "aura-menu"} {
 			windows = append(windows, d.Windows(class)...)
 		}
 		for _, w := range windows {

@@ -2,6 +2,7 @@ package menu
 
 import (
 	"os/exec"
+	"slices"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
@@ -55,10 +56,25 @@ func activeWindow(x *ui.X) xproto.Window {
 	return 0
 }
 
-func windowEntries(x *ui.X) []entry {
-	w := activeWindow(x)
+func windowEntries(x *ui.X, win xproto.Window) []entry {
+	w := win
+	if w == 0 {
+		w = activeWindow(x)
+	}
 	if w == 0 {
 		return nil
+	}
+	allowed := x.Prop32(w, "_NET_WM_ALLOWED_ACTIONS")
+	allows := func(names ...string) bool {
+		if len(allowed) == 0 {
+			return true
+		}
+		for _, n := range names {
+			if !slices.Contains(allowed, uint32(x.Atom(n))) {
+				return false
+			}
+		}
+		return true
 	}
 	const toggle, user = 2, 2 // the second one tells that a person asks
 	state := func(label string, names ...string) entry {
@@ -71,15 +87,25 @@ func windowEntries(x *ui.X) []entry {
 		return entry{label: label, mark: on, check: true, run: func(xproto.Timestamp) error { x.Ask(w, "_NET_WM_STATE", data...); return nil }}
 	}
 	const iconic = 3
-	return []entry{
-		{label: "Minimize", run: func(xproto.Timestamp) error { x.Ask(w, "WM_CHANGE_STATE", iconic); return nil }},
-		state("Maximized", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"),
-		state("Full screen", "_NET_WM_STATE_FULLSCREEN"),
-		state("Always on top", "_NET_WM_STATE_ABOVE"),
-		{},
-		{label: "Close", run: func(t xproto.Timestamp) error { x.Ask(w, "_NET_CLOSE_WINDOW", uint32(t), user); return nil }},
-		{label: "Force quit", confirm: "Force quit?", danger: true, run: func(xproto.Timestamp) error { x.Kill(w); return nil }},
+	list := []entry{{label: "Minimize", run: func(xproto.Timestamp) error { x.Ask(w, "WM_CHANGE_STATE", iconic); return nil }}}
+	for _, o := range []struct {
+		actions []string
+		label   string
+		states  []string
+	}{
+		{[]string{"_NET_WM_ACTION_MAXIMIZE_HORZ", "_NET_WM_ACTION_MAXIMIZE_VERT"}, "Maximized",
+			[]string{"_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"}},
+		{[]string{"_NET_WM_ACTION_FULLSCREEN"}, "Full screen", []string{"_NET_WM_STATE_FULLSCREEN"}},
+		{[]string{"_NET_WM_ACTION_ABOVE"}, "Always on top", []string{"_NET_WM_STATE_ABOVE"}},
+	} {
+		if allows(o.actions...) {
+			list = append(list, state(o.label, o.states...))
+		}
 	}
+	return append(list,
+		entry{},
+		entry{label: "Close", run: func(t xproto.Timestamp) error { x.Ask(w, "_NET_CLOSE_WINDOW", uint32(t), user); return nil }},
+		entry{label: "Force quit", confirm: "Force quit?", danger: true, run: func(xproto.Timestamp) error { x.Kill(w); return nil }})
 }
 
 func listEntries(x *ui.X) (list []entry) {

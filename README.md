@@ -145,7 +145,8 @@ lights of Aura. Without a compositor only the bar is there.
 # aura-menu
 
 A right click on the desktop opens programs, settings and ways to leave. A right click on the title bar
-of a window minimizes, maximizes or closes it. A middle click on the desktop lists the windows.
+or a click on its menu button opens the menu of the window: minimize, maximize, full screen, always on top,
+close and force quit. A middle click on the desktop lists the windows.
 
 `aura-wm` opens these, and `aura-session` connects them to Openbox. In another window manager, bind `aura-menu desktop`,
 `aura-menu window` and `aura-menu windows` yourself.
@@ -172,14 +173,17 @@ only asks. Where no other login window is installed, it is used by itself. To ch
 
 # aura-wm
 
-Windows get a title with their icon and three buttons. Click a window to use it.
+Windows get a title with their icon, a menu button, then minimize, maximize and close. Fixed-size windows and
+dialogs that belong to a window have only the menu and close buttons, and their window menu has no maximize or
+full screen. Click a window to use it.
 
 - Drag the title to move a window. At the left or right edge of the screen it fills that half, in a corner a
   quarter, and at the top the whole screen. Away from the edge it has its old size again.
 - Drag near an edge of a window, inside or up to 6 pixels outside, to change its size.
 - Hold Alt and drag anywhere in a window: the left button moves it, the right one changes its size.
-- Two clicks on the title maximize. A middle click puts the window below the others, a right click opens its
-  menu. The maximize button works only upwards with the middle button, and only sideways with the right one.
+- Two clicks on the title maximize. A click on the menu button or a right click on the title opens the menu of
+  the window. A middle click puts the window below the others. The maximize button works only upwards with the
+  middle button, and only sideways with the right one.
 - Escape while dragging puts the window back.
 
 | Keys | |

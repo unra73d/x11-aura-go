@@ -65,6 +65,17 @@ func (w *wm) readState(c *client) {
 	}
 }
 
+// writeActions publishes which actions the window allows. A window that cannot change its size by its title
+// buttons and menu lacks those actions.
+func (w *wm) writeActions(c *client) {
+	list := w.actions
+	if c.limited() {
+		omit := []xproto.Atom{w.x.Atom("_NET_WM_ACTION_MAXIMIZE_HORZ"), w.x.Atom("_NET_WM_ACTION_MAXIMIZE_VERT"), w.x.Atom("_NET_WM_ACTION_FULLSCREEN")}
+		list = slices.DeleteFunc(slices.Clone(list), func(a uint32) bool { return slices.Contains(omit, xproto.Atom(a)) })
+	}
+	w.x.Set32(c.win, "_NET_WM_ALLOWED_ACTIONS", xproto.AtomAtom, list...)
+}
+
 func (w *wm) writeState(c *client) {
 	var list []uint32
 	add := func(name string) { list = append(list, uint32(w.x.Atom("_NET_WM_STATE_"+name))) }
@@ -162,14 +173,25 @@ func (w *wm) property(c *client, a xproto.Atom) {
 			w.writeState(c)
 		}
 	case xproto.AtomWmNormalHints:
-		was := c.sizes.fixed()
+		wasFixed, wasLimited := c.sizes.fixed(), c.limited()
 		c.sizes = readSizes(x.Prop32(c.win, "WM_NORMAL_HINTS"))
-		if c.sizes.fixed() != was {
+		fixed, limited := c.sizes.fixed() != wasFixed, c.limited() != wasLimited
+		if fixed {
 			w.showGrip(c)
+		}
+		if limited {
+			w.writeActions(c)
+		}
+		if fixed || limited {
 			w.draw(c)
 		}
 	case xproto.AtomWmTransientFor:
+		was := c.limited()
 		c.parent = w.parentOf(c)
+		if c.limited() != was {
+			w.writeActions(c)
+			w.draw(c)
+		}
 		w.stackChanged = true
 	case x.Atom("WM_PROTOCOLS"):
 		w.readProtocols(c)
@@ -186,9 +208,11 @@ func (w *wm) property(c *client, a xproto.Atom) {
 			w.relayout()
 		}
 	case x.Atom("_MOTIF_WM_HINTS"), x.Atom("_NET_WM_WINDOW_TYPE"):
-		was := c.insets()
+		was, wasLimited := c.insets(), c.limited()
 		c.plain = w.wantsNoFrame(c.win)
-		w.readKind(c)
+		if a == x.Atom("_NET_WM_WINDOW_TYPE") {
+			w.readKind(c)
+		}
 		if in := c.insets(); in != was {
 			if !c.large() { // the place of the frame stays
 				at := was.outside(c.rect).Min.Add(image.Pt(in.left, in.top))
@@ -196,6 +220,10 @@ func (w *wm) property(c *client, a xproto.Atom) {
 			}
 			w.layout(c)
 			w.reshape(c)
+		}
+		if c.limited() != wasLimited {
+			w.writeActions(c)
+			w.draw(c)
 		}
 		w.stackChanged = true
 	}

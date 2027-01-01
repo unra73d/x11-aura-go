@@ -61,6 +61,9 @@ type client struct {
 
 func (c *client) fixedPlace() bool { return c.kind == "DOCK" || c.kind == "DESKTOP" }
 
+// limited reports whether the window does not change its size by its title buttons and menu.
+func (c *client) limited() bool { return c.sizes.fixed() || c.kind == "DIALOG" && c.parent != 0 }
+
 func (c *client) framed() bool {
 	switch c.kind {
 	case "NORMAL", "DIALOG", "UTILITY", "TOOLBAR":
@@ -160,7 +163,7 @@ func (w *wm) manage(win xproto.Window, existing bool) {
 	w.layout(c)
 	w.reshape(c)
 	w.writeState(c)
-	x.Set32(win, "_NET_WM_ALLOWED_ACTIONS", xproto.AtomAtom, w.actions...)
+	w.writeActions(c)
 	if c.hasStrut {
 		w.relayout()
 	}
@@ -432,6 +435,7 @@ type button int
 
 const (
 	noButton button = iota
+	menuButton
 	minimizeButton
 	maximizeButton
 	closeButton
@@ -448,10 +452,10 @@ func pixel(c interface{ RGBA() (r, g, b, a uint32) }) uint32 {
 }
 
 func (w *wm) buttons(c *client) []button {
-	if c.sizes.fixed() || c.kind == "DIALOG" && c.parent != 0 {
-		return []button{closeButton}
+	if c.limited() {
+		return []button{menuButton, closeButton}
 	}
-	return []button{minimizeButton, maximizeButton, closeButton}
+	return []button{menuButton, minimizeButton, maximizeButton, closeButton}
 }
 
 // buttonAt finds the button at a place in the frame.
