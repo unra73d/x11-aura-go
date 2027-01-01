@@ -112,6 +112,9 @@ func (s *Session) start() {
 	if s.keys, err = newKeyboard(); err != nil {
 		log.Print("hotkeys: ", err)
 	} else {
+		s.keys.tellLayout.Store(s.cfg.LayoutNote)
+		settings := s.cfg.Keyboard
+		s.keys.settings.Store(&settings)
 		s.keys.keys = s.cfg.hotkeys()
 		s.keys.grab()
 	}
@@ -209,6 +212,8 @@ func (s *Session) apply(c *Config) {
 	}
 	if s.keys != nil {
 		s.keys.tellLayout.Store(c.LayoutNote)
+		settings := c.Keyboard
+		s.keys.settings.Store(&settings)
 		s.keys.set <- c.hotkeys()
 	}
 	if s.look != nil {
@@ -424,12 +429,12 @@ func autostartApps() (list []*apps.App) {
 // --- small things around the jobs ---
 
 func setKeyboard(c *Config) {
-	if c.Keyboard == "" {
+	if len(c.Keyboard.Main()) == 0 {
 		return
 	}
-	args := []string{"-layout", c.Keyboard, "-option", ""}
-	if c.KeyboardOptions != "" {
-		args = append(args, "-option", c.KeyboardOptions)
+	args := []string{"-layout", strings.Join(c.Keyboard.Layouts(), ","), "-option", ""}
+	if options := c.Keyboard.Options(); len(options) > 0 {
+		args = append(args, "-option", strings.Join(options, ","))
 	}
 	if out, err := exec.Command("setxkbmap", args...).CombinedOutput(); err != nil {
 		log.Printf("keyboard: %v: %s", err, strings.TrimSpace(string(out)))

@@ -126,15 +126,3 @@ func (x *X) Layouts() []string {
 	}
 	return strings.Split(p[2], ",")
 }
-
-// LayoutName is the short name of a layout, such as EN.
-func (x *X) LayoutName(group int) string {
-	l := x.Layouts()
-	if group >= len(l) {
-		return "?"
-	}
-	if text := strings.ToUpper(l[group]); text != "US" && text != "GB" {
-		return text
-	}
-	return "EN"
-}

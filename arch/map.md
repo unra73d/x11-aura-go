@@ -75,6 +75,7 @@ flowchart TB
     subgraph shared [Shared packages]
         pieces[Pieces of windows<br>list to choose from, dial, light around a window]
         widgets[Widget host<br>runs the widget files]
+        keyboard[Keyboard layouts<br>names, variants, order and settings]
         part[Parts<br>start, end and restart of a part]
         work[Work on the system<br>installed programs, files of the user,<br>sound, power, screens, notifications]
         ui[Windows and drawing<br>X server, input, fonts, controls]
@@ -88,6 +89,8 @@ flowchart TB
     programs -.->|against the rules| programs & session
     pieces --> work & ui & light
     widgets & part & work --> ui
+    widgets --> keyboard
+    keyboard --> ui
     ui & light --> base
 ```
 

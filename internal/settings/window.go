@@ -401,6 +401,9 @@ func (w *window) activate(i int) {
 			was := r.all()[r.index]
 			cmd := sessionKeys()[was]
 			w.record(commandName(cmd), was, func(w *window, v string) { w.setKey(was, v, cmd) })
+		case r.activate != nil:
+			w.control = w.places[i]
+			r.activate(w, r)
 		}
 	}
 	w.dirty = true

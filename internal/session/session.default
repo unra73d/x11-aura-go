@@ -56,9 +56,15 @@ gtk_theme =
 gtk_font =
 dpi =
 
-# Keyboard layouts, such as us,ua. Empty: leave them as they are
+# Keyboard layouts, such as us,ua or cz(qwerty). Empty: leave them as they are
 keyboard =
-# For example grp:alt_shift_toggle or grp:caps_toggle
+# The layouts after the main ones; the full cycle reaches these
+keyboard_secondary =
+# The keys that switch the main layouts, or none to turn them off
+keyboard_key = super+space
+# The option that switches all layouts, main ones first, or none to turn it off
+keyboard_switch = grp:ctrl_space_toggle
+# Other XKB options, such as grp:alt_shift_toggle or grp:caps_toggle
 keyboard_options =
 # Show the layout for a second when a key changes it
 layout_note = true

@@ -15,6 +15,7 @@ import (
 	"github.com/jezek/xgb/dpms"
 	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/light"
 	"github.com/unra73d/x11-aura-go/internal/part"
 	"github.com/unra73d/x11-aura-go/internal/pix"
@@ -577,7 +578,7 @@ func (w *window) drawCard(img *image.RGBA) {
 	}
 	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
 	p.SecretBoxIn(img, field, textR, &w.field, hint, true, click)
-	lang := w.x.LayoutName(w.group)
+	lang := keyboard.ShortAt(w.x.Layouts(), w.group)
 	langR := image.Rect(field.Max.X-ui.FieldMarkPad, mid.Y-ui.ButtonHeight/2, field.Max.X-ui.FieldPadRight, mid.Y+ui.ButtonHeight/2)
 	if n := len(w.x.Layouts()); n > 1 && w.xkb != nil {
 		p.ButtonAs(img, langR, lang, ui.ButtonStyle{Kind: ui.Quiet, Color: p.Accent}, func() { w.xkb.Lock((w.group + 1) % n) })

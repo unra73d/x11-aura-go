@@ -220,7 +220,7 @@ func (s *Screen) Picture(name string) {
 	}
 }
 
-var names = map[string]xproto.Keysym{"Control": 0xffe3, "Shift": 0xffe1, "Alt": 0xffe9, "Return": 0xff0d, "Escape": 0xff1b, "space": ' ', "Tab": 0xff09, "Down": 0xff54, "Up": 0xff52, "Left": 0xff51, "Right": 0xff53, "Print": 0xff61}
+var names = map[string]xproto.Keysym{"Control": 0xffe3, "Shift": 0xffe1, "Alt": 0xffe9, "Super": 0xffeb, "Return": 0xff0d, "Escape": 0xff1b, "space": ' ', "Tab": 0xff09, "Down": 0xff54, "Up": 0xff52, "Left": 0xff51, "Right": 0xff53, "Delete": 0xffff, "Print": 0xff61}
 
 func (s *Screen) find(sym xproto.Keysym) (code byte, shift bool) {
 	for level := range 2 {

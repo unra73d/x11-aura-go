@@ -13,6 +13,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
+	kb "github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/notice"
 	"github.com/unra73d/x11-aura-go/internal/sound"
 	"github.com/unra73d/x11-aura-go/internal/ui"
@@ -45,23 +46,35 @@ type code struct {
 
 // keyboard runs commands on hotkeys. It has its own connection, so a slow command never blocks the session.
 type keyboard struct {
-	x     *ui.X
-	keys  map[hotkey]string
-	codes map[code]string // the same, as the X server sees them
-	set   chan map[hotkey]string
-	power *powerWorker
+	x        *ui.X
+	xkb      *ui.Xkb
+	keys     map[hotkey]string
+	codes    map[code]string // the same, as the X server sees them
+	set      chan map[hotkey]string
+	power    *powerWorker
+	settings atomic.Pointer[kb.Settings] // for the main hotkey and the layout names
 
 	tellLayout atomic.Bool
 	layout     chan string // the newest one to show
+
+	mainPressed atomic.Int32  // main hotkey presses waiting for the worker
+	mainWake    chan struct{} // wakes the worker
+	changed     chan int      // groups of key-switched layouts waiting for the worker
 }
+
+const mainLayoutKey = ":main-layout"
 
 func newKeyboard() (*keyboard, error) {
 	x, err := ui.Open()
 	if err != nil {
 		return nil, err
 	}
-	ui.NewXkb(x.Conn) // without it only the changes of the layout are not seen
-	return &keyboard{x: x, set: make(chan map[hotkey]string, 1), layout: make(chan string, 1)}, nil
+	xkb, err := ui.NewXkb(x.Conn)
+	if err != nil {
+		log.Print("keyboard layout: ", err) // without it only the changes of the layout are not seen
+	}
+	return &keyboard{x: x, xkb: xkb, set: make(chan map[hotkey]string, 1), layout: make(chan string, 1),
+		mainWake: make(chan struct{}, 1), changed: make(chan int, 1)}, nil
 }
 
 // hotkeys are the keys of the config together with the special ones.
@@ -70,6 +83,11 @@ func (c *Config) hotkeys() map[hotkey]string {
 	if c.MediaKeys {
 		for sym, cmd := range mediaKeys {
 			keys[hotkey{0, sym}] = cmd
+		}
+	}
+	if c.Keyboard.MainCount() > 0 && c.Keyboard.Hotkey() != kb.None {
+		if mods, sym, err := ui.ParseHotkey(c.Keyboard.Hotkey()); err == nil {
+			keys[hotkey{mods, sym}] = mainLayoutKey
 		}
 	}
 	for name, cmd := range c.Keys {
@@ -86,7 +104,13 @@ func (c *Config) hotkeys() map[hotkey]string {
 func (k *keyboard) loop() {
 	events := k.x.Events()
 	go k.showLayouts()
-	defer close(k.layout)
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() { defer close(stopped); k.layoutWorker(done) }()
+	defer func() {
+		close(done)
+		<-stopped
+		close(k.layout)
+	}()
 	var up xproto.KeyReleaseEvent
 	for {
 		select {
@@ -105,8 +129,15 @@ func (k *keyboard) loop() {
 				const mods = xproto.ModMaskShift | xproto.ModMaskControl | xproto.ModMask1 | xproto.ModMask4
 				held := e.Detail == up.Detail && e.Time == up.Time // a key that is held is let go and pressed at once
 				// Holding a key changes the volume further, but does not start a program many times.
-				if cmd := k.codes[code{e.State & mods, e.Detail}]; cmd != "" && (!held || strings.HasPrefix(cmd, ":")) {
-					go runKey(k.power, cmd)
+				if cmd := k.codes[code{e.State & mods, e.Detail}]; cmd != "" {
+					switch {
+					case cmd == mainLayoutKey:
+						if !held {
+							k.pressMain()
+						}
+					case !held || strings.HasPrefix(cmd, ":"):
+						go runKey(k.power, cmd)
+					}
 				}
 			case xproto.KeyReleaseEvent:
 				up = e

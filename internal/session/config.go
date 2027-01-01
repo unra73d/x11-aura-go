@@ -2,6 +2,7 @@ package session
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"image/color"
 	"maps"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	kb "github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/power"
 	"github.com/unra73d/x11-aura-go/internal/speech"
 	"github.com/unra73d/x11-aura-go/internal/ui"
@@ -26,7 +28,7 @@ type Config struct {
 	Wallpaper                 string
 	Color                     color.NRGBA
 	LockOnSleep, XDGAutostart bool
-	Keyboard, KeyboardOptions string
+	Keyboard                  kb.Settings
 	MouseSpeed, TouchpadSpeed speed
 	MouseNaturalScroll        onOff
 	MouseLeftHanded           onOff
@@ -55,6 +57,7 @@ func newConfig() *Config {
 func loadConfig() (*Config, error) {
 	c := newConfig()
 	err := conf.Load(conf.Path("session"), c.set)
+	err = errors.Join(err, c.Keyboard.LeftOut())
 	c.MCP = conf.LoadMCP()
 	if slices.ContainsFunc(c.Autostart, speech.OldStart) && speech.Ready(speech.Listen) {
 		c.Listen = true
@@ -65,6 +68,9 @@ func loadConfig() (*Config, error) {
 
 func (c *Config) set(k, v string) (err error) {
 	if known, err := c.Power.Set(k, v); known {
+		return err
+	}
+	if known, err := c.Keyboard.Set(k, v); known {
 		return err
 	}
 	if name, ok := strings.CutPrefix(k, "key."); ok {
@@ -135,10 +141,6 @@ func (c *Config) set(k, v string) (err error) {
 		err = conf.SetBool(&c.LockOnSleep, v)
 	case "xdg_autostart":
 		err = conf.SetBool(&c.XDGAutostart, v)
-	case "keyboard":
-		c.Keyboard = v
-	case "keyboard_options":
-		c.KeyboardOptions = v
 	case "mouse_speed":
 		err = c.MouseSpeed.set(k, v)
 	case "touchpad_speed":

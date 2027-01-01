@@ -2,6 +2,14 @@
 
 Why the architecture is like this, the newest first.
 
+## 2027-01-01: One shared package owns keyboard layout entries, names, variants and settings
+Why: The same layout entry is used by the settings, the session, notifications, the widget and agents, and separate copies had already shown a variant as a raw name.
+Rejected: Keeping names in the session and settings, because variants made the copies disagree and each new place would parse raw XKB names itself.
+
+## 2027-01-01: Aura handles only the main-layout hotkey, and XKB cycles all layouts
+Why: XKB can cycle all groups but not only the main ones, and the user wants a main hotkey that goes straight from a secondary layout to the first main layout.
+Rejected: Handling both hotkeys in Aura, because Aura would have to override XKB's own cycle and options; one hotkey with tap and hold, because two separate keys are simpler.
+
 ## 2026-12-31: The performance profile changes through a small root helper called by pkexec under a polkit rule
 Why: The active local user must change the profile without a password and without a daemon, and only this one change may run as root.
 Rejected: power-profiles-daemon, because it adds a service to install, run and talk to; a setuid helper, because it gives root to a program that is always reachable; direct sysfs writes only, because the file belongs to root; and letting pkexec run the desktop or a helper that takes arbitrary commands.

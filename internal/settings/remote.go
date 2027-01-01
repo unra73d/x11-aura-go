@@ -136,9 +136,6 @@ func SetRemote(id string, values []string, full bool) error {
 			return fmt.Errorf("%s: %q: %w", id, v, err)
 		}
 	}
-	if o.key == "layout" && o.kind == list && (len(values) == 0 || len(values) > 4) {
-		return errors.New("there can be one to four layouts")
-	}
 	return o.set(values...)
 }
 
@@ -162,6 +159,9 @@ func setHotkey(keys string, values []string) error {
 			return fmt.Errorf("these keys belong to the setting %s", f.id)
 		}
 	}
+	if by := layoutKey(keys); by != "" {
+		return fmt.Errorf("these keys are used by %s", by)
+	}
 	return setKeys(func(set func(string, string)) { set(keys, cmp.Or(values[0], "none")) })
 }
 
@@ -175,10 +175,6 @@ func (o *option) allows(v string) error {
 	case pick:
 		if !slices.ContainsFunc(o.choices, func(c string) bool { id, _ := choiceName(c); return id == v }) {
 			return errors.New("not one of the choices")
-		}
-	case list:
-		if o.key == "layout" && !slices.ContainsFunc(xkbNames("layout"), func(c choice) bool { return c.id == v }) {
-			return errors.New("no such layout")
 		}
 	}
 	return o.valid(v)

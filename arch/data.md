@@ -11,11 +11,12 @@ Why: The user may edit them by hand, and must find their own lines and comments 
 - Breaks: A program reads or writes a settings file in its own way, writes it anew from memory, or keeps a setting
   elsewhere.
 
-## meaning: Each setting has one owner of its meaning
-Why: If two places know the default or the limits, they will disagree.
-- Follows: The usual value, the allowed values and the change from an older form are in one place. Who shows or edits
-  the setting asks there.
-- Breaks: A default or a limit is written down a second time, or a program repairs the old settings of another.
+## meaning: Each setting or shared value has one owner of its meaning
+Why: If two places know a default, a limit, a name or an old form, they will disagree.
+- Follows: The usual value, the allowed values, the change from an older form and the way a value is read and named
+  are in one place. Who shows, edits, applies or draws a value asks there.
+- Breaks: A default, a limit, a name or the reading of an old form is written down a second time, or a program parses
+  or repairs a shared value in its own way.
 
 ## source: The session owns the power source and the values kept for each source
 Why: The source and the five values that follow it must change together, whichever program the user uses.

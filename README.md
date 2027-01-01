@@ -114,6 +114,7 @@ The config of fridock, the old name of the dock, is taken over on the first star
 - With LightDM, locking shows its login screen, and logging in there brings you back. The locker still
   covers the session behind it, so it has to be installed too. `locker = i3lock` uses only the locker.
 - `loginctl lock-session` and switching to another user cover the session as well.
+- `keyboard` and `keyboard_secondary` are the main layouts and the rest. Super+Space switches the main layouts and Ctrl+Space switches all of them: `keyboard_key` and `keyboard_switch` change the keys, and `none` turns one off. An old `grp:` option in `keyboard_options` keeps working; saving the keyboard settings writes the new option and keeps your other options.
 - A key that switches the keyboard layout shows its name for a second. `layout_note = false` turns that off.
 - `mouse_speed` and `touchpad_speed` go from -100 to 100, also for devices that are plugged in later. Without a value a device stays as it is. They need the libinput driver.
 - `mouse_natural_scroll`, `mouse_left_handed`, `touchpad_tap`, `touchpad_natural_scroll` and `touchpad_typing_off` are true or false. Without a value a device stays as it is, and a device without that setting is left alone. They need libinput too.
@@ -368,8 +369,10 @@ It is based on [linux-id](https://github.com/matejsmycka/linux-id) and [tpm-fido
 All settings are saved right away. Type to find a setting on any page. Arrow keys, Tab, Space and Enter
 work too, Delete removes a line of a list, and Alt with the arrow keys moves it.
 
-Themes, colours, wallpapers, fonts, programs and keyboard layouts are chosen from what is there. To
-change a hotkey, click it and press the new keys. "Reset" beside a setting brings its usual value back.
+Themes, colours, wallpapers, fonts, programs and keyboard layouts are chosen from what is there. A
+language opens its variants, such as Czech (QWERTY). Keyboard layouts have a main list and a secondary
+list, each with its own order. To change a hotkey, click it and press the new keys. "Reset" beside a
+setting brings its usual value back.
 
 A new arrangement of the monitors goes back after 15 seconds unless you keep it.
 

@@ -11,6 +11,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/aura"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -281,7 +282,7 @@ func (d *dialog) draw() {
 	field := image.Rect(pad, y, boxW-pad, y+36)
 	textR := image.Rect(field.Min.X+ui.FieldPadLeft, field.Min.Y, field.Max.X-ui.FieldMarkPad, field.Max.Y)
 	p.SecretBoxIn(img, field, textR, &d.field, "", true, nil)
-	lang := d.x.LayoutName(d.group)
+	lang := keyboard.ShortAt(d.x.Layouts(), d.group)
 	p.LabelFont(img, image.Rect(field.Max.X-ui.FieldMarkPad, field.Min.Y, field.Max.X-ui.FieldPadRight, field.Max.Y), lang, p.Bold, ui.Hint, ui.Right, p.Accent)
 	y += 52
 	note, col := d.note, ui.Fade(p.Text, 0xb0)

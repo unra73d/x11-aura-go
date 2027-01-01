@@ -9,6 +9,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -24,20 +25,6 @@ var actions = []choice{
 	{id: "aura-files", label: "Files", icon: "aura-files"},
 	{id: "aura-settings", label: "Settings", icon: "aura-settings"},
 	{id: "x-terminal-emulator", label: "Terminal", icon: "utilities-terminal"},
-}
-
-// keysText is how a hotkey is written for people: Super + Shift + F1.
-func keysText(v string) string {
-	if v == "none" || v == "" {
-		return "None"
-	}
-	parts := strings.Split(v, "+")
-	for i, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			parts[i] = strings.ToUpper(p[:1]) + p[1:]
-		}
-	}
-	return strings.Join(parts, " + ")
 }
 
 // sessionKeys are the hotkeys of the session: the usual ones, and those of the file.
@@ -149,6 +136,23 @@ func addHotkey(w *window, _ *option) {
 	})
 }
 
+// layoutKey tells which keyboard layout hotkey uses keys, or "".
+func layoutKey(keys string) string {
+	s := conf.Logged(keyboard.Load())
+	if s.MainCount() == 0 {
+		return ""
+	}
+	if keyboard.SameKeys(s.Hotkey(), keys) {
+		return "the main hotkey"
+	}
+	for _, k := range keyboard.SwitchKeys(s.Switch()) {
+		if keyboard.SameKeys(k, keys) {
+			return "the full-cycle hotkey"
+		}
+	}
+	return ""
+}
+
 // usedBy tells what a hotkey does already, or "".
 func usedBy(keys string) string {
 	if cmd := sessionKeys()[keys]; cmd != "" {
@@ -161,6 +165,9 @@ func usedBy(keys string) string {
 			return p.name
 		}
 	}
+	if by := layoutKey(keys); by != "" {
+		return by
+	}
 	return ""
 }
 
@@ -170,7 +177,7 @@ func (w *window) setKey(was, keys, cmd string) {
 		return
 	}
 	if by := usedBy(keys); by != "" && keys != "none" {
-		w.fail(keysText(keys) + " is already used: " + by)
+		w.fail(keyboard.KeysText(keys) + " is already used: " + by)
 		return
 	}
 	w.report(setKeys(func(set func(string, string)) {
@@ -219,8 +226,8 @@ func (r *recorder) key(w *window, k ui.Key, e xproto.KeyPressEvent) {
 		r.bad = "Hold Super, Ctrl or Alt too"
 		return
 	}
-	if by := usedBy(name); by != "" && !strings.EqualFold(name, r.was) {
-		r.bad = keysText(name) + " is already used: " + by
+	if by := usedBy(name); by != "" && !keyboard.SameKeys(name, r.was) {
+		r.bad = keyboard.KeysText(name) + " is already used: " + by
 		return
 	}
 	w.closePopup()

@@ -3,6 +3,7 @@ package widget
 import (
 	"sync"
 
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -80,7 +81,7 @@ func (l *layoutService) layouts() []string {
 	}
 	out := make([]string, len(raw))
 	for i := range raw {
-		out[i] = l.x.LayoutName(i)
+		out[i] = keyboard.ShortAt(raw, i)
 	}
 	return out
 }

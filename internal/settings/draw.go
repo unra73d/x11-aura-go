@@ -7,6 +7,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"github.com/unra73d/x11-aura-go/internal/widget"
 )
@@ -381,13 +382,13 @@ func (w *window) item(o *option, v string) (label, icon, keys string) {
 		return v + " (not installed)", "", ""
 	case "hotkeys":
 		name, icon := describe(sessionKeys()[v])
-		return name, icon, keysText(v)
+		return name, icon, keyboard.KeysText(v)
 	case "autostart":
 		name, icon := describe(v)
 		return name, icon, ""
 	}
 	if o.name != nil {
-		return o.name(v), "", v
+		return o.name(v), "", ""
 	}
 	return v, "", ""
 }
@@ -408,7 +409,7 @@ func (w *window) drawList(img *image.RGBA, i int, r row, in image.Rectangle) {
 	if r.index >= len(all) {
 		return
 	}
-	if w.dragged != nil && w.dragged.key == r.key {
+	if w.dragged != nil && w.dragged == r.option {
 		// The others make room for the one that is moved.
 		to := w.dropAt(r.option)
 		n := r.index
@@ -436,6 +437,9 @@ func (w *window) drawItem(img *image.RGBA, i int, r row, v string, in image.Rect
 			start := w.mouse
 			w.hold(func(at image.Point, done bool) {
 				if w.dragged == nil && abs(at.Y-start.Y) < 6 {
+					if done && r.activate != nil {
+						w.activate(i)
+					}
 					return
 				}
 				w.dragged, w.from, w.dragY = r.option, r.index, at.Y-start.Y
@@ -451,7 +455,7 @@ func (w *window) drawItem(img *image.RGBA, i int, r row, v string, in image.Rect
 		}
 		x += 22
 	}
-	if r.key != "layout" {
+	if !r.noIcon {
 		if img2 := w.icon(icon, label, 28); img2 != nil {
 			ui.DrawIcon(img, img2, image.Rect(x, mid-14, x+28, mid+14))
 		}
@@ -491,7 +495,7 @@ func (w *window) dropAt(o *option) int {
 // drawDragged draws the item under the pointer, above the others.
 func (w *window) drawDragged(img *image.RGBA) {
 	for i, r := range w.rows {
-		if r.option.key != w.dragged.key || r.index != w.from || r.kind != list {
+		if r.option != w.dragged || r.index != w.from || r.kind != list {
 			continue
 		}
 		at := w.places[i].Add(image.Pt(0, w.dragY))

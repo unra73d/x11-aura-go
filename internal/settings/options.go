@@ -15,6 +15,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/dock"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/power"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
@@ -51,9 +52,11 @@ type option struct {
 	stops           []int            // the only places of the slider, if there are any
 	show            func(int) string // the number as a text
 	check           func(string) error
-	name            func(string) string // the value as a text, for a chooser
+	name            func(string) string // the value as a text, for a chooser or a list row
 	open            func(*window)       // what a button or a chooser does
 	add             []adder             // the buttons below a list
+	activate        func(*window, row)  // what a click or Return on a list row does
+	noIcon          bool                // a list row shows no icon
 
 	// These replace the file, for what is not in one or not in this form.
 	read  func() string
@@ -536,7 +539,7 @@ func (o *option) text() string {
 		_, name := choiceName(o.choices[o.current()])
 		return name
 	case o.kind == hotkey:
-		return keysText(v)
+		return keyboard.KeysText(v)
 	case o.name != nil:
 		return o.name(v)
 	}

@@ -1,13 +1,18 @@
 package settings
 
 import (
+	"context"
+	"log"
 	"math"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 )
 
 // glowArgs are the options of aura-glow. What is not known here stays as it is.
@@ -117,7 +122,7 @@ func auraColours() []option {
 		return list
 	}
 	all := option{kind: chooser, file: "theme", key: "aura_colors", value: conf.AuraColors}
-	now := splitList(all.get())
+	now := keyboard.Split(all.get())
 	for i, c := range now {
 		if i == 3 {
 			break
@@ -125,7 +130,7 @@ func auraColours() []option {
 		list = append(list, option{kind: colour, id: "theme.aura_color_" + strconv.Itoa(i+1), basic: true, label: []string{"First colour", "Second colour", "Third colour"}[i],
 			read: func() string { return c },
 			write: func(v string) error {
-				l := splitList(all.get())
+				l := keyboard.Split(all.get())
 				if i >= len(l) {
 					return nil
 				}
@@ -138,7 +143,7 @@ func auraColours() []option {
 	}
 	return append(list, option{kind: toggle, id: "theme.aura_third_color", basic: true, label: "A third colour", read: func() string { return strconv.FormatBool(len(now) > 2) },
 		write: func(v string) error {
-			l := splitList(all.get())
+			l := keyboard.Split(all.get())
 			if len(l) < 2 {
 				l = append(l, "#7a2cff")
 			}
@@ -152,137 +157,150 @@ func auraColours() []option {
 
 // --- the keyboard ---
 
-// xkbNames reads a section of the list of keyboard layouts and options.
-func xkbNames(section string) (list []choice) {
-	for _, f := range []string{"/usr/share/X11/xkb/rules/evdev.lst", "/usr/share/X11/xkb/rules/base.lst"} {
-		if list = parseXkb(readFile(f), section); len(list) > 0 {
-			return list
-		}
-	}
-	return nil
-}
+const systemQueryWait = 2 * time.Second
 
-func parseXkb(data, section string) (list []choice) {
-	in := false
-	for _, l := range strings.Split(data, "\n") {
-		if name, ok := strings.CutPrefix(l, "! "); ok {
-			in = strings.TrimSpace(name) == section
-			continue
-		}
-		if id, name, ok := strings.Cut(strings.TrimSpace(l), " "); in && ok {
-			list = append(list, choice{id: id, label: strings.TrimSpace(name)})
-		}
+// systemKeyboard asks the X server what layouts, variants and options are used now.
+func systemKeyboard() keyboard.System {
+	ctx, cancel := context.WithTimeout(context.Background(), systemQueryWait)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "setxkbmap", "-query").Output()
+	if err != nil {
+		log.Print("keyboard layout: ", err)
 	}
-	return list
-}
-
-// systemKeyboard asks the X server what is used now.
-func systemKeyboard() (layouts, options string) {
-	out, _ := exec.Command("setxkbmap", "-query").Output()
+	var layouts, variants string
+	var sys keyboard.System
 	for _, l := range strings.Split(string(out), "\n") {
 		k, v, _ := strings.Cut(l, ":")
 		switch k {
 		case "layout":
 			layouts = strings.TrimSpace(v)
+		case "variant":
+			variants = strings.TrimSpace(v)
 		case "options":
-			options = strings.TrimSpace(v)
+			sys.Options = keyboard.Split(strings.TrimSpace(v))
 		}
 	}
-	return layouts, options
+	sys.Main = keyboard.Entries(layouts, variants)
+	return sys
 }
 
-func splitList(s string) []string {
-	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
+// keyboardState reads the file and the system setup the settings take into it when it has no layouts.
+func keyboardState() (keyboard.Settings, keyboard.System) {
+	s := keyboardLoaded()
+	if s.HasLayouts() {
+		return s, keyboard.System{}
+	}
+	sys := systemKeyboard()
+	return s.WithSystem(sys), sys
+}
+
+// keyboardShown is the keyboard settings as the page shows them.
+func keyboardShown() keyboard.Settings {
+	s, _ := keyboardState()
+	return s
 }
 
 // keyboardNow is what the config says, or else what the system uses.
-func keyboardNow() (layouts, options []string) {
-	f, err := conf.Open(conf.Path("session"))
-	if err == nil {
-		layouts, options = splitList(f.Get("keyboard", "")), splitList(f.Get("keyboard_options", ""))
-	}
-	if len(layouts) == 0 {
-		l, o := systemKeyboard()
-		layouts, options = splitList(l), splitList(o)
-	}
-	return layouts, options
+func keyboardNow() (main, secondary []string) {
+	s := keyboardShown()
+	return s.Main(), s.Secondary()
 }
 
-// setKeyboard writes both: the options count only together with the layouts.
-func setKeyboard(layouts, options []string) error {
-	return save("session", func(f *conf.File) {
-		f.Set("keyboard", strings.Join(layouts, ","))
-		f.Set("keyboard_options", strings.Join(options, ","))
-	}, false)
+func keyboardLoaded() keyboard.Settings {
+	return conf.Logged(keyboard.Load())
 }
 
-const noSwitch = "none"
+// saveKeyboard adopts the layouts and options the settings show from the system when the file has
+// no layouts, saves the keyboard settings through the keyboard package and tells the session.
+func saveKeyboard(change func(keyboard.System) error) error {
+	_, sys := keyboardState()
+	if err := change(sys); err != nil {
+		return err
+	}
+	return reloadSession()
+}
+
+func switchChoices() []string {
+	keys := []string{keyboard.None + "|Only the icon in the dock"}
+	for _, c := range keyboard.Switches() {
+		keys = append(keys, c.ID+"|"+c.Label)
+	}
+	return keys
+}
+
+func addLayout(w *window, o *option) {
+	main, secondary := keyboardNow()
+	if len(main)+len(secondary) >= keyboard.MaxLayouts {
+		w.fail("The X server has room for four layouts")
+		return
+	}
+	have := o.all()
+	used := map[string]bool{}
+	for _, e := range have {
+		used[keyboard.Language(e)] = true
+	}
+	var list []choice
+	for _, c := range keyboard.Layouts() {
+		if !used[c.ID] {
+			list = append(list, choice{id: c.ID, label: c.Label, hint: c.ID})
+		}
+	}
+	w.popup = newMenu("Add a layout", list, func(w *window, c choice) { w.save(o, append(have, c.id)...) })
+}
+
+// chooseVariant opens the variants of the language of a layout row and replaces that entry in place.
+func chooseVariant(w *window, r row) {
+	all := r.all()
+	if r.index < 0 || r.index >= len(all) {
+		return
+	}
+	entry := all[r.index]
+	lang := keyboard.Language(entry)
+	variants := []choice{{id: lang, label: keyboard.Label(lang)}}
+	for _, v := range keyboard.Variants(lang) {
+		variants = append(variants, choice{id: keyboard.Entry{Language: lang, Variant: v.ID}.String(), label: v.Label})
+	}
+	w.popup = newMenu(keyboard.Label(entry), variants, func(w *window, c choice) {
+		list := slices.Clone(all)
+		list[r.index] = c.id
+		w.save(r.option, list...)
+	}).under(w.control, entry)
+}
 
 func keyboardOptions() []option {
-	names := xkbNames("layout")
-	layouts, options := keyboardNow()
-	keys := []string{noSwitch + "|Only the icon in the dock"}
-	common := []string{"grp:win_space_toggle", "grp:alt_shift_toggle", "grp:ctrl_shift_toggle", "grp:caps_toggle", "grp:shifts_toggle", "grp:toggle", "grp:rctrl_toggle"}
-	all := xkbNames("option")
-	for _, id := range common {
-		for _, c := range all {
-			if c.id == id {
-				keys = append(keys, id+"|"+strings.Replace(c.label, "Win+", "Super+", 1))
-			}
-		}
-	}
-	for _, c := range all {
-		if strings.HasPrefix(c.id, "grp:") && !slices.Contains(common, c.id) {
-			keys = append(keys, c.id+"|"+c.label)
-		}
-	}
-	isSwitch := func(o string) bool { return strings.HasPrefix(o, "grp:") }
+	keys := switchChoices()
+	shown := sync.OnceValue(keyboardShown)
 	return []option{
-		{kind: heading, label: "Layouts", help: "The first one is used after login. Drag to change the order"},
-		{kind: list, id: "keyboard.layouts", key: "layout", lines: func() []string { l, _ := keyboardNow(); return l },
-			store: func(l []string) error {
-				if len(l) == 0 {
-					return errText("one layout has to stay")
-				}
-				return setKeyboard(l, options)
-			},
-			name: func(id string) string {
-				for _, c := range names {
-					if c.id == id {
-						return c.label
-					}
-				}
-				return id
-			},
-			add: []adder{{"Add a layout", func(w *window, o *option) {
-				have := o.all()
-				var l []choice
-				for _, c := range names {
-					if !slices.Contains(have, c.id) {
-						c.hint = c.id
-						l = append(l, c)
-					}
-				}
-				if len(have) >= 4 {
-					w.fail("The X server has room for four layouts")
-					return
-				}
-				w.popup = newMenu("Add a layout", l, func(w *window, c choice) { w.save(o, append(have, c.id)...) })
-			}}}},
-		{kind: toggle, file: "session", key: "layout_note", basic: true, label: "Show the layout when it changes", help: "For a second, in a notification", value: "true"},
-		{kind: pick, id: "keyboard.switch", label: "Keys that switch the layout", choices: keys,
-			read: func() string {
-				if i := slices.IndexFunc(options, isSwitch); i >= 0 {
-					return options[i]
-				}
-				return noSwitch
-			},
+		{kind: heading, label: "Main layouts", help: "The first one is used after login. Drag to change the order"},
+		{kind: hotkey, id: "keyboard.main", label: "Main hotkey", help: "Switches the main layouts", value: keyboard.DefaultHotkey,
+			read: func() string { return shown().Hotkey() },
 			write: func(v string) error {
-				o := slices.DeleteFunc(slices.Clone(options), isSwitch)
-				if v != noSwitch {
-					o = append(o, v)
-				}
-				return setKeyboard(layouts, o)
+				return saveKeyboard(func(sys keyboard.System) error { return keyboard.SaveHotkey(v, sys) })
 			}},
+		{kind: list, id: "keyboard.layouts", check: keyboard.ValidEntry, noIcon: true,
+			lines: func() []string { return shown().Main() },
+			store: func(l []string) error {
+				_, secondary := keyboardNow()
+				return saveKeyboard(func(sys keyboard.System) error { return keyboard.SaveLayouts(l, secondary, sys) })
+			},
+			name:     keyboard.Label,
+			activate: func(w *window, r row) { chooseVariant(w, r) },
+			add:      []adder{{"Add a layout", addLayout}}},
+		{kind: heading, label: "Secondary layouts", help: "After the main ones. Drag to change the order"},
+		{kind: list, id: "keyboard.secondary", check: keyboard.ValidEntry, noIcon: true,
+			lines: func() []string { return shown().Secondary() },
+			store: func(l []string) error {
+				main, _ := keyboardNow()
+				return saveKeyboard(func(sys keyboard.System) error { return keyboard.SaveLayouts(main, l, sys) })
+			},
+			name:     keyboard.Label,
+			activate: func(w *window, r row) { chooseVariant(w, r) },
+			add:      []adder{{"Add a layout", addLayout}}},
+		{kind: pick, id: "keyboard.switch", label: "Full-cycle hotkey", help: "Switches all layouts, main ones first", choices: keys,
+			read: func() string { return shown().Switch() },
+			write: func(v string) error {
+				return saveKeyboard(func(sys keyboard.System) error { return keyboard.SaveSwitch(v, sys) })
+			}},
+		{kind: toggle, file: "session", key: "layout_note", basic: true, label: "Show the layout when it changes", help: "For a second, in a notification", value: "true"},
 	}
 }

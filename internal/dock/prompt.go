@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/unra73d/x11-aura-go/internal/keyboard"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"github.com/unra73d/x11-aura-go/internal/widget"
 )
@@ -61,7 +62,7 @@ func (d *Dock) drawPrompt(img *image.RGBA) {
 		}
 	}
 	p.LabelIn(img, image.Rect(pad, 8, w-pad-36, 28), title, ui.Title, ui.Left, color.NRGBA{})
-	lang := d.x.LayoutName(d.group)
+	lang := keyboard.ShortAt(d.x.Layouts(), d.group)
 	p.LabelIn(img, image.Rect(w-pad-60, 8, w-pad, 28), lang, ui.Hint, ui.Right, p.Accent)
 
 	p.SecretBox(img, image.Rect(pad, 34, w-pad, 34+ui.ControlHeight), &pr.field, "", true, nil)
