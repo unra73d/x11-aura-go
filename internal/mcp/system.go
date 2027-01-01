@@ -2,27 +2,18 @@ package mcp
 
 import (
 	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/power"
 )
 
 func env(name string) string { return os.Getenv(name) }
 
-func battery(root string) []map[string]any {
+func battery() []map[string]any {
 	var list []map[string]any
-	dirs, _ := filepath.Glob(filepath.Join(root, "BAT*"))
-	for _, d := range dirs {
-		read := func(f string) string {
-			b, _ := os.ReadFile(filepath.Join(d, f))
-			return strings.TrimSpace(string(b))
-		}
-		if n, err := strconv.Atoi(read("capacity")); err == nil {
-			list = append(list, map[string]any{"percent": n, "state": read("status")})
-		}
+	for _, b := range power.Batteries() {
+		list = append(list, map[string]any{"percent": b.Percent, "state": b.State})
 	}
 	return list
 }

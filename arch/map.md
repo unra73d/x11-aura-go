@@ -14,7 +14,7 @@ flowchart TB
     apps[Other programs]
     login[LightDM]
     x[X server and compositor]
-    system[Services of the system<br>login, disks, networks, sound, passwords]
+    system[Services of the system<br>login, disks, networks, sound, power, passwords]
     net[Download servers]
 
     user -->|uses| aura
@@ -38,6 +38,7 @@ flowchart TB
     wm[Window manager<br>frames, places and focus]
     windows[Windows<br>files, notes, pictures, settings and others,<br>only while they are used]
     dialog[Password dialog<br>only while it asks]
+    profile[Profile helper<br>changes the profile as root,<br>only while it changes]
     agents[Agent server<br>for one agent, over its input and output]
     speech[Dictation and voice<br>with foreign libraries]
     greeter[Login window<br>before the session]
@@ -48,12 +49,13 @@ flowchart TB
     desktop -->|tells what to run| keeper
     desktop -->|starts| windows
     desktop -->|starts| dialog
+    desktop -->|asks through pkexec| profile
     desktop -->|starts| speech
     wm -->|opens menus| windows
     windows -->|leave, lock, reload| desktop
     windows -->|read and change| files
     windows -->|read aloud| speech
-    agents -->|leave, lock, reload| desktop
+    agents -->|leave, lock, reload, change volume and brightness| desktop
     agents -->|read and change| files
     desktop -->|reads and changes| files
     wm -->|reads| files
@@ -74,7 +76,7 @@ flowchart TB
         pieces[Pieces of windows<br>list to choose from, dial, light around a window]
         widgets[Widget host<br>runs the widget files]
         part[Parts<br>start, end and restart of a part]
-        work[Work on the system<br>installed programs, files of the user,<br>sound, screens, notifications]
+        work[Work on the system<br>installed programs, files of the user,<br>sound, power, screens, notifications]
         ui[Windows and drawing<br>X server, input, fonts, controls]
         light[Light<br>the lights and the sky of Aura]
         base[Base<br>settings, and the pixel loops for speed]

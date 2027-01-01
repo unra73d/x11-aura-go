@@ -20,19 +20,19 @@ local function readLevel(cb)
 			if v then
 				local pct = math.floor(tonumber(v) * 100 + 0.5)
 				local mute = out:find("%[MUTED%]", 1) ~= nil
-				cb(pct, mute, true, "wpctl")
+				cb(pct, mute, true)
 				return
 			end
 		end
 		aura.run("LC_ALL=C pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null", function(out2, ok2)
 			local pct = ok2 and tonumber(out2:match("([0-9]+)%%"))
 			if not pct then
-				cb(0, false, false, nil)
+				cb(0, false, false)
 				return
 			end
 			aura.run("LC_ALL=C pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null", function(out3, _)
 				local muted = out3 and out3:find("yes", 1, true) ~= nil
-				cb(pct, muted, true, "pactl")
+				cb(pct, muted, true)
 			end)
 		end)
 	end)
@@ -60,7 +60,7 @@ local function sync()
 			sync()
 		end
 	end
-	readLevel(function(p, m, ok, backend)
+	readLevel(function(p, m, ok)
 		if not ok then
 			finish(false, 0, false)
 			return
@@ -77,26 +77,14 @@ local function sync()
 				return
 			end
 			local target = math.min(100, math.max(0, p + steps * step))
-			local cmd
-			if backend == "wpctl" then
-				cmd = string.format("LC_ALL=C wpctl set-volume @DEFAULT_AUDIO_SINK@ %.2f", target / 100)
-			else
-				cmd = string.format("LC_ALL=C pactl set-sink-volume @DEFAULT_SINK@ %d%%", target)
-			end
-			aura.run(cmd, function(_, _)
+			aura.run(string.format("aura-session volume set %d", target), function(_, _)
 				readLevel(function(p2, m2, ok2)
 					finish(ok2, p2, m2)
 				end)
 			end)
 		end
 		if toggle then
-			local cmd
-			if backend == "wpctl" then
-				cmd = "LC_ALL=C wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
-			else
-				cmd = "LC_ALL=C pactl set-sink-mute @DEFAULT_SINK@ toggle"
-			end
-			aura.run(cmd, function(_, _)
+			aura.run("aura-session volume mute", function(_, _)
 				doSteps(true)
 			end)
 		else

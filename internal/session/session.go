@@ -48,6 +48,7 @@ type Session struct {
 	idle     *idle
 	look     *look
 	battery  chan struct{} // closed to stop the warnings
+	power    *powerWorker
 }
 
 func newSession(cfg *Config, k *keeper.Client) (*Session, error) {
@@ -113,7 +114,6 @@ func (s *Session) start() {
 	} else {
 		s.keys.keys = s.cfg.hotkeys()
 		s.keys.grab()
-		go s.keys.loop()
 	}
 	s.arrangeScreens()
 	go s.wallpaper() // nothing waits for it
@@ -131,6 +131,16 @@ func (s *Session) start() {
 		log.Print("the settings of the pointer stay: ", err)
 	} else {
 		go s.pointers.loop()
+	}
+	s.power = newPowerWorker(s)
+	go s.power.loop()
+	if err := s.power.start(s.cfg.Power); err != nil {
+		log.Print("power: ", err)
+	}
+	go s.power.watchSource()
+	if s.keys != nil {
+		s.keys.power = s.power
+		go s.keys.loop()
 	}
 	s.apply(s.cfg)
 	s.setup.Unlock()
@@ -200,9 +210,6 @@ func (s *Session) apply(c *Config) {
 	if s.keys != nil {
 		s.keys.tellLayout.Store(c.LayoutNote)
 		s.keys.set <- c.hotkeys()
-	}
-	if s.idle != nil {
-		s.idle.set(time.Duration(c.LockAfter)*time.Minute, time.Duration(c.ScreenOff)*time.Minute)
 	}
 	if s.look != nil {
 		s.look.set(c)
@@ -349,6 +356,11 @@ func (s *Session) load() error {
 	default:
 	}
 	s.apply(c)
+	if s.power != nil {
+		if perr := s.power.reload(c.Power); perr != nil {
+			log.Print("power: ", perr)
+		}
+	}
 	if usesOpenbox(c) && s.ours("window manager") {
 		if _, err := openboxConfig(c.Frames); err == nil {
 			exec.Command("openbox", "--reconfigure").Run()
@@ -358,6 +370,9 @@ func (s *Session) load() error {
 }
 
 func (s *Session) close() {
+	if s.power != nil {
+		s.power.stop()
+	}
 	s.bus.Close()
 	s.x.Close()
 }

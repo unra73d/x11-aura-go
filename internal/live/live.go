@@ -7,10 +7,7 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jezek/xgb/dpms"
@@ -18,11 +15,10 @@ import (
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/power"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
-
-const power = "/sys/class/power_supply"
 
 // Property of the root window has the weak and the strong picture, and their width and height.
 const Property = "_AURA_SKY"
@@ -73,7 +69,7 @@ func Run(p *part.Part, locked func() bool) error {
 	defer check.Stop()
 	seconds, moving := 0., true
 	update := func() {
-		seen := s.win != 0 && s.seen() && !onBattery(power) && !locked()
+		seen := s.win != 0 && s.seen() && !power.OnBattery() && !locked()
 		if seen && !moving {
 			tick.Reset(time.Second / perSecond)
 		} else if !seen && moving {
@@ -294,15 +290,4 @@ func (s *scene) seen() bool {
 		}
 	}
 	return len(screens) > 0
-}
-
-// onBattery reports whether there is a power supply and none is plugged in.
-func onBattery(dir string) bool {
-	list, _ := filepath.Glob(filepath.Join(dir, "*", "online"))
-	for _, p := range list {
-		if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(string(b)) != "0" {
-			return false
-		}
-	}
-	return len(list) > 0
 }

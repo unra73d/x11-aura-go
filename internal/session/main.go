@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -27,6 +28,10 @@ const usage = `aura-session starts the Aura desktop. Usually the login screen ru
   aura-session logout now  do not wait for programs that have unsaved files;
                            works with reboot and poweroff too
   aura-session wallpaper   draw the wallpaper again
+  aura-session volume up|down|set PERCENT|mute [on|off]
+                           change the speaker volume, mute or unmute it
+  aura-session brightness up|down|set PERCENT
+                           change the brightness of the screen
 `
 
 //go:embed session.default
@@ -63,6 +68,10 @@ func Main() {
 		}
 	case "wallpaper":
 		err = drawWallpaper(cfg)
+	case "volume":
+		err = volumeCommand(flag.Args()[1:])
+	case "brightness":
+		err = brightnessCommand(flag.Args()[1:])
 	default:
 		flag.Usage()
 		os.Exit(2)
@@ -70,6 +79,89 @@ func Main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func volumeCommand(args []string) error {
+	if len(args) == 0 {
+		return errors.New("say volume up, down, set PERCENT or mute [on|off]")
+	}
+	switch args[0] {
+	case "up":
+		if len(args) != 1 {
+			return errors.New("volume up takes no argument")
+		}
+		return askSession("StepVolume", volumeStep)
+	case "down":
+		if len(args) != 1 {
+			return errors.New("volume down takes no argument")
+		}
+		return askSession("StepVolume", -volumeStep)
+	case "set":
+		n, err := percentArg(args)
+		if err != nil {
+			return err
+		}
+		return askSession("SetVolume", n)
+	case "mute":
+		switch len(args) {
+		case 1:
+			return askSession("ToggleMute")
+		case 2:
+			on, err := parseMute(args[1])
+			if err != nil {
+				return err
+			}
+			return askSession("SetMute", on)
+		}
+		return errors.New("volume mute takes on or off, or nothing to toggle")
+	}
+	return fmt.Errorf("unknown volume command %q", args[0])
+}
+
+func brightnessCommand(args []string) error {
+	if len(args) == 0 {
+		return errors.New("say brightness up, down or set PERCENT")
+	}
+	switch args[0] {
+	case "up":
+		if len(args) != 1 {
+			return errors.New("brightness up takes no argument")
+		}
+		return askSession("StepBrightness", 1)
+	case "down":
+		if len(args) != 1 {
+			return errors.New("brightness down takes no argument")
+		}
+		return askSession("StepBrightness", -1)
+	case "set":
+		n, err := percentArg(args)
+		if err != nil {
+			return err
+		}
+		return askSession("SetBrightness", n)
+	}
+	return fmt.Errorf("unknown brightness command %q", args[0])
+}
+
+func percentArg(args []string) (int, error) {
+	if len(args) != 2 {
+		return 0, errors.New("set needs a percent")
+	}
+	n, err := strconv.Atoi(args[1])
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a percent", args[1])
+	}
+	return n, nil
+}
+
+func parseMute(s string) (bool, error) {
+	switch s {
+	case "on":
+		return true, nil
+	case "off":
+		return false, nil
+	}
+	return false, fmt.Errorf("%q is not on or off", s)
 }
 
 // knownBus finds the bus of the user, and reports whether there is one.

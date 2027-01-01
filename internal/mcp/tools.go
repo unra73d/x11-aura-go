@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/notice"
+	"github.com/unra73d/x11-aura-go/internal/power"
 	"github.com/unra73d/x11-aura-go/internal/session"
 	"github.com/unra73d/x11-aura-go/internal/settings"
 	"github.com/unra73d/x11-aura-go/internal/sound"
@@ -80,14 +82,18 @@ func tools(s *server) []tool {
 			}},
 		{name: "volume", basic: true, help: "Read or set the volume of the speakers",
 			args: []arg{{name: "percent", kind: "integer", low: 1, high: 100}, {name: "mute", kind: "boolean"}},
-			run: func(_ context.Context, a args) (any, error) {
+			run: func(ctx context.Context, a args) (any, error) {
 				if a.has("percent") {
-					if err := sound.Speaker.SetVolume(a.num("percent")); err != nil {
+					if err := command(ctx, "", "aura-session", "volume", "set", strconv.Itoa(a.num("percent"))); err != nil {
 						return nil, err
 					}
 				}
 				if a.has("mute") {
-					if err := sound.Speaker.Mute(a.yes("mute")); err != nil {
+					mode := "off"
+					if a.yes("mute") {
+						mode = "on"
+					}
+					if err := command(ctx, "", "aura-session", "volume", "mute", mode); err != nil {
 						return nil, err
 					}
 				}
@@ -97,7 +103,9 @@ func tools(s *server) []tool {
 			run: func(_ context.Context, a args) (any, error) { return nil, sound.Microphone.Mute(a.yes("mute")) }},
 		{name: "brightness", basic: true, help: "Set the brightness of the screen",
 			args: []arg{{name: "percent", kind: "integer", low: 1, high: 100, required: true}},
-			run:  func(_ context.Context, a args) (any, error) { return nil, session.SetBrightness(a.num("percent")) }},
+			run: func(ctx context.Context, a args) (any, error) {
+				return nil, command(ctx, "", "aura-session", "brightness", "set", strconv.Itoa(a.num("percent")))
+			}},
 		{name: "player", basic: true, help: "Control the music player",
 			args: []arg{{name: "action", kind: "string", enum: []string{"play_pause", "next", "previous", "stop"}, required: true}},
 			run:  func(_ context.Context, a args) (any, error) { return nil, session.Player(players[a.text("action")]) }},
@@ -251,13 +259,13 @@ func status(context.Context, args) (any, error) {
 	if v, err := sound.Speaker.Volume(); err == nil {
 		out["volume"] = v
 	}
-	if v, err := session.Brightness(); err == nil {
+	if v, err := power.Brightness(); err == nil {
 		out["brightness"] = v
 	}
 	if w := aurastatus.WifiName(); w != "" {
 		out["wifi"] = w
 	}
-	if b := battery("/sys/class/power_supply"); b != nil {
+	if b := battery(); b != nil {
 		out["battery"] = b
 	}
 	out["disks"] = disks()

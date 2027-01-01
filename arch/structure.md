@@ -46,8 +46,10 @@ Why: Each may be missing, restarted or replaced, such as the window manager.
 ## system: The system does its own work, and one shared package asks it
 Why: Two ways to ask the same service will give two answers.
 - Follows: Sound, networks, disks and power belong to the services of the system. The Go code of Aura reaches each of
-  them through one place.
-- Breaks: Aura does again what a service does, or a second package calls the same service for the same thing.
+  them through one place. A small helper that runs as root holds no knowledge of its own and calls that same place
+  for the one thing it may do.
+- Breaks: Aura does again what a service does, or a second package or helper calls the same service or hardware for
+  the same thing.
 
 ## open: What the user can add is not known by name
 Why: A new widget or program must work without a change in Aura.

@@ -38,9 +38,15 @@ wallpaper_color = #20242c
 # auto takes the login screen if it can, or else a locker that is installed
 locker = auto
 lock_on_sleep = true
-# Minutes without input, or 0 for never. Players and browsers can hold it off
-lock_after = 15
-screen_off = 10
+# Minutes without input, or 0 for never, for the battery and for the mains. Players and browsers can
+# hold it off. Without a value of its own, the old lock_after and screen_off count
+lock_after_battery = 15
+lock_after_plugged = 15
+screen_off_battery = 10
+screen_off_plugged = 10
+# The performance profile for the battery and for the mains: low-power, balanced or performance
+profile_battery = balanced
+profile_plugged = balanced
 battery_warning = true
 
 # The look of other programs. gtk_theme is a folder in /usr/share/themes, and

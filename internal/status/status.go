@@ -6,41 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
-
-// PowerSupply is where the kernel tells about the batteries.
-const PowerSupply = "/sys/class/power_supply"
-
-// Battery adds up the batteries of the computer; those of mice and the like do not count. It is plugged in when
-// none of them is discharging and one says that it charges or is full.
-func Battery(dir string) (pct int, plugged, discharging, ok bool) {
-	dirs, _ := filepath.Glob(filepath.Join(dir, "BAT*"))
-	sum, n := 0, 0
-	for _, d := range dirs {
-		b, err := os.ReadFile(filepath.Join(d, "capacity"))
-		if err != nil {
-			continue
-		}
-		c, err := strconv.Atoi(strings.TrimSpace(string(b)))
-		if err != nil {
-			continue
-		}
-		st, _ := os.ReadFile(filepath.Join(d, "status"))
-		switch strings.TrimSpace(string(st)) {
-		case "Discharging":
-			discharging = true
-		case "Charging", "Full", "Not charging":
-			plugged = true
-		}
-		sum, n = sum+min(c, 100), n+1
-	}
-	if n == 0 {
-		return 0, false, false, false
-	}
-	return sum / n, plugged && !discharging, discharging, true
-}
 
 func wifiIface() string {
 	dirs, _ := filepath.Glob("/sys/class/net/*/phy80211")

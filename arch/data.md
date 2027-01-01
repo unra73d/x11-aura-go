@@ -3,6 +3,7 @@
 Where Aura keeps what it knows, and how a change reaches the programs.
 
     settings window, dock, agents   ->   file   ->   reload   ->   running programs
+    volume or brightness change     ->   session   ->   system and file
 
 ## text: The settings are text files that belong to the user
 Why: The user may edit them by hand, and must find their own lines and comments again.
@@ -16,12 +17,25 @@ Why: If two places know the default or the limits, they will disagree.
   the setting asks there.
 - Breaks: A default or a limit is written down a second time, or a program repairs the old settings of another.
 
+## source: The session owns the power source and the values kept for each source
+Why: The source and the five values that follow it must change together, whichever program the user uses.
+- Follows: The session watches the power source and applies the values kept for each source. Only the session
+  decides a change of volume or brightness, keeps the value for the current source and saves it in the file; it
+  asks the shared sound package to write volume and the shared power package to write brightness. Settings and
+  agents change the profile and timers through the file and reload. The shared power package owns every Go read and
+  write of the power source, brightness and profile hardware, including the entry point that its root helper calls.
+- Breaks: Go code outside the session owns a volume or brightness change or keeps a value for a source; a program or
+  widget writes volume or brightness hardware without asking the session; or Go code outside the shared power
+  package reads or writes the power source, brightness or profile hardware, including through a helper of its own.
+  The Lua widgets that only read the battery or sound to show them stay as they are.
+
 ## reload: A change goes into the file, and then one signal tells who uses it
 Why: With two ways to the same change, programs do it twice or show different things.
-- Follows: Who changes a setting saves it and announces it once. Each program reads its settings again and applies
-  them without a new start.
-- Breaks: The new value is sent past the file, one change reaches a program twice, or a program needs a new start for
-  it.
+- Follows: Who changes a setting other than volume or brightness saves it and announces it once. Each program reads
+  its settings again and applies them without a new start. A volume or brightness change goes to the session, which
+  changes the system and saves the value; nobody reads it again.
+- Breaks: The new value of a setting is sent past the file, one change reaches a program twice, or a program needs a
+  new start for it.
 
 ## kinds: What the user chose, what the user made and what Aura noted are kept apart
 Why: The user must know what to copy to a new computer, and what can be deleted.

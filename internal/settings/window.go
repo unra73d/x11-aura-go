@@ -28,7 +28,7 @@ const (
 	margin     = 24
 	rowH       = 58
 	itemH      = 48
-	valueW     = 300
+	valueW     = 260
 )
 
 // row is one line of the page. Rows of a list have an index.

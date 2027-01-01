@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/power"
 	"github.com/unra73d/x11-aura-go/internal/speech"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
@@ -36,7 +37,7 @@ type Config struct {
 
 	Auth, Clip, MediaKeys, BatteryWarning bool
 	Switch, Ring, LayoutNote              bool
-	LockAfter, ScreenOff                  int // minutes, or 0 for never
+	Power                                 power.Settings
 	Dark                                  bool
 	GTKTheme, GTKFont                     string
 	DPI                                   int
@@ -46,7 +47,7 @@ type Config struct {
 func newConfig() *Config {
 	return &Config{WM: "auto", Compositor: "auto", Locker: "auto", Frames: "auto", Dock: true, Notify: true, Run: true, Glow: true,
 		Color: color.NRGBA{R: 0x20, G: 0x24, B: 0x2c, A: 0xff}, LockOnSleep: true, XDGAutostart: true,
-		Auth: true, Clip: true, Switch: true, Ring: true, LayoutNote: true, MediaKeys: true, BatteryWarning: true, LockAfter: 15, ScreenOff: 10, Dark: true,
+		Auth: true, Clip: true, Switch: true, Ring: true, LayoutNote: true, MediaKeys: true, BatteryWarning: true, Dark: true,
 		Keys: maps.Clone(conf.SessionKeys)}
 }
 
@@ -63,8 +64,8 @@ func loadConfig() (*Config, error) {
 }
 
 func (c *Config) set(k, v string) (err error) {
-	minutes := func(n *int) error {
-		return conf.SetInt(n, k, v, 0, 480) // minutes
+	if known, err := c.Power.Set(k, v); known {
+		return err
 	}
 	if name, ok := strings.CutPrefix(k, "key."); ok {
 		if _, _, err := ui.ParseHotkey(name); err != nil {
@@ -90,10 +91,6 @@ func (c *Config) set(k, v string) (err error) {
 		err = conf.SetBool(&c.LayoutNote, v)
 	case "battery_warning":
 		err = conf.SetBool(&c.BatteryWarning, v)
-	case "lock_after":
-		err = minutes(&c.LockAfter)
-	case "screen_off":
-		err = minutes(&c.ScreenOff)
 	case "dark":
 		err = conf.SetBool(&c.Dark, v)
 	case "gtk_theme":

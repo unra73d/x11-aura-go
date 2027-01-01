@@ -17,7 +17,7 @@ export GOEXPERIMENT=simd
 
 mkdir -p bin
 rm -f bin/aura-session # it was a link to aura
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/ ./cmd/aura ./cmd/aura-session ./cmd/aura-power
 for p in auth dock notify run switch clip glow shot menu settings files view get key notes calc wm greeter ring mcp; do
 	ln -sfn aura "bin/aura-$p"
 done
@@ -27,7 +27,7 @@ arch="$(dpkg --print-architecture)"
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
-install -Dm755 -t "$root/usr/bin" bin/aura
+install -Dm755 -t "$root/usr/bin" bin/aura bin/aura-power
 cp -P bin/aura-* "$root/usr/bin/"
 if [ -e listen/lib/libonnxruntime.so ] && [ -e frieren/liltts/lib/libonnxruntime.so ]; then
 	lib="$root/usr/lib/aura"
@@ -51,6 +51,7 @@ install -Dm644 packaging/lightdm.conf "$root/usr/share/lightdm/lightdm.conf.d/00
 install -Dm644 packaging/aura-settings.desktop "$root/usr/share/applications/aura-settings.desktop"
 install -Dm644 -t "$root/usr/share/applications" packaging/aura-files.desktop packaging/aura-{view,notes,calc}.desktop packaging/aura-mimeapps.list
 install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/aura-{files,settings,view,notes,calc}{,-light}.svg
+install -Dm644 packaging/org.aura.power.policy "$root/usr/share/polkit-1/actions/org.aura.power.policy"
 install -Dm644 packaging/aura.portal "$root/usr/share/xdg-desktop-portal/portals/aura.portal"
 install -Dm644 packaging/aura-portals.conf "$root/usr/share/xdg-desktop-portal/aura-portals.conf"
 mkdir "$root/DEBIAN"
@@ -63,7 +64,7 @@ Maintainer: unra73d <unra73d@users.noreply.github.com>
 Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: dbus-user-session | dbus
+Depends: dbus-user-session | dbus, pkexec | policykit-1
 Provides: lightdm-greeter
 Recommends: xcompmgr | picom, x11-xkb-utils, fonts-dejavu-core | fonts-noto-core, pipewire-bin, wireplumber,
  pipewire-pulse | pulseaudio, pulseaudio-utils, xserver-xorg | xserver, lightdm | x-display-manager, i3lock | xsecurelock,

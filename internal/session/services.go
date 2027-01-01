@@ -12,6 +12,7 @@ import (
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/randr"
 	"github.com/unra73d/x11-aura-go/internal/screens"
+	"github.com/unra73d/x11-aura-go/internal/sound"
 )
 
 const (
@@ -39,6 +40,74 @@ func (r remote) Reload() *dbus.Error {
 		return dbus.MakeFailedError(err)
 	}
 	return nil
+}
+
+func (r remote) powerWorker() (*powerWorker, *dbus.Error) {
+	if r.s.power == nil {
+		return nil, dbus.MakeFailedError(errors.New("Aura is starting"))
+	}
+	return r.s.power, nil
+}
+
+func dbusError(err error) *dbus.Error {
+	if err == nil {
+		return nil
+	}
+	return dbus.MakeFailedError(err)
+}
+
+func (r remote) StepVolume(dir int) (sound.Level, *dbus.Error) {
+	w, err := r.powerWorker()
+	if err != nil {
+		return sound.Level{}, err
+	}
+	l, err2 := w.volumeStep(dir)
+	return l, dbusError(err2)
+}
+
+func (r remote) SetVolume(percent int) (sound.Level, *dbus.Error) {
+	w, err := r.powerWorker()
+	if err != nil {
+		return sound.Level{}, err
+	}
+	l, err2 := w.volumeSet(percent)
+	return l, dbusError(err2)
+}
+
+func (r remote) ToggleMute() (sound.Level, *dbus.Error) {
+	w, err := r.powerWorker()
+	if err != nil {
+		return sound.Level{}, err
+	}
+	l, err2 := w.muteToggle()
+	return l, dbusError(err2)
+}
+
+func (r remote) SetMute(on bool) (sound.Level, *dbus.Error) {
+	w, err := r.powerWorker()
+	if err != nil {
+		return sound.Level{}, err
+	}
+	l, err2 := w.muteSet(on)
+	return l, dbusError(err2)
+}
+
+func (r remote) StepBrightness(dir int) (int, *dbus.Error) {
+	w, err := r.powerWorker()
+	if err != nil {
+		return 0, err
+	}
+	pct, err2 := w.brightnessStep(dir)
+	return pct, dbusError(err2)
+}
+
+func (r remote) SetBrightness(percent int) (int, *dbus.Error) {
+	w, err := r.powerWorker()
+	if err != nil {
+		return 0, err
+	}
+	pct, err2 := w.brightnessSet(percent)
+	return pct, dbusError(err2)
 }
 
 func (s *Session) serve() (*dbus.Conn, error) {

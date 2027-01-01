@@ -2,6 +2,14 @@
 
 Why the architecture is like this, the newest first.
 
+## 2026-12-31: The performance profile changes through a small root helper called by pkexec under a polkit rule
+Why: The active local user must change the profile without a password and without a daemon, and only this one change may run as root.
+Rejected: power-profiles-daemon, because it adds a service to install, run and talk to; a setuid helper, because it gives root to a program that is always reachable; direct sysfs writes only, because the file belongs to root; and letting pkexec run the desktop or a helper that takes arbitrary commands.
+
+## 2026-12-31: The session owns the power source and the values kept for battery and mains
+Why: The source and the five values that follow it must change together, and every program that changes volume or brightness must keep the value for the current source.
+Rejected: Each program reading the source and saving its own values, because two readers would disagree and lose changes.
+
 ## 2026-12-31: Secret fields use one shared input control in `internal/ui`
 Why: Copies of password editing, masking, paste and clearing drift apart, and programs miss keys.
 Rejected: Keeping a private buffer and key switch in each window, or sharing only the drawing, because each program would still handle secret input itself.

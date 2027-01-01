@@ -5,10 +5,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -52,6 +49,7 @@ type keyboard struct {
 	keys  map[hotkey]string
 	codes map[code]string // the same, as the X server sees them
 	set   chan map[hotkey]string
+	power *powerWorker
 
 	tellLayout atomic.Bool
 	layout     chan string // the newest one to show
@@ -108,7 +106,7 @@ func (k *keyboard) loop() {
 				held := e.Detail == up.Detail && e.Time == up.Time // a key that is held is let go and pressed at once
 				// Holding a key changes the volume further, but does not start a program many times.
 				if cmd := k.codes[code{e.State & mods, e.Detail}]; cmd != "" && (!held || strings.HasPrefix(cmd, ":")) {
-					go runKey(cmd)
+					go runKey(k.power, cmd)
 				}
 			case xproto.KeyReleaseEvent:
 				up = e
@@ -144,7 +142,7 @@ func (k *keyboard) grab() {
 	k.x.Sync()
 }
 
-func runKey(cmd string) {
+func runKey(pw *powerWorker, cmd string) {
 	if !strings.HasPrefix(cmd, ":") {
 		if err := apps.Start("", "/bin/sh", "-c", cmd); err != nil {
 			log.Print(err)
@@ -154,17 +152,23 @@ func runKey(cmd string) {
 	var err error
 	switch cmd {
 	case ":volume-up":
-		err = showVolume(func() error { return errors.Join(sound.Speaker.Mute(false), sound.Speaker.Change(+5)) })
+		var l sound.Level
+		l, err = pw.volumeStep(volumeStep)
+		err = showVolume(l, err)
 	case ":volume-down":
-		err = showVolume(func() error { return sound.Speaker.Change(-5) })
+		var l sound.Level
+		l, err = pw.volumeStep(-volumeStep)
+		err = showVolume(l, err)
 	case ":mute":
-		err = showVolume(sound.Speaker.ToggleMute)
+		var l sound.Level
+		l, err = pw.muteToggle()
+		err = showVolume(l, err)
 	case ":mic-mute":
 		err = micMute()
 	case ":brighter":
-		err = brightness(+1)
+		err = brightness(pw, +1)
 	case ":darker":
-		err = brightness(-1)
+		err = brightness(pw, -1)
 	default:
 		if err = player(cmd[1:]); errors.Is(err, errNoPlayer) {
 			err = nil // the key has nothing to do
@@ -177,15 +181,12 @@ func runKey(cmd string) {
 
 // --- volume ---
 
-// showVolume makes a change and shows the result.
-func showVolume(change func() error) error {
-	if err := change(); err != nil {
+// showVolume shows the result of a change.
+func showVolume(l sound.Level, err error) error {
+	if err != nil {
 		return err
 	}
-	l, err := sound.Speaker.Volume()
 	switch {
-	case err != nil:
-		return err
 	case l.Muted:
 		showLevel("Volume", "Muted", "audio-volume-muted", 0)
 	default:
@@ -212,77 +213,12 @@ func micMute() error {
 
 // --- brightness ---
 
-func readNumber(path string) (int, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	return strconv.Atoi(strings.TrimSpace(string(b)))
-}
-
-// brighterBy is the next step of a backlight. The steps are smaller in the dark, where the eye sees more.
-func brighterBy(now, top, dir int) int {
-	step := max(1, top/20)
-	if now < top/10 || now == top/10 && dir < 0 {
-		step = max(1, top/100)
-	}
-	return max(max(1, top/100), min(top, now+dir*step)) // never quite dark
-}
-
-func brightness(dir int) error {
-	pct, err := setBrightness(func(now, top int) int { return brighterBy(now, top, dir) })
+func brightness(pw *powerWorker, dir int) error {
+	pct, err := pw.brightnessStep(dir)
 	if err == nil {
 		showLevel("Brightness", fmt.Sprintf("%d%%", pct), "display-brightness", pct)
 	}
 	return err
-}
-
-// Brightness reads the backlight, in percent.
-func Brightness() (int, error) {
-	_, now, top, err := backlight()
-	if err != nil {
-		return 0, err
-	}
-	return (now*100 + top/2) / top, nil
-}
-
-// SetBrightness sets the backlight. It never turns the screen quite dark.
-func SetBrightness(percent int) error {
-	_, err := setBrightness(func(_, top int) int { return max(max(1, top/100), min(top, (percent*top+50)/100)) })
-	return err
-}
-
-func backlight() (name string, now, top int, err error) {
-	dirs, _ := filepath.Glob("/sys/class/backlight/*")
-	if len(dirs) == 0 {
-		return "", 0, 0, fmt.Errorf("this screen has no backlight")
-	}
-	if now, err = readNumber(filepath.Join(dirs[0], "brightness")); err != nil {
-		return "", 0, 0, err
-	}
-	if top, err = readNumber(filepath.Join(dirs[0], "max_brightness")); err != nil || top < 1 {
-		return "", 0, 0, fmt.Errorf("max_brightness: %v", err)
-	}
-	return filepath.Base(dirs[0]), now, top, nil
-}
-
-func setBrightness(to func(now, top int) int) (percent int, err error) {
-	name, now, top, err := backlight()
-	if err != nil {
-		return 0, err
-	}
-	next := to(now, top)
-	bus, err := dbus.ConnectSystemBus()
-	if err != nil {
-		return 0, err
-	}
-	defer bus.Close()
-	// logind lets the user of the screen do it without root.
-	if err := bus.Object(loginName, "/org/freedesktop/login1/session/auto").Call(
-		"org.freedesktop.login1.Session.SetBrightness", 0, "backlight", name, uint32(next)).Err; err != nil {
-		return 0, err
-	}
-	return next * 100 / top, nil
 }
 
 // --- players ---

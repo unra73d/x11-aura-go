@@ -23,8 +23,12 @@ type setup struct {
 	widgets           []string
 	fakes             []string
 	devices           []hardwareDev
+	configs           []configFile
 	radio             bool
 }
+
+// configFile is a whole file of ~/.config/aura written before the session starts.
+type configFile struct{ name, text string }
 
 // device is a folder of the system that a fixture fills, as the kernel shows it; files/NAME links to it.
 type hardwareDev struct{ name, root string }
@@ -35,6 +39,11 @@ type opt func(*setup)
 func dock(items ...string) opt { return func(s *setup) { s.hasDock, s.dockItems = true, items } }
 func fake(names ...string) opt { return func(s *setup) { s.fakes = append(s.fakes, names...) } }
 func battery() opt             { return hardware("battery", "/sys/class/power_supply") }
+func backlight() opt           { return hardware("backlight", "/sys/class/backlight") }
+func firmware() opt            { return hardware("firmware", "/sys/firmware") }
+func config(name, text string) opt {
+	return func(s *setup) { s.configs = append(s.configs, configFile{name, text}) }
+}
 
 // hardware puts the fixture fakes/NAME.start into the folder root of the system, and removes it again at the end.
 func hardware(name, root string) opt {
@@ -139,6 +148,9 @@ func start(t *testing.T, opts ...opt) *desktop {
 		lines := []string{"position = top", "height = 40", "menu = false", "title = false", "clock_center = false", "autohide = false"}
 		lines = append(lines, s.panelLines...)
 		d.write(filepath.Join(config, "panel"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	}
+	for _, c := range s.configs {
+		d.write(filepath.Join(config, c.name), []byte(c.text), 0o644)
 	}
 	d.start()
 	if s.hasDock || s.hasPanel {

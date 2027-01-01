@@ -1,0 +1,8 @@
+#!/bin/sh
+# A pretend pkexec. It records the helper path and profile it receives, and mode "fail" makes it exit non-zero.
+d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/args"
+[ "$(cat "$d/mode" 2>/dev/null)" != fail ] || exit 1
+helper=$1
+shift
+exec "$helper" "$@"

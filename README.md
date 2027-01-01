@@ -89,6 +89,8 @@ The config of fridock, the old name of the dock, is taken over on the first star
 # aura-session
 
     aura-session logout          # also reload, lock, switch-user, suspend, reboot and poweroff
+    aura-session volume up|down|set PERCENT|mute [on|off]
+    aura-session brightness up|down|set PERCENT
 
 - `wm`, `compositor` and `locker` are commands, or `auto`, which looks for common ones and prefers
   [aura-wm](#aura-wm).
@@ -100,12 +102,15 @@ The config of fridock, the old name of the dock, is taken over on the first star
   accent at the left end of the active title, or the name of a theme of Openbox. `auto`
   takes the theme from your own `rc.xml`, or `aura` if you have none.
 - When it crashes, it starts again and the windows stay.
+- `aura-session volume` and `aura-session brightness` change the volume and brightness through the
+  session, which keeps them for the current power source.
 - `autostart = command` starts your own programs. Those in `~/.config/autostart` start too. The
   autostart file of Openbox is not used, so move its lines here.
 - At logout all windows are asked to close. If one stays open, for example because it asks about an
   unsaved file, you can decide. `aura-session logout now` does not wait.
-- The screen locks before the computer sleeps, and after `lock_after` minutes without input, if a locker
-  is installed, such as `i3lock`. Players and browsers can hold it off while a video runs.
+- The screen locks before the computer sleeps, and after the lock timer without input, if a locker
+  is installed, such as `i3lock`. `lock_after_battery` and `lock_after_plugged` set it in minutes, or 0 for
+  never; without them `lock_after` counts, else 15 minutes. Players and browsers can hold it off while a video runs.
 - With LightDM, locking shows its login screen, and logging in there brings you back. The locker still
   covers the session behind it, so it has to be installed too. `locker = i3lock` uses only the locker.
 - `loginctl lock-session` and switching to another user cover the session as well.
@@ -409,8 +414,8 @@ WPA-Enterprise and WEP networks can be joined only if they are already set up.
 ### Volume
 
 The widget `volume` shows the volume of the default output, crossed out when muted.
-The number is in the tooltip, or in the dock itself with `tray = false`. The wheel does not go above 100%. It uses `wpctl` of
-WirePlumber, or `pactl` where only PulseAudio runs.
+The number is in the tooltip, or in the dock itself with `tray = false`. The wheel does not go above 100%. It reads with `wpctl` of
+WirePlumber, or `pactl` where only PulseAudio runs, and changes the volume through `aura-session`.
 
 ### Write your own
 

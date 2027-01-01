@@ -15,6 +15,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/apps"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/dock"
+	"github.com/unra73d/x11-aura-go/internal/power"
 	"github.com/unra73d/x11-aura-go/internal/sky"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 	"github.com/unra73d/x11-aura-go/internal/widget"
@@ -108,6 +109,32 @@ var (
 	minuteStops = []int{0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480}
 	delayStops  = []int{0, 50, 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 3000, 5000}
 )
+
+func powerValue(key string) func() string {
+	return func() string { return power.Value(key) }
+}
+
+func timerOption(key, label string) option {
+	return option{kind: number, file: "session", key: key, label: label, help: "Without input",
+		value: power.Settings{}.Value(key), high: power.MaxMinutes, stops: minuteStops, show: minutes, read: powerValue(key)}
+}
+
+func profileOption(key, label string) option {
+	return option{kind: pick, file: "session", key: key, basic: true, label: label,
+		value: power.DefaultProfile(), choices: profileChoices(), read: powerValue(key)}
+}
+
+func profileChoices() (list []string) {
+	names := map[string]string{
+		power.ProfileLowPower:    "Low power",
+		power.ProfileBalanced:    "Balanced",
+		power.ProfilePerformance: "Performance",
+	}
+	for _, name := range power.Profiles() {
+		list = append(list, name+"|"+names[name])
+	}
+	return list
+}
 
 func pages(t *trial) []page {
 	return []page{
@@ -206,12 +233,16 @@ func pages(t *trial) []page {
 		{name: "Mouse and touchpad", listed: true, fresh: func() []option { return pointerOptions(t) }},
 		{name: "Power and lock", options: []option{
 			{kind: heading, label: "Lock"},
-			{kind: number, file: "session", key: "lock_after", label: "Lock after", help: "Without input", value: "15", high: 480, stops: minuteStops, show: minutes},
+			timerOption(power.LockAfterBattery, "Lock after (battery)"),
+			timerOption(power.LockAfterPlugged, "Lock after (mains)"),
 			{kind: toggle, file: "session", key: "lock_on_sleep", label: "Lock when the computer sleeps", value: "true"},
 			{kind: pick, file: "session", key: "locker", label: "Lock with", value: "auto",
 				choices: append(append(installed(), greeter()...), append(installed("xsecurelock", "i3lock", "slock", "xlock")[1:], "none|Nothing")...)},
 			{kind: heading, label: "Power"},
-			{kind: number, file: "session", key: "screen_off", label: "Turn the screen off after", help: "Without input", value: "10", high: 480, stops: minuteStops, show: minutes},
+			timerOption(power.ScreenOffBattery, "Turn the screen off after (battery)"),
+			timerOption(power.ScreenOffPlugged, "Turn the screen off after (mains)"),
+			profileOption(power.ProfileBattery, "Performance profile (battery)"),
+			profileOption(power.ProfilePlugged, "Performance profile (mains)"),
 			{kind: toggle, file: "session", key: "battery_warning", label: "Warn when the battery is low", value: "true"},
 		}},
 		{name: "AI agents", fresh: mcpOptions},

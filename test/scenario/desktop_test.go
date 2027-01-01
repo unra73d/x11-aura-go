@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"os/exec"
@@ -20,7 +21,9 @@ import (
 	"time"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/dpms"
 	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgb/xtest"
 	"github.com/unra73d/x11-aura-go/test/desk"
 )
 
@@ -52,7 +55,9 @@ func newDesktop(t *testing.T) *desktop {
 		"XDG_CACHE_HOME": "", "XDG_STATE_HOME": "", "LANG": "C.UTF-8"} {
 		t.Setenv(k, v)
 	}
-	t.Setenv("DISPLAY", ":"+firstLine(t, exec.Command("Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24", "-noreset")))
+	xvfb := exec.Command("Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24", "-noreset", "+extension", "DPMS")
+	xvfb.Env = append(os.Environ(), "LD_PRELOAD=/usr/libexec/aura-scenarios/xdpms.so")
+	t.Setenv("DISPLAY", ":"+firstLine(t, xvfb))
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", firstLine(t, exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")))
 	s, err := desk.Open(filepath.Join(os.Getenv("AURA_OUT"), t.Name()))
 	if err != nil {
@@ -181,6 +186,88 @@ func (d *desktop) settings(search string) (list []setting) {
 	d.must(os.WriteFile(p, []byte("access = full\n"), 0o644))
 	d.must(json.Unmarshal([]byte(d.mcp("settings_list", map[string]any{"search": search})), &list))
 	return list
+}
+
+// mcpBasic calls one tool of aura-mcp with basic access, as the usual agent has it.
+func (d *desktop) mcpBasic(tool string, args map[string]any) string {
+	d.Helper()
+	d.cfg("mcp").set("access = basic")
+	return d.mcp(tool, args)
+}
+
+// xTimeouts reads the X server's screensaver timeout and DPMS off timeout, in seconds.
+func (d *desktop) xTimeouts() (lock, off uint16, err error) {
+	if err := dpms.Init(d.X.Conn); err != nil {
+		return 0, 0, err
+	}
+	saver, err := xproto.GetScreenSaver(d.X.Conn).Reply()
+	if err != nil {
+		return 0, 0, err
+	}
+	timeouts, err := dpms.GetTimeouts(d.X.Conn).Reply()
+	if err != nil {
+		return 0, 0, err
+	}
+	return saver.Timeout, timeouts.OffTimeout, nil
+}
+
+// waitTimeouts waits until the X server has the lock and screen-off timers, in minutes.
+func (d *desktop) waitTimeouts(lock, off int) {
+	d.Helper()
+	d.until(fmt.Sprintf("the X server has timers %d and %d minutes", lock, off), func() bool {
+		l, o, err := d.xTimeouts()
+		return err == nil && l == uint16(lock*60) && o == uint16(off*60)
+	})
+}
+
+var mediaKeys = map[string]xproto.Keysym{
+	"XF86AudioMute":         0x1008ff12,
+	"XF86AudioLowerVolume":  0x1008ff11,
+	"XF86AudioRaiseVolume":  0x1008ff13,
+	"XF86MonBrightnessDown": 0x1008ff03,
+	"XF86MonBrightnessUp":   0x1008ff02,
+}
+
+// mediaKey presses and lets go a media key through XTEST, mapping a spare keycode when the keymap lacks it.
+func (d *desktop) mediaKey(name string) {
+	d.Helper()
+	sym, ok := mediaKeys[name]
+	if !ok {
+		d.Fatalf("unknown media key %q", name)
+	}
+	setup := xproto.Setup(d.X.Conn)
+	count := byte(setup.MaxKeycode - setup.MinKeycode + 1)
+	m, err := xproto.GetKeyboardMapping(d.X.Conn, setup.MinKeycode, count).Reply()
+	d.must(err)
+	var code, free xproto.Keycode
+	for i := range int(count) {
+		empty := true
+		for j := range int(m.KeysymsPerKeycode) {
+			if off := i*int(m.KeysymsPerKeycode) + j; off < len(m.Keysyms) {
+				k := m.Keysyms[off]
+				if k != 0 {
+					empty = false
+				}
+				if k == sym {
+					code = setup.MinKeycode + xproto.Keycode(i)
+				}
+			}
+		}
+		if empty && free == 0 {
+			free = setup.MinKeycode + xproto.Keycode(i)
+		}
+	}
+	if code == 0 {
+		if free == 0 {
+			d.Fatalf("there is no free keycode for %s", name)
+		}
+		code = free
+		d.must(xproto.ChangeKeyboardMappingChecked(d.X.Conn, 1, code, 1, []xproto.Keysym{sym}).Check())
+	}
+	d.must(xtest.FakeInputChecked(d.X.Conn, xproto.KeyPress, byte(code), 0, d.X.Root, 0, 0, 0).Check())
+	time.Sleep(8 * time.Millisecond)
+	d.must(xtest.FakeInputChecked(d.X.Conn, xproto.KeyRelease, byte(code), 0, d.X.Root, 0, 0, 0).Check())
+	time.Sleep(20 * time.Millisecond)
 }
 
 // mcp calls one tool of aura-mcp and returns its text.
