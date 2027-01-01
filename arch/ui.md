@@ -56,9 +56,9 @@ Why: The rules of X are full of traps, and each should be solved once.
 
 ## allow: The window manager decides which actions a window allows, and publishes them for the menu
 Why: Two owners of the same rule would let the title buttons and the menu disagree.
-- Follows: The window manager decides from the window's hints, type and parent which actions a window allows. Its
-  title buttons match that decision, and it writes the allowed actions in `_NET_WM_ALLOWED_ACTIONS`. The window menu
-  hides the actions the manager withholds, and does not read the hints, type or parent. When the property is missing
-  or empty, the menu shows every entry.
-- Breaks: The menu works out from hints, type or parent which action to offer, the window manager keeps one rule for
-  the title buttons and another for the menu, or the menu hides an entry when the property is missing or empty.
+- Follows: The window manager decides from the window's hints, type and parent which actions a window allows. The
+  title buttons for those actions match that decision, and it writes the allowed actions in `_NET_WM_ALLOWED_ACTIONS`.
+  The window menu hides the actions the manager withholds, and does not read the hints, type or parent. When the
+  property is missing or empty, the menu shows every entry.
+- Breaks: The menu works out from hints, type or parent which action to offer, the window manager keeps one rule for the
+  title buttons of allowed actions and another for the menu, or the menu hides an entry when the property is missing or empty.

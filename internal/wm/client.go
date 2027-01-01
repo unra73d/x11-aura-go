@@ -30,12 +30,15 @@ type client struct {
 	sent image.Rectangle // the frame as the X server knows it
 	in   inset
 
-	title   string
-	icon    *image.RGBA
-	kind    string // the EWMH type
-	desktop uint32
-	sizes   sizes
-	parent  xproto.Window // the window that this one belongs to
+	title      string
+	icon       *image.RGBA
+	kind       string // the EWMH type
+	desktop    uint32
+	sizes      sizes
+	parent     xproto.Window // the window that this one belongs to
+	pid        int           // the process that owns the window, from the X server
+	program    programID     // the program that its WM_CLASS belongs to
+	programSeq int           // the last lookup for its WM_CLASS
 
 	wide, high, full             bool // maximized, or over the whole screen
 	above, below, sticky, modal  bool
@@ -115,6 +118,8 @@ func (w *wm) manage(win xproto.Window, existing bool) {
 	w.wins[win] = c
 	c.title = x.Title(win)
 	c.parent = w.parentOf(c)
+	c.pid = x.PID(win)
+	w.readProgram(c)
 	w.readKind(c)
 	w.readHints(c, !existing)
 	w.readProtocols(c)
@@ -168,6 +173,7 @@ func (w *wm) manage(win xproto.Window, existing bool) {
 		w.relayout()
 	}
 	w.listsChanged = true
+	w.mapStreams()
 	w.refresh()
 	if existing || !c.focusable() || c.minimized || !w.visible(c) {
 		return
@@ -256,6 +262,7 @@ func (w *wm) unmanage(c *client, gone bool) {
 	w.clients, w.stack = slices.DeleteFunc(w.clients, is), slices.DeleteFunc(w.stack, is)
 	w.recent, w.closing = slices.DeleteFunc(w.recent, is), slices.DeleteFunc(w.closing, is)
 	w.listsChanged = true
+	w.mapStreams()
 	if w.taking == c {
 		w.taking = nil
 	}
@@ -435,6 +442,8 @@ type button int
 
 const (
 	noButton button = iota
+	soundButton
+	microphoneButton
 	menuButton
 	minimizeButton
 	maximizeButton
@@ -452,10 +461,11 @@ func pixel(c interface{ RGBA() (r, g, b, a uint32) }) uint32 {
 }
 
 func (w *wm) buttons(c *client) []button {
+	list := w.audioButtons(c)
 	if c.limited() {
-		return []button{menuButton, closeButton}
+		return append(list, menuButton, closeButton)
 	}
-	return []button{menuButton, minimizeButton, maximizeButton, closeButton}
+	return append(list, menuButton, minimizeButton, maximizeButton, closeButton)
 }
 
 // buttonAt finds the button at a place in the frame.
@@ -513,7 +523,7 @@ func (w *wm) draw(c *client) {
 			ui.RoundRect(img, r, 0, frame.Mix(t.Background, t.Text, map[bool]float64{true: .25, false: .16}[c.pressed == b]))
 			sign = t.Accent
 		}
-		drawSign(img, b, r, sign, c.maximized())
+		drawSign(img, b, r, sign, c.maximized(), w.buttonMuted(c, b))
 	}
 	w.x.PutDepth(c.frame, c.gc, img, c.depth)
 }

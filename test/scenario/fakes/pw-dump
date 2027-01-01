@@ -1,0 +1,48 @@
+#!/bin/sh
+d=$(dirname "$0")
+server="$d/../pw"
+mkdir -p "$server"
+if [ -f "$server/fail" ]; then
+  echo "pw-dump: failed to list the fake server" >&2
+  exit 1
+fi
+awk -v streams="$server/streams" -v remembered="$server/remembered" '
+BEGIN {
+  while ((getline line < remembered) > 0) {
+    split(line, f, " ")
+    if (f[1] != "") rem[f[1]] = f[2]
+  }
+  close(remembered)
+  n = 0
+  nc = 0
+}
+{
+  if (NF < 5) next
+  id[++n] = $1; kind[n] = $2; pid[n] = $3; state[n] = $4; key[n] = $5
+  initm[n] = (NF >= 6 ? $6 : "0")
+  if (!(($3) in seen)) {
+    seen[$3] = 1
+    pids[++nc] = $3
+  }
+}
+END {
+  printf "["
+  sep = ""
+  for (i = 1; i <= nc; i++) {
+    p = pids[i]
+    cid = 100 + i
+    printf "%s{\"id\":%d,\"type\":\"PipeWire:Interface:Client\",\"info\":{\"props\":{\"application.process.id\":%s}}}", sep, cid, p
+    sep = ","
+    cmap[p] = cid
+  }
+  for (i = 1; i <= n; i++) {
+    cls = (kind[i] == "in" ? "Stream/Input/Audio" : "Stream/Output/Audio")
+    m = initm[i]
+    if (key[i] in rem) m = rem[key[i]]
+    mt = (m == "1" ? "true" : "false")
+    printf "%s{\"id\":%s,\"type\":\"PipeWire:Interface:Node\",\"client.id\":%d,\"info\":{\"state\":\"%s\",\"props\":{\"media.class\":\"%s\"},\"params\":{\"Props\":[{\"mute\":%s}]}}}", sep, id[i], cmap[pid[i]], state[i], cls, mt
+    sep = ","
+  }
+  print "]"
+}
+' "$server/streams" 2>/dev/null || echo "[]"

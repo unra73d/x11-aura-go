@@ -121,10 +121,24 @@ func Run(p *part.Part, replace bool) error {
 	if err := w.start(); err != nil {
 		return err
 	}
+	w.audio = startAudio()
+	defer w.audio.stop()
+	w.programLookup = startPrograms()
+	defer w.programLookup.stop()
 	tick := time.NewTimer(time.Hour)
 	for {
 		var ev xgb.Event
 		var ok bool
+		var sendMute chan<- muteRequest
+		var nextMute muteRequest
+		if len(w.mutes) > 0 {
+			sendMute, nextMute = w.audio.mutes, w.mutes[0]
+		}
+		var sendLookup chan<- programRequest
+		var nextLookup programRequest
+		if len(w.lookups) > 0 {
+			sendLookup, nextLookup = w.programLookup.asks, w.lookups[0]
+		}
 		select {
 		case <-p.Done():
 			return p.Err()
@@ -136,6 +150,19 @@ func Run(p *part.Part, replace bool) error {
 			continue
 		case <-w.calm.C:
 			w.uncover(w.backed)
+			continue
+		case streams := <-w.audio.snapshots:
+			w.streams = streams
+			w.mapStreams()
+			continue
+		case sendMute <- nextMute:
+			w.mutes = w.mutes[1:]
+			continue
+		case sendLookup <- nextLookup:
+			w.lookups = w.lookups[1:]
+			continue
+		case res := <-w.programLookup.results:
+			w.applyProgram(res)
 			continue
 		case ev, ok = <-events:
 		}

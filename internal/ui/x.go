@@ -179,9 +179,9 @@ func (x *X) upload(w xproto.Window, gc xproto.Gcontext, img *image.RGBA, at imag
 	}
 }
 
-// pid asks the X server which local process owns w. Unlike _NET_WM_PID, the
+// PID asks the X server which local process owns w. Unlike _NET_WM_PID, the
 // answer does not come from the client, so it cannot point at another process.
-func (x *X) pid(w xproto.Window) int {
+func (x *X) PID(w xproto.Window) int {
 	if !x.HasRes {
 		return 0
 	}
@@ -200,7 +200,7 @@ func (x *X) pid(w xproto.Window) int {
 
 // Kill ends the process behind w, or cuts its X connection if the process is unknown.
 func (x *X) Kill(w xproto.Window) {
-	if pid := x.pid(w); pid > 1 && pid != os.Getpid() {
+	if pid := x.PID(w); pid > 1 && pid != os.Getpid() {
 		if err := syscall.Kill(pid, syscall.SIGKILL); err == nil || err == syscall.ESRCH {
 			return
 		}

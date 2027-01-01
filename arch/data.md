@@ -30,6 +30,18 @@ Why: The source and the five values that follow it must change together, whichev
   package reads or writes the power source, brightness or profile hardware, including through a helper of its own.
   The Lua widgets that only read the battery or sound to show them stay as they are.
 
+## mute: The sound server owns a program's mute, and its title buttons follow the active streams
+Why: The sound server remembers a mute across pauses and restarts, so a second copy in Aura would disagree and hide why a program is silent.
+- Follows: The window manager maps the active streams of the sound server to windows through the processes and to programs
+  through their window identity. Every framed window of a program shows a sound or microphone button only while that
+  program has an active stream of that kind; a muted stream still counts as active. The button is crossed out only when
+  all active streams of that program and kind are muted. A click changes the mute of the active streams of that program
+  and kind through the shared sound package. Aura changes a mute only on a click, never on its own, not at startup, on
+  a pause, on a stop or on a new stream, and writes nothing to a file.
+- Breaks: Aura saves or remembers a mute of its own, changes a stream mute without a click, a button is shown without an
+  active stream of that kind or missing while one is active, two framed windows of one program show different sound or
+  microphone buttons, or a button shows a different mute state from its streams.
+
 ## reload: A change goes into the file, and then one signal tells who uses it
 Why: With two ways to the same change, programs do it twice or show different things.
 - Follows: Who changes a setting other than volume or brightness saves it and announces it once. Each program reads

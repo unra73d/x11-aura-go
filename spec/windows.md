@@ -19,12 +19,22 @@ Why: Both habits are common, and a try must never cost the old arrangement.
 ## menu: Every framed window has its menu in the title
 Why: The window's actions should be at hand from its title.
 - Every window with a frame, also a fixed-size one or a dialog, has a menu button in the title.
-- The menu button is the first button in the group on the right of the title, left of minimize.
+- The menu button is in the group on the right of the title, left of minimize, maximize and close.
 - The menu button opens the window menu, as a right click on the title and the :menu key do.
 - The window menu offers minimize, maximized, full screen, always on top, close and force quit.
 - An item in the window menu that is on has a mark.
 - In a dialog that belongs to a window or a fixed-size window the window menu has no maximized and no full screen, and keeps always on top.
 - The window menu acts on the window whose menu button or title was clicked, even if its dialog has focus; from the panel or :menu it acts on the active one.
+
+## sound: A window shows mute buttons while its program plays sound or holds the microphone
+Why: The user can silence one program or its microphone from its window without looking elsewhere.
+- Each framed window of a program that plays sound has a sound button; a program that holds the microphone has its own microphone button, independently.
+- A muted stream still counts as active. With no active stream, no traceable window program, or no supported sound server, a framed window has neither button.
+- On the right are sound, microphone, menu, minimize, maximize, close; a fixed-size window or dialog belonging to a window has sound, microphone, menu, close.
+- Only an icon, no label or hint, is shown, crossed out when muted. Clicking the sound button mutes or unmutes the sound; the microphone button does the same.
+- When a program has several windows, every framed window of it shows the buttons, and a click on one of them mutes or unmutes the whole program.
+- When no stream of that kind remains active for the program, its button disappears; the mute stays and shows crossed again when a stream returns.
+- After Aura starts again, a stream muted before still shows a crossed button, and a click unmutes it.
 
 ## focus: It is always clear which window takes the keys
 Why: Text that goes to the wrong window is lost, or worse.

@@ -1,4 +1,4 @@
-// Package sound finds a program that records.
+// Package sound asks the sound server for volume, mute, recording and the active audio streams.
 package sound
 
 import (

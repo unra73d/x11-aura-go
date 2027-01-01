@@ -167,6 +167,12 @@ func (w *wm) property(c *client, a xproto.Atom) {
 			c.title = t
 			w.draw(c)
 		}
+	case xproto.AtomWmClass:
+		w.readProgram(c)
+		w.mapStreams()
+		if c.shown {
+			w.draw(c)
+		}
 	case xproto.AtomWmHints:
 		was := c.urgent
 		if w.readHints(c, true); c.urgent != was {

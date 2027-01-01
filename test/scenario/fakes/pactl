@@ -1,0 +1,67 @@
+#!/bin/sh
+# A pretend pactl, backed by a fake PulseAudio server whose state lives in ../pulse.
+# streams: index kind(out|in) pid corked(yes|no) key initial_mute(0|1)
+# remembered: key value, like module-stream-restore; list applies it to any stream with that key.
+d=$(dirname "$0")
+server="$d/../pulse"
+mkdir -p "$server"
+case "$1" in
+list)
+  case "$2" in
+    sink-inputs) kind=out; header='Sink Input' ;;
+    source-outputs) kind=in; header='Source Output' ;;
+    *) exit 1 ;;
+  esac
+  awk -v streams="$server/streams" -v remembered="$server/remembered" -v kind="$kind" -v header="$header" '
+  BEGIN {
+    while ((getline line < remembered) > 0) {
+      split(line, f, " ")
+      if (f[1] != "") rem[f[1]] = f[2]
+    }
+    close(remembered)
+    n = 0
+  }
+  {
+    if (NF < 5 || $2 != kind) next
+    n++
+    id[n] = $1; pid[n] = $3; corked[n] = $4; key[n] = $5; initm[n] = (NF >= 6 ? $6 : "0")
+  }
+  END {
+    for (i = 1; i <= n; i++) {
+      m = initm[i]
+      if (key[i] in rem) m = rem[key[i]]
+      printf "%s #%s\n", header, id[i]
+      printf "\tDriver: protocol-native.c\n"
+      printf "\tClient: %s\n", id[i] + 100
+      printf "\tCorked: %s\n", (corked[i] == "yes" || corked[i] == "1" ? "yes" : "no")
+      printf "\tMute: %s\n", (m == "1" ? "yes" : "no")
+      printf "\tProperties:\n"
+      printf "\t\tapplication.name = \"pulseapp\"\n"
+      printf "\t\tapplication.process.id = \"%s\"\n", pid[i]
+      printf "\t\tmedia.name = \"stream-%s\"\n", key[i]
+      if (i < n) printf "\n"
+    }
+  }
+  ' "$server/streams" 2>/dev/null
+  exit 0 ;;
+set-sink-input-mute)
+  kind=out; command=set-sink-input-mute ;;
+set-source-output-mute)
+  kind=in; command=set-source-output-mute ;;
+*) exit 1 ;;
+esac
+id="$2"
+val="$3"
+case "$val" in 0|1) ;; *) exit 1 ;; esac
+line=$(awk -v id="$id" -v kind="$kind" 'NF >= 5 && $1 == id && $2 == kind { print; exit }' "$server/streams" 2>/dev/null)
+[ -n "$line" ] || exit 1
+key=$(printf '%s\n' "$line" | awk '{ print $5 }')
+tmp="$server/.remembered.$$"
+if [ -f "$server/remembered" ]; then
+  awk -v k="$key" '$1 != k' "$server/remembered" > "$tmp" 2>/dev/null || : > "$tmp"
+else
+  : > "$tmp"
+fi
+printf '%s %s\n' "$key" "$val" >> "$tmp"
+mv "$tmp" "$server/remembered"
+printf '%s %s %s %s\n' "$command" "$id" "$key" "$val" >> "$server/calls"

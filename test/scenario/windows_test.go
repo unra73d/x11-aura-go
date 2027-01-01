@@ -457,10 +457,20 @@ func (s *screen) titleButtons(d *desktop, w xproto.Window) []image.Point {
 	if len(glyphs) == 0 {
 		return nil
 	}
-	// The buttons are the cluster on the right, apart from the title.
+	// The buttons are the evenly spaced cluster on the right, apart from the title.
+	center := func(g span) int { return (g.a + g.b) / 2 }
 	i := len(glyphs) - 1
-	for i > 0 && glyphs[i].a-glyphs[i-1].b <= 45 {
-		i--
+	if i > 0 {
+		step := center(glyphs[i]) - center(glyphs[i-1])
+		if step > 0 {
+			for i > 0 {
+				gap := center(glyphs[i]) - center(glyphs[i-1])
+				if gap < step-step/4 || gap > step+step/4 {
+					break
+				}
+				i--
+			}
+		}
 	}
 	var out []image.Point
 	for _, g := range glyphs[i:] {
@@ -607,7 +617,7 @@ func TestWindowsMenu(t *testing.T) {
 	s.checkTitleMenuButton(d, ask, 2)
 	xproto.DestroyWindow(x.Conn, ask)
 
-	d.step("The menu button is the first button in the group on the right of the title, left of minimize.")
+	d.step("The menu button is in the group on the right of the title, left of minimize, maximize and close.")
 	x.Ask(a, "_NET_ACTIVE_WINDOW", 2, 0, 0)
 	d.until("the window is active", s.isActive(a))
 	buttons := s.expectTitleButtons(d, a, 4)

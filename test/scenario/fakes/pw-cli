@@ -1,0 +1,23 @@
+#!/bin/sh
+d=$(dirname "$0")
+server="$d/../pw"
+mkdir -p "$server"
+printf '%s\n' "$*" >> "$server/cli-args"
+[ "$1" = s ] || exit 1
+id="$2"
+case "$*" in
+  *true*) val=1 ;;
+  *false*) val=0 ;;
+  *) exit 1 ;;
+esac
+key=$(awk -v id="$id" 'NF >= 5 && $1 == id { print $5; exit }' "$server/streams" 2>/dev/null)
+[ -n "$key" ] || exit 1
+tmp="$server/.remembered.$$"
+if [ -f "$server/remembered" ]; then
+  awk -v k="$key" '$1 != k' "$server/remembered" > "$tmp" 2>/dev/null || : > "$tmp"
+else
+  : > "$tmp"
+fi
+printf '%s %s\n' "$key" "$val" >> "$tmp"
+mv "$tmp" "$server/remembered"
+printf '%s %s %s\n' "$id" "$key" "$val" >> "$server/calls"

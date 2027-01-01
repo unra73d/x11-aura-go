@@ -2,6 +2,10 @@
 
 Why the architecture is like this, the newest first.
 
+## 2027-01-01: The window manager watches the programs whose streams are active, and reads their mute from the sound server
+Why: The title buttons need the state beside the windows and their processes, and the sound server remembers mute across pauses and restarts, so one owner keeps every framed window of a program in agreement with it.
+Rejected: The session owns it and tells the window manager, because the state is needed only for the titles and a second process would need a protocol for every stream change; a separate watcher part, because it would stay in memory for nothing else; keeping Aura's own mute in memory or a file, because it would disagree with the sound server and hide why a program is silent.
+
 ## 2027-01-01: The window manager publishes each window's allowed actions in `_NET_WM_ALLOWED_ACTIONS`, and the menu reads them
 Why: One owner keeps the title buttons and the menu in agreement, and the standard property lets Openbox and other window managers use the same menu.
 Rejected: Reading the type and size hints again in aura-menu, because the rule would be copied; passing a private flag to aura-menu, because it would break the Openbox binding and other window managers.

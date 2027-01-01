@@ -49,6 +49,14 @@ type wm struct {
 	closing                    []*client
 	drag                       *drag
 	lastClick                  xproto.ButtonPressEvent
+
+	streams       streamList
+	programs      map[programID]programStreams
+	audio         *audioWorker
+	mutes         []muteRequest
+	programLookup *programWorker
+	lookups       []programRequest
+	programSeq    int
 }
 
 func (w *wm) start() error {

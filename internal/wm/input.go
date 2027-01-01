@@ -374,6 +374,8 @@ func (w *wm) release(e xproto.ButtonReleaseEvent) {
 		return
 	}
 	switch b {
+	case soundButton, microphoneButton:
+		w.toggleMute(c, b)
 	case menuButton:
 		w.menu("window", c.win)
 	case minimizeButton:
