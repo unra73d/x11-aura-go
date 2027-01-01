@@ -192,39 +192,52 @@ func pointerOptions(t *trial) []option {
 			hasMouse = true
 		}
 	}
-	mouse := option{kind: heading, label: "Mouse"}
-	if !hasMouse {
-		mouse.help = "Not found"
+	type row struct {
+		key, label, help, property string
+		speed                      bool
 	}
-	list := []option{mouse}
-	if hasMouse {
-		if o, ok := pointerSpeedOption("mouse_speed", "Mouse speed", "Also of a trackball and a TrackPoint", devices, false, file); ok {
-			list = append(list, o)
-		}
-		if o, ok := pointerBoolOption("mouse_natural_scroll", "Natural scrolling", ui.PropNaturalScrolling, devices, false, file); ok {
-			list = append(list, o)
-		}
-		if o, ok := pointerBoolOption("mouse_left_handed", "Left-handed", ui.PropLeftHanded, devices, false, file); ok {
-			list = append(list, o)
-		}
+	groups := []struct {
+		touchpad bool
+		title    string
+		rows     []row
+	}{
+		{false, "Mouse", []row{
+			{key: "mouse_speed", label: "Mouse speed", help: "Also of a trackball and a TrackPoint", speed: true},
+			{key: "mouse_natural_scroll", label: "Natural scrolling", property: ui.PropNaturalScrolling},
+			{key: "mouse_left_handed", label: "Left-handed", property: ui.PropLeftHanded},
+		}},
+		{true, "Touchpad", []row{
+			{key: "touchpad_speed", label: "Touchpad speed", speed: true},
+			{key: "touchpad_tap", label: "Tap to click", property: ui.PropTapping},
+			{key: "touchpad_natural_scroll", label: "Natural scrolling", property: ui.PropNaturalScrolling},
+			{key: "touchpad_typing_off", label: "Disable while typing", property: ui.PropDisableWhileTyping},
+		}},
 	}
-	touchpad := option{kind: heading, label: "Touchpad"}
-	if !hasTouchpad {
-		touchpad.help = "Not found"
-	}
-	list = append(list, touchpad)
-	if hasTouchpad {
-		if o, ok := pointerSpeedOption("touchpad_speed", "Touchpad speed", "", devices, true, file); ok {
-			list = append(list, o)
+	var list []option
+	for _, g := range groups {
+		has := hasMouse
+		if g.touchpad {
+			has = hasTouchpad
 		}
-		if o, ok := pointerBoolOption("touchpad_tap", "Tap to click", ui.PropTapping, devices, true, file); ok {
-			list = append(list, o)
+		headingOption := option{kind: heading, label: g.title}
+		if !has {
+			headingOption.help = "Not found"
 		}
-		if o, ok := pointerBoolOption("touchpad_natural_scroll", "Natural scrolling", ui.PropNaturalScrolling, devices, true, file); ok {
-			list = append(list, o)
+		list = append(list, headingOption)
+		if !has {
+			continue
 		}
-		if o, ok := pointerBoolOption("touchpad_typing_off", "Disable while typing", ui.PropDisableWhileTyping, devices, true, file); ok {
-			list = append(list, o)
+		for _, r := range g.rows {
+			var o option
+			var ok bool
+			if r.speed {
+				o, ok = pointerSpeedOption(r.key, r.label, r.help, devices, g.touchpad, file)
+			} else {
+				o, ok = pointerBoolOption(r.key, r.label, r.property, devices, g.touchpad, file)
+			}
+			if ok {
+				list = append(list, o)
+			}
 		}
 	}
 	return list

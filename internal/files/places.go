@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -214,20 +213,14 @@ func (d *disks) eject(v *device) error {
 }
 
 // freeText is how much space is left on the disk of a folder.
-var freeCache struct {
-	sync.Mutex
-	path, text string
-	when       time.Time
-}
-
-func freeText(path string) string {
-	freeCache.Lock()
-	defer freeCache.Unlock()
-	if freeCache.path != path || time.Since(freeCache.when) > 5*time.Second {
-		freeCache.path, freeCache.when, freeCache.text = path, time.Now(), ""
-		if n, ok := fileops.Free(path); ok {
-			freeCache.text = sizeText(n) + " free"
-		}
+func (w *window) freeText() string {
+	const keep = 5 * time.Second
+	if w.freePath == w.dir && time.Since(w.freeWhen) <= keep {
+		return w.freeTextOf
 	}
-	return freeCache.text
+	w.freePath, w.freeWhen, w.freeTextOf = w.dir, time.Now(), ""
+	if n, ok := fileops.Free(w.dir); ok {
+		w.freeTextOf = sizeText(n) + " free"
+	}
+	return w.freeTextOf
 }

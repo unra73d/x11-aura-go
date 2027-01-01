@@ -378,7 +378,7 @@ func (w *window) drawStatus(img *image.RGBA) {
 	}
 	w.LabelIn(img, image.Rect(sideW+16, y, w.size.X-144, y+statusH), left, ui.Hint, ui.Left, ui.Fade(w.Text, 0xb0))
 	if w.dir != trashPath {
-		s := freeText(w.dir)
+		s := w.freeText()
 		sw := w.TextWidth(s, ui.Hint)
 		w.LabelIn(img, image.Rect(w.size.X-14-sw, y, w.size.X-14, y+statusH), s, ui.Hint, ui.Right, ui.Fade(w.Text, ui.FadeHint))
 	}

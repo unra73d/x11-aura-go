@@ -50,6 +50,9 @@ func Main() {
 		paths = []string{conf.UserFolder("PICTURES", "Pictures")}
 	}
 	cfg := conf.Logged(loadConfig())
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/unra73d/x11-aura-go/internal/apps"
@@ -505,7 +507,10 @@ func save(file string, change func(*conf.File), quiet bool) error {
 
 // reloadSession asks the session to apply its config and the theme.
 func reloadSession() error {
-	out, err := exec.Command("aura-session", "reload").CombinedOutput()
+	const wait = 5 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "aura-session", "reload").CombinedOutput()
 	if err != nil && !strings.Contains(string(out), "not running") {
 		return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 	}

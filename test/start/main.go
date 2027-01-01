@@ -17,6 +17,9 @@ import (
 )
 
 func main() {
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)

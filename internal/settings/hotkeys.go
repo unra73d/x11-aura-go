@@ -24,7 +24,7 @@ var actions = []choice{
 	{id: "aura-session logout", label: "Log out", icon: "system-log-out"},
 	{id: "aura-files", label: "Files", icon: "aura-files"},
 	{id: "aura-settings", label: "Settings", icon: "aura-settings"},
-	{id: "x-terminal-emulator", label: "Terminal", icon: "utilities-terminal"},
+	{id: apps.Terminal, label: "Terminal", icon: "utilities-terminal"},
 }
 
 // sessionKeys are the hotkeys of the session: the usual ones, and those of the file.
@@ -109,7 +109,7 @@ func appCommand(a *apps.App) string {
 	var words []string
 	args := a.Exec
 	if a.Terminal {
-		args = append([]string{"x-terminal-emulator", "-e"}, args...)
+		args = append([]string{apps.Terminal, "-e"}, args...)
 	}
 	for _, w := range args {
 		if w == "" || strings.ContainsAny(w, " \t\"'\\$`&|;<>()*?[]#~!{}") {

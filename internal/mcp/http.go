@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,11 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
+)
+
+const (
+	readHeaderWait = 5 * time.Second
+	readWait       = 30 * time.Second
 )
 
 // Serve is the part of the desktop that listens on a port of this computer, for agents that do not start
@@ -28,9 +34,9 @@ func Serve(p *part.Part) error {
 	if err != nil {
 		return err
 	}
-	s := &server{access: fullAccess}
-	s.tools = tools(s)
-	h := &http.Server{Handler: s.handler(m.Port, m.Token), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+	s := newServer(fullAccess)
+	defer s.stopWorkers()
+	h := &http.Server{Handler: s.handler(m.Port, m.Token), ReadHeaderTimeout: readHeaderWait, ReadTimeout: readWait,
 		IdleTimeout: time.Minute, ErrorLog: log.Default()}
 	p.Go(func() {
 		if err := h.Serve(l); !errors.Is(err, http.ErrServerClosed) {
@@ -81,8 +87,12 @@ func (s *server) handler(port int, token string) http.Handler {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			// The context ends when the agent hangs up.
-			json.NewEncoder(w).Encode(answer(m.ID)(s.respond(r.Context(), m)))
+			// The context ends when the agent hangs up or the server stops.
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			stop := context.AfterFunc(s.groupCtx, cancel)
+			defer stop()
+			json.NewEncoder(w).Encode(answer(m.ID)(s.respond(ctx, m)))
 		}
 	})
 }

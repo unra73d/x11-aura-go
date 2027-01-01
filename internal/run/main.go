@@ -210,6 +210,9 @@ func Main() {
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-run: ")
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	if *show {
 		x, err := ui.Open()
 		if err != nil {

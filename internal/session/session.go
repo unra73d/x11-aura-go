@@ -2,6 +2,7 @@ package session
 
 import (
 	"cmp"
+	"context"
 	"log"
 	"os"
 	"os/exec"
@@ -28,11 +29,16 @@ var (
 )
 
 type Session struct {
-	setup sync.Mutex // start and reload, one at a time; taken before the others
-	mu    sync.Mutex // for cfg and jobs
-	cfg   *Config
-	jobs  []*job
-	keep  *keeper.Client
+	setup   sync.Mutex // start and reload, one at a time; taken before the others
+	mu      sync.Mutex // for cfg and jobs
+	cfg     *Config
+	jobs    []*job
+	keep    *keeper.Client
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wall    *wallpaperWorker
+	applier *applyWorker
+	jobq    *jobQueue
 
 	x       *ui.X
 	xmu     sync.Mutex // atoms are cached without a lock
@@ -40,7 +46,6 @@ type Session struct {
 	changed chan struct{} // the config was read again
 	screens string        // the set of monitors that are arranged now
 	leaving atomic.Bool
-	paint   sync.Mutex // one wallpaper after the other
 
 	// These may be nil: without them only a part of the comfort is missing.
 	keys     *keyboard
@@ -52,6 +57,9 @@ type Session struct {
 }
 
 func newSession(cfg *Config, k *keeper.Client) (*Session, error) {
+	if err := ui.Prepare(); err != nil {
+		return nil, err
+	}
 	x, err := ui.Open()
 	if err != nil {
 		return nil, err
@@ -64,8 +72,16 @@ func newSession(cfg *Config, k *keeper.Client) (*Session, error) {
 		randr.SelectInput(x.Conn, x.Root, randr.NotifyMaskScreenChange|randr.NotifyMaskOutputChange)
 	}
 	if s.bus, err = s.serve(); err != nil {
+		x.Close()
 		return nil, err
 	}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	s.wall = newWallpaperWorker(s.ctx)
+	s.applier = newApplyWorker(s.ctx)
+	s.jobq = newJobQueue(k)
+	go s.wall.loop()
+	go s.applier.loop()
+	go s.jobq.loop()
 	return s, nil
 }
 
@@ -119,7 +135,7 @@ func (s *Session) start() {
 		s.keys.grab()
 	}
 	s.arrangeScreens()
-	go s.wallpaper() // nothing waits for it
+	s.wallpaper() // nothing waits for it
 	go s.watchScreen(s.x.Events())
 	shareEnvironment(s.bus)
 	go s.watchSleep()
@@ -146,8 +162,10 @@ func (s *Session) start() {
 		go s.keys.loop()
 	}
 	s.apply(s.cfg)
+	applyReq := s.applier.submit(s.cfg.Keyboard, false, "")
 	s.setup.Unlock()
 
+	s.applier.wait(applyReq)
 	if !s.ours(keeper.LastJob) {
 		s.startWM() // not under the lock: it waits for seconds
 	}
@@ -155,10 +173,10 @@ func (s *Session) start() {
 	defer s.setup.Unlock()
 	want := s.wanted(s.cfg)
 	s.mu.Lock()
-	s.jobs = change(s.keep, s.jobs, want, isWM)
+	s.jobs = change(s.jobq, s.jobs, want, isWM)
 	s.mu.Unlock()
 	if !s.keep.Notes["autostart"] { // it stays when this program falls
-		s.keep.Note("autostart")
+		s.jobq.note("autostart")
 		s.autostart()
 	}
 }
@@ -178,7 +196,7 @@ func (s *Session) startWM() {
 	s.waitForKeys()
 	s.mu.Lock()
 	s.jobs = append(s.jobs, j)
-	j.start(s.keep)
+	j.start(s.jobq)
 	s.mu.Unlock()
 	for end := time.Now().Add(5 * time.Second); !s.hasWM() && time.Now().Before(end); {
 		time.Sleep(10 * time.Millisecond)
@@ -206,7 +224,6 @@ func (s *Session) waitForKeys() {
 
 // apply uses the settings that are not about jobs.
 func (s *Session) apply(c *Config) {
-	setKeyboard(c)
 	if s.pointers != nil {
 		s.pointers.set <- c.pointerWants()
 	}
@@ -341,42 +358,64 @@ func (s *Session) ours(name string) bool {
 // reload applies a changed config. The window manager stays, since programs may depend on it.
 // The error of a bad line is returned after the good ones are applied, so that the caller hears of it.
 func (s *Session) reload() error {
-	err := s.load()
+	_, req, err := s.load()
+	s.applier.wait(req)
 	conf.Reload(conf.ThemeUsers()...) // theme changed by hand too
 	s.wallpaper()
 	return err
 }
 
-func (s *Session) load() error {
+func (s *Session) load() (*Config, *applyRequest, error) {
 	s.setup.Lock()
 	defer s.setup.Unlock()
 	c, err := loadConfig()
 	want := s.wanted(c)
 	s.mu.Lock()
 	s.cfg = c
-	s.jobs = change(s.keep, s.jobs, want, isWM)
+	s.jobs = change(s.jobq, s.jobs, want, isWM)
 	s.mu.Unlock()
 	select {
 	case s.changed <- struct{}{}:
 	default:
 	}
 	s.apply(c)
+	req := s.applier.submit(c.Keyboard, usesOpenbox(c) && s.ours("window manager"), c.Frames)
 	if s.power != nil {
 		if perr := s.power.reload(c.Power); perr != nil {
 			log.Print("power: ", perr)
 		}
 	}
-	if usesOpenbox(c) && s.ours("window manager") {
-		if _, err := openboxConfig(c.Frames); err == nil {
-			exec.Command("openbox", "--reconfigure").Run()
-		}
-	}
-	return err
+	return c, req, err
 }
 
 func (s *Session) close() {
+	s.cancel()
+	s.wall.stop()
+	s.applier.stop()
+	s.jobq.stop()
 	if s.power != nil {
 		s.power.stop()
+	}
+	closeX := func(x *ui.X) {
+		if x != nil {
+			x.Close()
+		}
+	}
+	if s.keys != nil {
+		closeX(s.keys.x)
+	}
+	if s.pointers != nil {
+		closeX(s.pointers.x)
+	}
+	if s.idle != nil {
+		closeX(s.idle.x)
+	}
+	if s.look != nil {
+		closeX(s.look.x)
+	}
+	if s.battery != nil {
+		close(s.battery)
+		s.battery = nil
 	}
 	s.bus.Close()
 	s.x.Close()
@@ -385,9 +424,7 @@ func (s *Session) close() {
 // autostart runs the commands of the config and the programs that ask for it.
 func (s *Session) autostart() {
 	run := func(args []string, dir string) {
-		if err := s.keep.Run(keeper.Once, args[0], cmp.Or(dir, conf.Home()), 0, args...); err != nil {
-			log.Printf("autostart %s: %v", args[0], err)
-		}
+		s.jobq.once(args, cmp.Or(dir, conf.Home()))
 	}
 	for _, line := range s.cfg.Autostart {
 		run([]string{"/bin/sh", "-c", line}, "")
@@ -397,7 +434,7 @@ func (s *Session) autostart() {
 	}
 	for _, a := range autostartApps() {
 		if a.Terminal {
-			a.Exec = append([]string{"x-terminal-emulator", "-e"}, a.Exec...)
+			a.Exec = append([]string{apps.Terminal, "-e"}, a.Exec...)
 		}
 		run(a.Exec, a.Dir)
 	}
@@ -428,24 +465,7 @@ func autostartApps() (list []*apps.App) {
 
 // --- small things around the jobs ---
 
-func setKeyboard(c *Config) {
-	if len(c.Keyboard.Main()) == 0 {
-		return
-	}
-	args := []string{"-layout", strings.Join(c.Keyboard.Layouts(), ","), "-option", ""}
-	if options := c.Keyboard.Options(); len(options) > 0 {
-		args = append(args, "-option", strings.Join(options, ","))
-	}
-	if out, err := exec.Command("setxkbmap", args...).CombinedOutput(); err != nil {
-		log.Printf("keyboard: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-}
-
-// wallpaper runs in a short process of its own, so its memory does not stay.
+// wallpaper asks the worker to draw it in a short process of its own, so its memory does not stay.
 func (s *Session) wallpaper() {
-	s.paint.Lock()
-	defer s.paint.Unlock()
-	if err := command([]string{program("aura"), "session", "wallpaper"}).Run(); err != nil {
-		log.Print("wallpaper: ", err)
-	}
+	s.wall.signal()
 }

@@ -18,7 +18,6 @@ import (
 type entry struct {
 	name  string
 	path  string
-	low   string // for sorting and searching
 	info  fs.FileInfo
 	dir   bool // or a link to a folder
 	link  bool
@@ -35,7 +34,6 @@ func newEntry(path string, info fs.FileInfo) *entry {
 			e.dir, e.size = i.IsDir(), i.Size()
 		}
 	}
-	e.low = strings.ToLower(e.name)
 	return e
 }
 
@@ -65,7 +63,7 @@ func (o order) sort(list []*entry) {
 			c = a.time.Compare(b.time)
 		}
 		if c == 0 {
-			c = cmp.Or(fileops.Natural(a.low, b.low), strings.Compare(a.name, b.name))
+			c = cmp.Or(fileops.Natural(strings.ToLower(a.name), strings.ToLower(b.name)), strings.Compare(a.name, b.name))
 		}
 		if o.down {
 			return -c
@@ -142,12 +140,13 @@ func readTrash(o order) (list []*entry) {
 		}
 		e := newEntry(t.Path, i)
 		e.trash, e.name, e.time = t, filepath.Base(t.Original), t.When
-		e.low = strings.ToLower(e.name)
 		list = append(list, e)
 	}
 	o.sort(list)
 	return list
 }
+
+const watchWait = 300 * time.Millisecond // many changes make one reading
 
 // watch calls changed when something in a folder changes. The result stops it.
 func watch(dir string, changed func()) (stop func()) {
@@ -168,7 +167,7 @@ func watch(dir string, changed func()) (stop func()) {
 				return
 			}
 			changed()
-			time.Sleep(300 * time.Millisecond) // many changes make one reading
+			time.Sleep(watchWait)
 		}
 	}()
 	return func() { f.Close() }

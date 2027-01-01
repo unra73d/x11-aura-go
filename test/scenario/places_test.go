@@ -74,7 +74,8 @@ func TestWidgetPlaces(t *testing.T) {
 	d.step("When the config is from an older version of Aura, every widget of the panel is still there, on the right.")
 	d.cfg("panel").set("position = top\nheight = 40\nmenu = false\ntitle = false\nclock_center = true\nautohide = false\nitem = red\nitem = green\nitem = blue\nitem = clock")
 	d.start()
-	clock, clockPlace := d.text(time.Now().Format("Mon 2 Jan")), d.at(0.85, 0) // it is wide, so it begins before that
+	// The clock shows the weekday too; OCR takes the day 1 for the letter l.
+	clock, clockPlace := d.text(time.Now().Format("Mon")), d.at(0.85, 0) // it is wide, so it begins before that
 	for range 2 {
 		bar.colour("red").isLeftOf(bar.colour("green"))
 		bar.colour("green").isLeftOf(bar.colour("blue"))

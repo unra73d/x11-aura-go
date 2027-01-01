@@ -146,11 +146,28 @@ func say(req request, out string) error {
 	)
 	// The player must not outlive this process, nor this thread.
 	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer func() {
+		if player == nil || player.Process == nil || player.ProcessState != nil {
+			return
+		}
+		if pipe != nil {
+			pipe.Close()
+		}
+		player.Process.Kill()
+		player.Wait()
+	}()
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(stop)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		<-stop
-		os.Exit(130)
+		select {
+		case <-stop:
+			os.Exit(130)
+		case <-done:
+		}
 	}()
 	for {
 		data, err := readFrame(c)
@@ -191,8 +208,10 @@ func say(req request, out string) error {
 	if out != "" {
 		return os.WriteFile(out, append(wavHeader(len(wav)), wav...), 0o644)
 	}
-	pipe.Close()
-	return player.Wait()
+	if player == nil {
+		return nil
+	}
+	return errors.Join(pipe.Close(), player.Wait())
 }
 
 func wavHeader(size int) []byte {
@@ -218,13 +237,19 @@ func writeFrame(w io.Writer, kind byte, data []byte) error {
 	return err
 }
 
+const maxFrame = 16 << 20
+
 // readFrame returns io.EOF after the last frame.
 func readFrame(r io.Reader) ([]byte, error) {
 	var head [5]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		return nil, fmt.Errorf("the server has stopped, see %s", runtimeFile("frieren.log"))
 	}
-	data := make([]byte, binary.LittleEndian.Uint32(head[1:]))
+	size := binary.LittleEndian.Uint32(head[1:])
+	if size > maxFrame {
+		return nil, fmt.Errorf("the server sent a frame of %d bytes", size)
+	}
+	data := make([]byte, size)
 	if _, err := io.ReadFull(r, data); err != nil {
 		return nil, fmt.Errorf("the server has stopped, see %s", runtimeFile("frieren.log"))
 	}
@@ -250,15 +275,17 @@ func serve() error {
 		return err
 	}
 	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		lock.Close()
 		return nil // another server runs
 	}
-	defer runtime.KeepAlive(lock) // a collected file would close and unlock
+	defer lock.Close()
 	path := runtimeFile("frieren.sock")
 	os.Remove(path)
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		return err
 	}
+	defer l.Close()
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -295,7 +322,9 @@ func waitForEnd(file string, every time.Duration) {
 	if st, err := os.Stat(file); err != nil || st.IsDir() {
 		select {}
 	}
-	for range time.Tick(every) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for range ticker.C {
 		b, err := os.ReadFile(file)
 		if errors.Is(err, os.ErrNotExist) || strings.Contains("\n"+string(b), "\nSTATE=closing\n") {
 			return

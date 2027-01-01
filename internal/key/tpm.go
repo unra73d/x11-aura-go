@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"sync"
 
 	"github.com/google/go-tpm/tpm2"
 	"github.com/google/go-tpm/tpm2/transport"
@@ -26,13 +25,13 @@ type chip interface {
 
 const tpmPath = "/dev/tpmrm0"
 
-type tpm struct{ mu sync.Mutex }
+type tpm struct{}
 
 var errHandle = errors.New("this key is not from here")
 
+// with opens the resource-managed TPM, which serializes contexts itself. If a long-lived TPM session
+// or more than one HID channel ever appears, give it one owner worker instead of a mutex around Open.
 func (t *tpm) with(f func(transport.TPM) error) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	c, err := linuxtpm.Open(tpmPath)
 	if err != nil {
 		return err

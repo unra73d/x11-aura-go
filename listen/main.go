@@ -33,6 +33,7 @@ const (
 	tailTime = 200 * time.Millisecond // keeps the end of the last word
 	pollTime = 30 * time.Millisecond
 	maxTime  = 5 * time.Minute
+	failShow = 1200 * time.Millisecond
 )
 
 type App struct {
@@ -126,6 +127,9 @@ func main() {
 type bind struct{ key, model string }
 
 func (a *App) run(binds []bind) error {
+	if err := ui.Prepare(); err != nil {
+		return err
+	}
 	// The name of the socket belongs to the first one that runs on this display.
 	one, err := net.Listen("unix", "@aura-listen-"+strconv.Itoa(os.Getuid())+os.Getenv("DISPLAY"))
 	if err != nil {
@@ -226,7 +230,7 @@ func (a *App) run(binds []bind) error {
 			if err := a.dictate(dev, ev.Key, model); err != nil {
 				log.Print(err)
 				a.badge.show(failed, 0)
-				time.Sleep(1200 * time.Millisecond)
+				time.Sleep(failShow)
 			}
 			a.badge.hide()
 			a.spare.Reset(a.idle)
@@ -288,6 +292,7 @@ func (a *App) dictate(dev byte, code xproto.Keycode, model string) error {
 	if err != nil {
 		return err
 	}
+	defer out.Close()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

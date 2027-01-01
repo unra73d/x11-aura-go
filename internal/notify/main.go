@@ -10,6 +10,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 type Config struct {
@@ -62,6 +63,9 @@ func Main() {
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-notify: ")
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	part.Main(Run)
 }
 

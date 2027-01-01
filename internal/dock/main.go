@@ -13,6 +13,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 //go:embed config.default
@@ -42,7 +43,9 @@ func firstRun(path string, panel bool) error {
 		to := filepath.Join(conf.Dir(), "icons", filepath.Base(f))
 		if b, err := os.ReadFile(f); err == nil && os.MkdirAll(filepath.Dir(to), 0o700) == nil {
 			if _, err := os.Stat(to); err != nil {
-				conf.WriteFile(to, b)
+				if err := conf.WriteFile(to, b); err != nil {
+					log.Print("old icon: ", err)
+				}
 			}
 		}
 	}
@@ -77,6 +80,9 @@ func Main() {
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-dock: ")
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	part.Main(func(p *part.Part) error { return Run(p, *path, *panel) })
 }
 

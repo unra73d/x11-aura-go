@@ -55,7 +55,9 @@ func SetMCPToken(renew bool) (string, error) {
 	token := f.Get("token", "")
 	if renew || len(token) < minToken {
 		b := make([]byte, 24)
-		rand.Read(b)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
 		token = hex.EncodeToString(b)
 		f.Set("token", token)
 		if err := f.Save(); err != nil {

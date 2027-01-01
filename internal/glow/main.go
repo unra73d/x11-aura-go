@@ -25,6 +25,9 @@ import (
 
 func Main() {
 	log.SetFlags(log.Ltime)
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	part.Main(func(p *part.Part) error { return Run(p, os.Args[1:]) })
 }
 

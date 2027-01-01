@@ -116,13 +116,16 @@ func (s *Session) serve() (*dbus.Conn, error) {
 		return nil, err
 	}
 	if err := bus.Export(remote{s}, busPath, busName); err != nil {
+		bus.Close()
 		return nil, err
 	}
 	r, err := bus.RequestName(busName, dbus.NameFlagDoNotQueue)
 	if err != nil {
+		bus.Close()
 		return nil, err
 	}
 	if r != dbus.RequestNameReplyPrimaryOwner {
+		bus.Close()
 		return nil, errors.New("Aura is already running")
 	}
 	return bus, nil

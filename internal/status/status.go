@@ -3,11 +3,15 @@
 package status
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+const commandWait = 5 * time.Second
 
 func wifiIface() string {
 	dirs, _ := filepath.Glob("/sys/class/net/*/phy80211")
@@ -44,13 +48,16 @@ func WifiName() string {
 	if iface == "" {
 		return ""
 	}
-	if _, err := exec.LookPath("nmcli"); err == nil {
-		c := exec.Command("nmcli", "-t", "-f", "RUNNING", "general")
+	run := func(name string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+		defer cancel()
+		c := exec.CommandContext(ctx, name, args...)
 		c.Env = append(os.Environ(), "LC_ALL=C")
-		if out, err := c.Output(); err == nil && strings.TrimSpace(string(out)) == "running" {
-			c = exec.Command("nmcli", "-t", "-f", "IN-USE,SSID", "device", "wifi", "list", "ifname", iface, "--rescan", "no")
-			c.Env = append(os.Environ(), "LC_ALL=C")
-			if out, err := c.Output(); err == nil {
+		return c.Output()
+	}
+	if _, err := exec.LookPath("nmcli"); err == nil {
+		if out, err := run("nmcli", "-t", "-f", "RUNNING", "general"); err == nil && strings.TrimSpace(string(out)) == "running" {
+			if out, err := run("nmcli", "-t", "-f", "IN-USE,SSID", "device", "wifi", "list", "ifname", iface, "--rescan", "no"); err == nil {
 				for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 					f := nmFields(l)
 					if len(f) >= 2 && f[0] == "*" {
@@ -62,8 +69,7 @@ func WifiName() string {
 		}
 	}
 	if _, err := exec.LookPath("wpa_cli"); err == nil {
-		c := exec.Command("wpa_cli", "-i", iface, "status")
-		if out, err := c.Output(); err == nil {
+		if out, err := run("wpa_cli", "-i", iface, "status"); err == nil {
 			for _, l := range strings.Split(string(out), "\n") {
 				if s, ok := strings.CutPrefix(l, "ssid="); ok {
 					return s

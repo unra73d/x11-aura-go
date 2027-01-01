@@ -29,6 +29,11 @@ type server struct {
 	access func() bool // whether it is full now
 	tools  []tool
 
+	groupCtx   context.Context
+	stopGroups context.CancelFunc
+	groups     map[string]chan groupCall
+	workers    sync.WaitGroup
+
 	out     *json.Encoder
 	writing sync.Mutex
 	mu      sync.Mutex
@@ -37,9 +42,55 @@ type server struct {
 	wg      sync.WaitGroup
 }
 
+func newServer(access func() bool) *server {
+	s := &server{access: access}
+	s.tools = tools(s)
+	s.groupCtx, s.stopGroups = context.WithCancel(context.Background())
+	s.groups = map[string]chan groupCall{}
+	for _, t := range s.tools {
+		if t.group == "" {
+			continue
+		}
+		if _, ok := s.groups[t.group]; ok {
+			continue
+		}
+		ch := make(chan groupCall)
+		s.groups[t.group] = ch
+		s.workers.Add(1)
+		go s.work(ch)
+	}
+	return s
+}
+
+func (s *server) work(ch <-chan groupCall) {
+	defer s.workers.Done()
+	for {
+		select {
+		case <-s.groupCtx.Done():
+			return
+		case req := <-ch:
+			if s.groupCtx.Err() != nil {
+				req.reply <- groupReply{err: errors.New("the server is stopping")}
+				return
+			}
+			if err := req.ctx.Err(); err != nil {
+				req.reply <- groupReply{err: err}
+				continue
+			}
+			v, err := req.run(req.ctx, req.a)
+			req.reply <- groupReply{v: v, err: err}
+		}
+	}
+}
+
+func (s *server) stopWorkers() {
+	s.stopGroups()
+	s.workers.Wait()
+}
+
 func (s *server) serve(in io.Reader, out io.Writer) error {
 	s.out, s.running = json.NewEncoder(out), map[string]context.CancelFunc{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.groupCtx)
 	defer func() {
 		cancel() // the client is gone: stop waiting for the user
 		s.wg.Wait()

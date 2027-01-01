@@ -27,6 +27,9 @@ func main() {
 	edge := flag.String("edge", "corner", "corner, or left")
 	cover := flag.Bool("below", false, "only be the window below")
 	flag.Parse()
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)

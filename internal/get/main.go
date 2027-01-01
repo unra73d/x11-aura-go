@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -42,13 +43,14 @@ func Main() {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	mine, err := claim(filepath.Join(filepath.Dir(dir), "."+part+".lock"))
+	lock, mine, err := claim(filepath.Join(filepath.Dir(dir), "."+part+".lock"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	if !mine {
 		return // another one is at it
 	}
+	defer runtime.KeepAlive(lock)
 	if speech.Ready(part) {
 		return
 	}
@@ -69,22 +71,17 @@ func Main() {
 	}
 }
 
-// held keeps the locked file for as long as the process lives: a file that nothing
-// refers to is closed by the garbage collector, and that ends the lock.
-var held *os.File
-
 // claim takes the lock. It reports false if another process has it.
-func claim(path string) (bool, error) {
+func claim(path string) (*os.File, bool, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		f.Close()
-		return false, nil
+		return nil, false, nil
 	}
-	held = f
-	return true, nil
+	return f, true, nil
 }
 
 func wanted(part string) bool {

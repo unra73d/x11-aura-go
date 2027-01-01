@@ -54,6 +54,9 @@ func run(args []string) error {
 	part.Frugal(2)
 
 	theme := conf.Logged(conf.LoadTheme())
+	if err := ui.Prepare(); err != nil {
+		return err
+	}
 	x, err := ui.Open()
 	if err != nil {
 		return err
@@ -106,12 +109,15 @@ func alone(dir string, paths []string) (calls chan []string, err error) {
 	socket := filepath.Join(dir, "socket")
 	for end := time.Now().Add(3 * time.Second); syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; time.Sleep(50 * time.Millisecond) {
 		if c, err := net.Dial("unix", socket); err == nil {
-			defer c.Close()
 			c.SetDeadline(time.Now().Add(3 * time.Second))
 			var ok bool
-			return nil, errors.Join(json.NewEncoder(c).Encode(paths), json.NewDecoder(c).Decode(&ok))
+			err = errors.Join(json.NewEncoder(c).Encode(paths), json.NewDecoder(c).Decode(&ok))
+			c.Close()
+			lock.Close()
+			return nil, err
 		}
 		if time.Now().After(end) {
+			lock.Close()
 			return nil, errors.New("another copy is running and does not answer")
 		}
 	}
@@ -119,6 +125,7 @@ func alone(dir string, paths []string) (calls chan []string, err error) {
 	os.Remove(socket)
 	l, err := net.Listen("unix", socket)
 	if err != nil {
+		lock.Close()
 		return nil, err
 	}
 	calls = make(chan []string)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/part"
+	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 const usage = `aura-greeter is the login window for LightDM, which starts it.
@@ -80,6 +81,10 @@ func run() {
 				failed()
 			}
 		}()
+		if err := ui.Prepare(); err != nil {
+			other(err) // nothing was said to LightDM yet
+			return err
+		}
 		x, err := p.Open()
 		if err != nil {
 			other(err) // nothing was said to LightDM yet
@@ -98,6 +103,9 @@ func demo(more int, small bool) error {
 		cfg.Users = "list"
 	}
 	part.Main(func(p *part.Part) error {
+		if err := ui.Prepare(); err != nil {
+			return err
+		}
 		x, err := p.Open()
 		if err != nil {
 			return err

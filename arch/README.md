@@ -22,7 +22,8 @@ feature or one change stay in the code. A file has at most seven principles.
 
 Each rule stands in one file only. It goes into `code.md` if a reader can judge it from one piece of code, and into one
 of the others if they must know who owns what. A rule of `code.md` is one or two lines, `- **id**: rule`, and there may
-be as many as the code needs.
+be as many as the code needs. A rule that needs the rest of the program to judge is marked `- **id** (not for Jev): rule`;
+people and other agents still follow it, and Jev skips it.
 
 The rules say how the code should be. Older code may still break one: that is a fault of the code and no example to
 follow.

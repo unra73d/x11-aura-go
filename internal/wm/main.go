@@ -97,6 +97,9 @@ func Main() {
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("aura-wm: ")
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	part.Main(func(p *part.Part) error { return Run(p, *replace) })
 }
 

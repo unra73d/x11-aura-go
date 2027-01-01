@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 const usage = `aura-session starts the Aura desktop. Usually the login screen runs it.
@@ -58,10 +60,19 @@ func Main() {
 			err = logind(way) // from another desktop
 		}
 	case "lock":
+		if perr := ui.Prepare(); perr != nil {
+			log.Print(perr)
+		}
 		err = lock(cfg)
 	case "switch-user":
+		if perr := ui.Prepare(); perr != nil {
+			log.Print(perr)
+		}
 		err = switchUser(cfg)
 	case "suspend":
+		if perr := ui.Prepare(); perr != nil {
+			log.Print(perr)
+		}
 		// The login screen comes after the sleep: a session in the background may not ask for it.
 		if err = coverScreen(cfg); err == nil || errors.Is(err, errNoLocker) {
 			err = logind("Suspend")

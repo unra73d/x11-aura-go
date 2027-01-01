@@ -4,19 +4,25 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
-	"sync"
+)
+
+const (
+	groupSettings = "settings"
+	groupScreen   = "screen"
+	groupSession  = "session"
 )
 
 // tool is one thing that a program may do. It needs full access unless it says basic.
 type tool struct {
 	name, help string
 	basic      bool
-	reads      bool // changes nothing
-	waits      bool // for the user or for a long time, so others do not wait for it
+	reads      bool   // changes nothing
+	group      string // tools of one resource take turns; empty tools run at once
 	args       []arg
 	run        func(ctx context.Context, a args) (any, error)
 }
@@ -126,8 +132,45 @@ func (s *server) list() []map[string]any {
 	return list
 }
 
-// one is held by the tools that do not wait: they share the settings and the keyboard.
-var one sync.Mutex
+type groupCall struct {
+	ctx   context.Context
+	run   func(context.Context, args) (any, error)
+	a     args
+	reply chan groupReply
+}
+
+type groupReply struct {
+	v   any
+	err error
+}
+
+// runTool gives a tool of a resource group to that group's worker, so one runs at a time without a lock.
+func (s *server) runTool(ctx context.Context, t *tool, a args) (any, error) {
+	if t.group == "" {
+		return t.run(ctx, a)
+	}
+	ch := s.groups[t.group]
+	if ch == nil {
+		return nil, errors.New("the tool group is not running")
+	}
+	reply := make(chan groupReply, 1)
+	req := groupCall{ctx: ctx, run: t.run, a: a, reply: reply}
+	select {
+	case ch <- req:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.groupCtx.Done():
+		return nil, errors.New("the server is stopping")
+	}
+	select {
+	case r := <-reply:
+		return r.v, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.groupCtx.Done():
+		return nil, errors.New("the server is stopping")
+	}
+}
 
 // call is the only way to a tool, and so the place where access is checked.
 func (s *server) call(ctx context.Context, name string, a args) map[string]any {
@@ -148,11 +191,7 @@ func (s *server) call(ctx context.Context, name string, a args) map[string]any {
 	if err := t.check(a); err != nil {
 		return fail(err.Error())
 	}
-	if !t.waits {
-		one.Lock()
-		defer one.Unlock()
-	}
-	v, err := t.run(ctx, a)
+	v, err := s.runTool(ctx, t, a)
 	if err != nil {
 		return fail(err.Error())
 	}

@@ -41,47 +41,70 @@ var (
 // 48x48/apps or as apps/48, and both are found.
 func readTheme(name string) *iconTheme {
 	themeLock.Lock()
-	defer themeLock.Unlock()
-	if t := themes[name]; t != nil {
+	t := themes[name]
+	themeLock.Unlock()
+	if t != nil {
 		return t
 	}
+	t = readThemeDirs(name)
+	themeLock.Lock()
+	if old := themes[name]; old != nil {
+		t = old
+	} else {
+		themes[name] = t
+	}
+	themeLock.Unlock()
+	return t
+}
+
+func readThemeDirs(name string) *iconTheme {
 	t := &iconTheme{}
-	themes[name] = t
 	if name == "" || strings.ContainsAny(name, "/") {
 		return t
 	}
 	for _, root := range iconRoots() {
-		base := filepath.Join(root, name)
-		b, _ := os.ReadFile(filepath.Join(base, "index.theme"))
-		for _, l := range strings.Split(string(b), "\n") {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(l), "Inherits="); ok && t.parents == nil {
-				t.parents = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
-			}
-		}
-		outer, _ := os.ReadDir(base)
-		for _, o := range outer {
-			inner, _ := os.ReadDir(filepath.Join(base, o.Name()))
-			for _, i := range inner {
-				if strings.Contains(i.Name(), ".") { // an icon, not a folder
-					break
-				}
-				size, known := 0, o.Name() == "scalable" || i.Name() == "scalable"
-				for _, n := range []string{o.Name(), i.Name()} {
-					if m := sizeName.FindStringSubmatch(n); m != nil {
-						size, _ = strconv.Atoi(m[1])
-						if k, err := strconv.Atoi(m[4]); err == nil {
-							size *= k
-						}
-						known = true
-					}
-				}
-				if known {
-					t.dirs = append(t.dirs, iconDir{filepath.Join(base, o.Name(), i.Name()), size})
-				}
-			}
-		}
+		readThemeRoot(filepath.Join(root, name), t)
 	}
 	return t
+}
+
+func readThemeRoot(base string, t *iconTheme) {
+	b, _ := os.ReadFile(filepath.Join(base, "index.theme"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "Inherits="); ok && t.parents == nil {
+			t.parents = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+		}
+	}
+	outer, _ := os.ReadDir(base)
+	for _, o := range outer {
+		readThemeFolder(base, o.Name(), t)
+	}
+}
+
+func readThemeFolder(base, outer string, t *iconTheme) {
+	inner, _ := os.ReadDir(filepath.Join(base, outer))
+	for _, i := range inner {
+		if strings.Contains(i.Name(), ".") { // an icon, not a folder
+			break
+		}
+		if size, known := themeSize(outer, i.Name()); known {
+			t.dirs = append(t.dirs, iconDir{filepath.Join(base, outer, i.Name()), size})
+		}
+	}
+}
+
+func themeSize(outer, inner string) (int, bool) {
+	size, known := 0, outer == "scalable" || inner == "scalable"
+	for _, n := range []string{outer, inner} {
+		if m := sizeName.FindStringSubmatch(n); m != nil {
+			size, _ = strconv.Atoi(m[1])
+			if k, err := strconv.Atoi(m[4]); err == nil {
+				size *= k
+			}
+			known = true
+		}
+	}
+	return size, known
 }
 
 // find returns the icon that needs the least scaling: a picture that is large

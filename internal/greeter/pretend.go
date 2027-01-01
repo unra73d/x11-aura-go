@@ -5,6 +5,8 @@ import (
 	"io"
 )
 
+const maxMessage = 1 << 20
+
 // pretend plays LightDM, for the demo and the tests. Every password is right but "wrong". It sends what it hears
 // to said, if that is not nil, and closes the channel when a session would start.
 func pretend(said chan<- string) (*server, <-chan struct{}) {
@@ -34,7 +36,11 @@ func pretend(said chan<- string) (*server, <-chan struct{}) {
 			if _, err := io.ReadFull(toUs, head[:]); err != nil {
 				return
 			}
-			body := make([]byte, binary.BigEndian.Uint32(head[4:]))
+			size := binary.BigEndian.Uint32(head[4:])
+			if size > maxMessage {
+				return
+			}
+			body := make([]byte, size)
 			if _, err := io.ReadFull(toUs, body); err != nil {
 				return
 			}

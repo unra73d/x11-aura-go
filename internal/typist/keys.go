@@ -3,6 +3,7 @@ package typist
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"math/bits"
@@ -16,6 +17,11 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+)
+
+const (
+	xkbWait   = 5 * time.Second
+	spareWait = 60 * time.Millisecond // programs need time to reread the key map
 )
 
 // xgb has no XKEYBOARD or XInput support, so the few requests needed are
@@ -197,13 +203,17 @@ func (k *Keys) ShareLayouts(from byte) error {
 			continue
 		}
 		display := os.Getenv("DISPLAY")
-		m, err := exec.Command("xkbcomp", "-w0", "-i", strconv.Itoa(int(from)), display, "-").Output()
+		ctx, cancel := context.WithTimeout(context.Background(), xkbWait)
+		m, err := exec.CommandContext(ctx, "xkbcomp", "-w0", "-i", strconv.Itoa(int(from)), display, "-").Output()
 		if err != nil {
+			cancel()
 			return fmt.Errorf("cannot read the keyboard layouts: %w", err)
 		}
-		cmd := exec.Command("xkbcomp", "-w0", "-i", strconv.Itoa(int(id)), "-", display)
+		cmd := exec.CommandContext(ctx, "xkbcomp", "-w0", "-i", strconv.Itoa(int(id)), "-", display)
 		cmd.Stdin = bytes.NewReader(m)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
 			return fmt.Errorf("cannot set the keyboard layouts: %w: %s", err, out)
 		}
 	}
@@ -367,9 +377,9 @@ func (k *Keys) typeSpare(sym xproto.Keysym) {
 		xproto.ChangeKeyboardMappingChecked(k.c, 1, k.spare, byte(k.per), syms).Check()
 	}
 	set(sym)
-	time.Sleep(60 * time.Millisecond) // programs need time to reread the map
+	time.Sleep(spareWait)
 	k.tap(k.spare, false)
 	xproto.GetInputFocus(k.c).Reply()
-	time.Sleep(60 * time.Millisecond)
+	time.Sleep(spareWait)
 	set(0)
 }

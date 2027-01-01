@@ -73,12 +73,18 @@ func Desktop() {
 	hup, term := make(chan os.Signal, 1), make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP) // early, as the default is to end
 	signal.Notify(term, syscall.SIGTERM, syscall.SIGINT)
+	stopSignals := func() {
+		signal.Stop(hup)
+		signal.Stop(term)
+	}
+	defer stopSignals()
 	log.SetFlags(0)
 	log.SetPrefix("aura: ")
 	part.Frugal(2)
 
 	k, err := keeper.Dial()
 	if err != nil {
+		stopSignals()
 		log.Fatal(err)
 	}
 	if p := conf.Path("session"); !exists(p) {
@@ -90,9 +96,13 @@ func Desktop() {
 	s, err := newSession(cfg, k)
 	if err != nil {
 		log.Print(err)
+		stopSignals()
 		os.Exit(keeper.Lost)
 	}
-	w := &part.Watcher{Hung: func(name string) { log.Fatal(name, " does not stop") }}
+	w := &part.Watcher{Hung: func(name string) {
+		stopSignals()
+		log.Fatal(name, " does not stop")
+	}}
 	early, _ := cfg.parts(s.composited)
 	w.Want(early...) // before the window manager, which may want the same keys: the first one gets them
 	started := make(chan struct{})

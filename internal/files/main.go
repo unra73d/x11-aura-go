@@ -92,6 +92,9 @@ func Main() {
 	if *save || *open {
 		pick = newChooser(*save, file)
 	}
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)

@@ -56,6 +56,9 @@ func Main() {
 
 // ask shows the dialog for one request, and returns nil when polkit has accepted the answer.
 func ask(hup <-chan os.Signal) error {
+	if err := ui.Prepare(); err != nil {
+		return err
+	}
 	var r request
 	in := json.NewDecoder(os.Stdin)
 	if err := in.Decode(&r); err != nil {

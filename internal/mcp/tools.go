@@ -80,7 +80,7 @@ func tools(s *server) []tool {
 				}
 				return nil, errors.New("there is no such program; see apps_list")
 			}},
-		{name: "volume", basic: true, help: "Read or set the volume of the speakers",
+		{name: "volume", basic: true, group: groupSession, help: "Read or set the volume of the speakers",
 			args: []arg{{name: "percent", kind: "integer", low: 1, high: 100}, {name: "mute", kind: "boolean"}},
 			run: func(ctx context.Context, a args) (any, error) {
 				if a.has("percent") {
@@ -101,7 +101,7 @@ func tools(s *server) []tool {
 			}},
 		{name: "microphone", help: "Turn the microphone off or on", args: []arg{{name: "mute", kind: "boolean", required: true}},
 			run: func(_ context.Context, a args) (any, error) { return nil, sound.Microphone.Mute(a.yes("mute")) }},
-		{name: "brightness", basic: true, help: "Set the brightness of the screen",
+		{name: "brightness", basic: true, group: groupSession, help: "Set the brightness of the screen",
 			args: []arg{{name: "percent", kind: "integer", low: 1, high: 100, required: true}},
 			run: func(ctx context.Context, a args) (any, error) {
 				return nil, command(ctx, "", "aura-session", "brightness", "set", strconv.Itoa(a.num("percent")))
@@ -109,11 +109,11 @@ func tools(s *server) []tool {
 		{name: "player", basic: true, help: "Control the music player",
 			args: []arg{{name: "action", kind: "string", enum: []string{"play_pause", "next", "previous", "stop"}, required: true}},
 			run:  func(_ context.Context, a args) (any, error) { return nil, session.Player(players[a.text("action")]) }},
-		{name: "lock", basic: true, help: "Lock the screen",
+		{name: "lock", basic: true, group: groupSession, help: "Lock the screen",
 			run: func(ctx context.Context, _ args) (any, error) { return nil, command(ctx, "", "aura-session", "lock") }},
-		{name: "reload", basic: true, help: "Make Aura read its config files again",
+		{name: "reload", basic: true, group: groupSession, help: "Make Aura read its config files again",
 			run: func(ctx context.Context, _ args) (any, error) { return nil, command(ctx, "", "aura-session", "reload") }},
-		{name: "restart", help: "Restart the desktop of Aura. Windows and programs stay, the clipboard history is lost",
+		{name: "restart", group: groupSession, help: "Restart the desktop of Aura. Windows and programs stay, the clipboard history is lost",
 			run: func(context.Context, args) (any, error) {
 				for _, p := range desktops() {
 					if slices.Contains(p.env, "DISPLAY="+env("DISPLAY")) {
@@ -124,7 +124,7 @@ func tools(s *server) []tool {
 				}
 				return nil, errors.New("Aura does not run here")
 			}},
-		{name: "power", help: "Leave or stop the computer. Programs with unsaved files can ask the user first",
+		{name: "power", group: groupSession, help: "Leave or stop the computer. Programs with unsaved files can ask the user first",
 			args: []arg{{name: "way", kind: "string", enum: []string{"logout", "reboot", "poweroff", "suspend"}, required: true}},
 			run: func(ctx context.Context, a args) (any, error) {
 				return nil, command(ctx, "", "aura-session", a.text("way"))
@@ -144,7 +144,7 @@ func tools(s *server) []tool {
 				}
 				return found, nil
 			}},
-		{name: "settings_set", basic: true, help: "Change a setting of Aura. Some need full access",
+		{name: "settings_set", basic: true, group: groupSettings, help: "Change a setting of Aura. Some need full access",
 			args: []arg{{name: "id", kind: "string", help: "as settings_list gives it, or hotkey/super+t with full access", required: true},
 				{name: "value", kind: "string"}, {name: "values", kind: "strings", help: "all lines of a list"}},
 			run: func(_ context.Context, a args) (any, error) {
@@ -163,12 +163,12 @@ func tools(s *server) []tool {
 				_, err := notice.Show(notice.Note{App: s.who(), Title: a.text("title"), Body: a.text("text"), Timeout: notice.Default})
 				return nil, err
 			}},
-		{name: "ask", basic: true, waits: true, help: "Ask the user a question with up to four buttons and wait for the answer",
+		{name: "ask", basic: true, help: "Ask the user a question with up to four buttons and wait for the answer",
 			args: []arg{{name: "question", kind: "string", required: true}, {name: "details", kind: "string"},
 				{name: "answers", kind: "strings", help: "the labels of the buttons; Yes and No if left out"},
 				{name: "seconds", kind: "integer", low: 5, high: 3600, help: "how long to wait, 120 if left out"}},
 			run: s.ask},
-		{name: "say", basic: true, waits: true, help: "Say a text aloud. Ukrainian, Czech and English",
+		{name: "say", basic: true, help: "Say a text aloud. Ukrainian, Czech and English",
 			args: []arg{{name: "text", kind: "string", required: true}, {name: "emotion", kind: "string", enum: emotions}},
 			run: func(ctx context.Context, a args) (any, error) {
 				if len(a.text("text")) > 4000 {

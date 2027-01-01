@@ -38,23 +38,32 @@ func startHelper(name, cookie string) (*helper, error) {
 		}
 		out, err := cmd.StdoutPipe()
 		if err != nil {
+			in.Close()
 			return nil, err
 		}
 		if err := cmd.Start(); err != nil {
+			in.Close()
+			out.Close()
 			return nil, err
 		}
 		h := &helper{in: in, out: out}
 		// It runs as root, so it cannot be killed: it ends when its input does.
 		h.close = func() { in.Close(); go cmd.Wait() }
-		_, err = io.WriteString(in, cookie+"\n")
-		return h, err
+		if _, err := io.WriteString(in, cookie+"\n"); err != nil {
+			h.stop()
+			return nil, err
+		}
+		return h, nil
 	}
 	c, err := net.Dial("unix", helperSocket)
 	if err != nil {
 		return nil, errors.New("polkit-agent-helper-1 was not found")
 	}
-	_, err = io.WriteString(c, name+"\n"+cookie+"\n")
-	return &helper{in: c, out: c, close: func() { c.Close() }}, err
+	if _, err := io.WriteString(c, name+"\n"+cookie+"\n"); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return &helper{in: c, out: c, close: func() { c.Close() }}, nil
 }
 
 func (h *helper) stop() { h.closed.Do(h.close) }

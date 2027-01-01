@@ -39,6 +39,7 @@ func newIdle(bus *dbus.Conn, lock func()) (*idle, error) {
 	}
 	i := &idle{x: x, bus: bus, lock: lock, holds: map[uint32]string{}}
 	if err := ui.Extension(x.Conn, "MIT-SCREEN-SAVER"); err != nil {
+		x.Close()
 		return nil, err
 	}
 	if err := ui.Extension(x.Conn, "DPMS"); err != nil {

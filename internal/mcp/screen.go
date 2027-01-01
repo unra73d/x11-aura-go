@@ -312,13 +312,13 @@ func screenTools() []tool {
 					return list, nil
 				})
 			}},
-		{name: "window", basic: true, help: "Do something with a window",
+		{name: "window", basic: true, group: groupScreen, help: "Do something with a window",
 			args: append(windowArgs(), arg{name: "action", kind: "string", required: true,
 				enum: []string{"focus", "minimize", "maximize", "fullscreen", "restore", "move", "to_desktop"}},
 				arg{name: "x", kind: "integer"}, arg{name: "y", kind: "integer"}, arg{name: "width", kind: "integer", low: 1, high: 32000},
 				arg{name: "height", kind: "integer", low: 1, high: 32000}, arg{name: "desktop", kind: "integer", low: 1, high: 16}),
 			run: windowAct},
-		{name: "window_close", help: "Close a window. The program can ask about unsaved work", args: windowArgs(),
+		{name: "window_close", group: groupScreen, help: "Close a window. The program can ask about unsaved work", args: windowArgs(),
 			run: func(_ context.Context, a args) (any, error) {
 				return withX(func(x *ui.X) (any, error) {
 					w, err := known(x, a.num("id"))
@@ -328,7 +328,7 @@ func screenTools() []tool {
 					return nil, err
 				})
 			}},
-		{name: "desktop_switch", basic: true, help: "Go to another desktop",
+		{name: "desktop_switch", basic: true, group: groupScreen, help: "Go to another desktop",
 			args: []arg{{name: "desktop", kind: "integer", low: 1, high: 16, required: true}},
 			run: func(_ context.Context, a args) (any, error) {
 				return withX(func(x *ui.X) (any, error) {
@@ -339,7 +339,7 @@ func screenTools() []tool {
 					return nil, errors.New("there are not so many desktops")
 				})
 			}},
-		{name: "keyboard_layout", basic: true, help: "Switch to one of the keyboard layouts",
+		{name: "keyboard_layout", basic: true, group: groupScreen, help: "Switch to one of the keyboard layouts",
 			args: []arg{{name: "layout", kind: "string", help: "such as us or ua, as status gives it", required: true}},
 			run: func(_ context.Context, a args) (any, error) {
 				return withX(func(x *ui.X) (any, error) {
@@ -354,17 +354,17 @@ func screenTools() []tool {
 					return nil, err
 				})
 			}},
-		{name: "screenshot", reads: true, help: "Take a picture of the screen or of one window",
+		{name: "screenshot", reads: true, group: groupScreen, help: "Take a picture of the screen or of one window",
 			args: []arg{{name: "window", kind: "integer", help: "a window to take, as windows_list gives it"}},
 			run:  screenshot},
-		{name: "mouse", help: "Move the pointer, click, drag or scroll, in screen coordinates",
+		{name: "mouse", group: groupScreen, help: "Move the pointer, click, drag or scroll, in screen coordinates",
 			args: []arg{{name: "action", kind: "string", enum: []string{"move", "click", "double_click", "drag", "scroll"}, required: true},
 				{name: "x", kind: "integer"}, {name: "y", kind: "integer"}, {name: "to_x", kind: "integer"}, {name: "to_y", kind: "integer"},
 				{name: "button", kind: "string", enum: []string{"left", "middle", "right"}},
 				{name: "direction", kind: "string", enum: []string{"up", "down", "left", "right"}},
 				{name: "steps", kind: "integer", low: 1, high: 50}},
 			run: mouse},
-		{name: "type_text", help: "Type a text into the focused window",
+		{name: "type_text", group: groupScreen, help: "Type a text into the focused window",
 			args: []arg{{name: "text", kind: "string", required: true}},
 			run: func(_ context.Context, a args) (any, error) {
 				text := a.text("text")
@@ -373,7 +373,7 @@ func screenTools() []tool {
 				}
 				return keyboard(func(_ *ui.X, k *typist.Keys) error { return k.Type(0, text) })
 			}},
-		{name: "press_keys", help: "Press a key or a combination, such as enter or ctrl+shift+t",
+		{name: "press_keys", group: groupScreen, help: "Press a key or a combination, such as enter or ctrl+shift+t",
 			args: []arg{{name: "keys", kind: "string", required: true}},
 			run:  pressKeys},
 	}

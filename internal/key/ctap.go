@@ -95,7 +95,7 @@ var (
 
 type authenticator struct {
 	chip   chip
-	store  *store
+	store  passkeyStore
 	finger func(ctx context.Context, site string, create bool) error
 	now    func() time.Time
 
@@ -220,7 +220,7 @@ func (a *authenticator) create(ctx context.Context, r *makeRequest, state func(b
 	}
 	if r.Options["rk"] && real {
 		// The site must not hear "done" about a passkey that is not kept.
-		if err := a.store.add(passkey{Handle: handle, Site: r.Site.ID, User: r.User.ID, Name: r.User.Name,
+		if err := a.store.add(ctx, passkey{Handle: handle, Site: r.Site.ID, User: r.User.ID, Name: r.User.Name,
 			DisplayName: r.User.DisplayName, Made: a.now()}); err != nil {
 			log.Print("passkeys: ", err)
 			return statusFull, nil
@@ -252,7 +252,7 @@ func (a *authenticator) get(ctx context.Context, r *getRequest, state func(byte)
 			}
 		}
 	} else {
-		all, err := a.store.of(r.Site)
+		all, err := a.store.of(ctx, r.Site)
 		if err != nil {
 			log.Print("passkeys: ", err)
 			return statusOther, nil

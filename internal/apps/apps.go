@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"cmp"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,7 +163,7 @@ func (a *App) Installed() bool {
 func All() (list []*App) {
 	seen := map[string]bool{}
 	for _, d := range appDirs() {
-		filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+		if err := filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
 			if err != nil || e.IsDir() || !strings.HasSuffix(p, ".desktop") {
 				return nil
 			}
@@ -177,7 +178,9 @@ func All() (list []*App) {
 				list = append(list, a)
 			}
 			return nil
-		})
+		}); err != nil {
+			log.Print("apps: ", err)
+		}
 	}
 	slices.SortFunc(list, func(a, b *App) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Local), strings.ToLower(b.Local)), strings.Compare(a.ID, b.ID))

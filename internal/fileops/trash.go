@@ -221,39 +221,53 @@ func ListTrash() (list []*Trashed) {
 	for _, t := range trashes() {
 		infos, _ := filepath.Glob(filepath.Join(escapeGlob(t.From), "info", "*.trashinfo"))
 		for _, info := range infos {
-			path := filepath.Join(t.From, "files", strings.TrimSuffix(filepath.Base(info), ".trashinfo"))
-			if _, err := os.Lstat(path); err != nil {
-				continue
-			}
-			b, err := os.ReadFile(info)
-			if err != nil {
-				continue
-			}
-			e := &Trashed{Path: path, info: info}
-			for _, line := range strings.Split(string(b), "\n") {
-				k, v, _ := strings.Cut(line, "=")
-				switch k {
-				case "Path":
-					if p, err := url.PathUnescape(v); err == nil && p != "" {
-						e.Original = p
-						if !filepath.IsAbs(p) {
-							e.Original = filepath.Join(t.To, p)
-							if t.To == "" || !within(e.Original, t.To) {
-								e.Original = "" // it would lead out of the disk
-							}
-						}
-					}
-				case "DeletionDate":
-					e.When, _ = time.ParseInLocation("2006-01-02T15:04:05", v, time.Local)
-				}
-			}
-			if e.Original != "" {
+			if e := readTrashed(t, info); e != nil {
 				list = append(list, e)
 			}
 		}
 	}
 	slices.SortStableFunc(list, func(a, b *Trashed) int { return b.When.Compare(a.When) })
 	return list
+}
+
+func readTrashed(t Move, info string) *Trashed {
+	path := filepath.Join(t.From, "files", strings.TrimSuffix(filepath.Base(info), ".trashinfo"))
+	if _, err := os.Lstat(path); err != nil {
+		return nil
+	}
+	b, err := os.ReadFile(info)
+	if err != nil {
+		return nil
+	}
+	e := &Trashed{Path: path, info: info}
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, _ := strings.Cut(line, "=")
+		switch k {
+		case "Path":
+			e.Original = trashOriginal(t, v)
+		case "DeletionDate":
+			e.When, _ = time.ParseInLocation("2006-01-02T15:04:05", v, time.Local)
+		}
+	}
+	if e.Original == "" {
+		return nil
+	}
+	return e
+}
+
+func trashOriginal(t Move, v string) string {
+	p, err := url.PathUnescape(v)
+	if err != nil || p == "" {
+		return ""
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	p = filepath.Join(t.To, p)
+	if t.To == "" || !within(p, t.To) {
+		return "" // it would lead out of the disk
+	}
+	return p
 }
 
 func escapeGlob(s string) string {

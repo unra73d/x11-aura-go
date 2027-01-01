@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 )
 
@@ -588,18 +589,11 @@ func (p *Paint) Slider(img *image.RGBA, r image.Rectangle, share float64, stops 
 func nearestStop(share float64, stops []float64) float64 {
 	best := stops[0]
 	for _, s := range stops {
-		if abs(s-share) < abs(best-share) {
+		if math.Abs(s-share) < math.Abs(best-share) {
 			best = s
 		}
 	}
 	return best
-}
-
-func abs(n float64) float64 {
-	if n < 0 {
-		return -n
-	}
-	return n
 }
 
 // ChoiceItem is one row of a list to choose from.

@@ -22,6 +22,9 @@ const drawnProperty = "_AURA_WALLPAPER"
 // drawWallpaper fills every monitor with the picture, cropped to its shape. The
 // picture stays in the X server after this program ends.
 func drawWallpaper(cfg *Config) error {
+	if err := ui.Prepare(); err != nil {
+		return err
+	}
 	if sky.Is(cfg.Wallpaper) { // a new sky takes seconds, and nobody should look at an empty screen for so long
 		if err := hang(cfg, true); err != nil {
 			return err

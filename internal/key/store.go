@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
@@ -26,7 +25,6 @@ type passkey struct {
 
 type store struct {
 	path string
-	mu   sync.Mutex
 }
 
 func (s *store) load() (list []passkey, err error) {
@@ -65,8 +63,6 @@ func (s *store) add(k passkey) error {
 }
 
 func (s *store) change(f func([]passkey) []passkey) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	list, err := s.load()
 	if err != nil {
 		return err
@@ -74,10 +70,22 @@ func (s *store) change(f func([]passkey) []passkey) error {
 	return s.save(f(list))
 }
 
+// removeNumber forgets the passkey whose number is given by "aura-key list".
+func (s *store) removeNumber(number string) (site string, err error) {
+	err = s.change(func(list []passkey) []passkey {
+		for i, k := range list {
+			if fmt.Sprint(i+1) == number {
+				site = k.Site
+				return append(list[:i:i], list[i+1:]...)
+			}
+		}
+		return list
+	})
+	return site, err
+}
+
 // of lists the passkeys of a site, the newest first.
 func (s *store) of(site string) ([]passkey, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	list, err := s.load()
 	list = slices.DeleteFunc(list, func(k passkey) bool { return k.Site != site })
 	slices.Reverse(list)

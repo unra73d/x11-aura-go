@@ -24,10 +24,14 @@ func Main() {
 	log.SetPrefix("aura-menu: ")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flag.Parse()
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer x.Close()
 	var list []entry
 	switch flag.Arg(0) {
 	case "desktop":
@@ -38,6 +42,7 @@ func Main() {
 		list = listEntries(x)
 	default:
 		flag.Usage()
+		x.Close()
 		os.Exit(2)
 	}
 	if len(list) == 0 {
@@ -47,6 +52,7 @@ func Main() {
 	m := newMenu(x, theme, list)
 	q, err := xproto.QueryPointer(x.Conn, x.Root).Reply()
 	if err != nil {
+		x.Close()
 		log.Fatal(err)
 	}
 	m.place(int(q.RootX), int(q.RootY))

@@ -24,6 +24,9 @@ func Main() {
 	if p, err := os.Executable(); err == nil {
 		os.Setenv("PATH", filepath.Dir(p)+":"+os.Getenv("PATH")) // for aura-session
 	}
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)

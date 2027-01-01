@@ -37,9 +37,14 @@ func Open() (*X, error) {
 		}
 	}
 	if x.visual == 0 {
+		c.Close()
 		return nil, errors.New("the X server has no 32-bit visual")
 	}
-	x.cmap, _ = xproto.NewColormapId(c)
+	x.cmap, err = xproto.NewColormapId(c)
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
 	xproto.CreateColormap(c, xproto.ColormapAllocNone, x.cmap, s.Root, x.visual)
 	return x, nil
 }

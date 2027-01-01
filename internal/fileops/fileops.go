@@ -56,6 +56,7 @@ type Job struct {
 	ctx    context.Context
 	mu     sync.Mutex
 	p      Progress
+	temps  int
 	always map[bool]Answer // by Merge
 	moving bool
 	copied []original          // to another disk, to be removed when the copies are safe
@@ -387,7 +388,7 @@ func (j *Job) copyFile(src, to string, info fs.FileInfo, replace bool) error {
 		if err != nil {
 			return err
 		}
-		tmp := tempName(to)
+		tmp := j.tempName(to)
 		if err := os.Symlink(link, tmp); err != nil {
 			return err
 		}
@@ -406,17 +407,13 @@ func (j *Job) copyFile(src, to string, info fs.FileInfo, replace bool) error {
 	return nil
 }
 
-var tempCount struct {
-	sync.Mutex
-	n int
-}
-
 // tempName is a name next to the target that nobody uses.
-func tempName(to string) string {
-	tempCount.Lock()
-	defer tempCount.Unlock()
-	tempCount.n++
-	return filepath.Join(filepath.Dir(to), fmt.Sprintf(".aura-part-%d-%d", os.Getpid(), tempCount.n))
+func (j *Job) tempName(to string) string {
+	j.mu.Lock()
+	j.temps++
+	n := j.temps
+	j.mu.Unlock()
+	return filepath.Join(filepath.Dir(to), fmt.Sprintf(".aura-part-%d-%d", os.Getpid(), n))
 }
 
 const chunk = 4 << 20
@@ -431,7 +428,7 @@ func (j *Job) copyData(src, to string, info fs.FileInfo, replace bool) (err erro
 	if now, err := in.Stat(); err != nil || !now.Mode().IsRegular() {
 		return fmt.Errorf("%s has changed while it was copied", src)
 	}
-	tmp := tempName(to)
+	tmp := j.tempName(to)
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

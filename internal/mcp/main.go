@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
 const usage = `aura-mcp lets an AI agent use the desktop. The agent starts it, for example:
@@ -34,11 +35,17 @@ func Main() {
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flag.Parse()
 	join()
-	s := &server{access: fullAccess}
-	s.tools = tools(s)
+	if os.Getenv("DISPLAY") != "" {
+		if err := ui.Prepare(); err != nil {
+			log.Fatal(err)
+		}
+	}
+	s := newServer(fullAccess)
 	if err := s.serve(os.Stdin, os.Stdout); err != nil {
+		s.stopWorkers()
 		log.Fatal(err)
 	}
+	s.stopWorkers()
 }
 
 // fullAccess is read every time, so that taking it back works at once.

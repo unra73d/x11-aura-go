@@ -45,6 +45,9 @@ func Main() {
 var errStopped = errors.New("stopped")
 
 func run(screen, window bool, out string, notify xproto.Window, hup <-chan os.Signal) error {
+	if err := ui.Prepare(); err != nil {
+		return err
+	}
 	x, err := ui.Open()
 	if err != nil {
 		return err

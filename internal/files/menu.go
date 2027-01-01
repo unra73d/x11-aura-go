@@ -3,6 +3,7 @@ package files
 import (
 	"fmt"
 	"image"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,7 +179,9 @@ func pathsOf(l []*entry) (paths []string) {
 
 func openWindow(path string) {
 	if p, err := os.Executable(); err == nil {
-		apps.Start("", p, "files", path) // the program is all of Aura
+		if err := apps.Start("", p, "files", path); err != nil { // the program is all of Aura
+			log.Print("files: ", err)
+		}
 	}
 }
 

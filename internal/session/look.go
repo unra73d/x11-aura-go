@@ -33,10 +33,17 @@ func newLook(bus *dbus.Conn) (*look, error) {
 	l := &look{x: x, bus: bus, app: &appearance{}}
 	l.win, _ = x.Window("aura-session", true, 0)
 	if !x.Claim("_XSETTINGS_S0", l.win) {
+		x.Close()
 		return nil, errors.New("another program already manages the GTK settings")
 	}
-	bus.Export(l.app, portalPath, portalFace)
-	bus.RequestName("org.freedesktop.impl.portal.desktop.aura", dbus.NameFlagDoNotQueue)
+	if err := bus.Export(l.app, portalPath, portalFace); err != nil {
+		log.Print("appearance portal: ", err)
+	}
+	if r, err := bus.RequestName("org.freedesktop.impl.portal.desktop.aura", dbus.NameFlagDoNotQueue); err != nil {
+		log.Print("appearance portal: ", err)
+	} else if r != dbus.RequestNameReplyPrimaryOwner {
+		log.Print("another program already provides the appearance portal")
+	}
 	go func() {
 		for range x.Events() { // nothing to do, but they must be read
 		}

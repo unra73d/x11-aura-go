@@ -30,6 +30,9 @@ type Screen struct {
 }
 
 func Open(out string) (*Screen, error) {
+	if err := ui.Prepare(); err != nil {
+		return nil, err
+	}
 	x, err := ui.Open()
 	if err != nil {
 		return nil, err

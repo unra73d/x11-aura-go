@@ -455,15 +455,32 @@ func openLexicon(b []byte) (*lexicon, error) {
 	}
 	b = b[len(magic):]
 	blocks, size := binary.LittleEndian.Uint32(b[4:]), binary.LittleEndian.Uint32(b[8:])
-	d := &lexicon{index: b[12 : 12+size]}
-	b = b[12+size:]
-	for i := uint32(0); i < size; i += 1 + uint32(d.index[i]) {
-		d.firsts = append(d.firsts, i+1)
+	if uint64(size) > uint64(len(b)-12) || uint64(blocks)*4 > uint64(len(b)-12-int(size)) {
+		return nil, errors.New("the packed stress dictionary is cut short")
 	}
-	for i := range blocks {
-		d.offsets = append(d.offsets, binary.LittleEndian.Uint32(b[4*i:]))
+	d := &lexicon{index: b[12 : 12+int(size)]}
+	rest := b[12+int(size):]
+	for i := 0; i < int(size); {
+		n := 1 + int(d.index[i])
+		if i+n > int(size) {
+			return nil, errors.New("the packed stress dictionary has a broken index")
+		}
+		d.firsts = append(d.firsts, uint32(i+1))
+		i += n
 	}
-	d.data = b[4*blocks:]
+	if len(d.firsts) != int(blocks) {
+		return nil, errors.New("the packed stress dictionary has a broken index")
+	}
+	d.data = rest[4*int(blocks):]
+	var prev uint32
+	for i := 0; i < int(blocks); i++ {
+		off := binary.LittleEndian.Uint32(rest[4*i:])
+		if off < prev || uint64(off) > uint64(len(d.data)) {
+			return nil, errors.New("the packed stress dictionary has a broken block table")
+		}
+		d.offsets = append(d.offsets, off)
+		prev = off
+	}
 	d.offsets = append(d.offsets, uint32(len(d.data)))
 	return d, nil
 }
@@ -485,10 +502,22 @@ func (d *lexicon) get(word string) ([]byte, bool) {
 	}
 	var current []byte
 	for b := d.data[d.offsets[low-1]:d.offsets[low]]; len(b) > 0; {
+		if len(b) < 2 {
+			return nil, false
+		}
 		shared, size := int(b[0]), int(b[1])
+		if shared > len(current) || len(b) < 2+size {
+			return nil, false
+		}
 		current = append(current[:shared], b[2:2+size]...)
 		b = b[2+size:]
+		if len(b) < 1 {
+			return nil, false
+		}
 		count := int(b[0])
+		if len(b) < 1+count {
+			return nil, false
+		}
 		if c := strings.Compare(string(current), word); c == 0 {
 			return b[1 : 1+count], true
 		} else if c > 0 {

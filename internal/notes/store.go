@@ -340,13 +340,18 @@ func (t *tab) other() bool {
 	return t.Time.IsZero() || !st.ModTime().Equal(t.Time) || st.Size() != t.Size
 }
 
-// save writes the file of the user in its place, so its owner, rights and links stay. The store must have the text:
+// save writes the file of the user in one step, so its rights and links stay. The store must have the text:
 // it is the copy if this goes wrong.
 func (t *tab) save() error {
 	if t.other() && !t.warned {
 		t.warned = true
 		return errOther
 	}
+	return t.write(t.Path)
+}
+
+// write puts the text into path, which becomes the file of the tab after it succeeds.
+func (t *tab) write(path string) error {
 	s := t.String()
 	if t.CRLF {
 		s = strings.ReplaceAll(s, "\n", "\r\n")
@@ -363,15 +368,10 @@ func (t *tab) save() error {
 	if t.BOM {
 		b = append([]byte("\ufeff"), b...)
 	}
-	f, err := os.OpenFile(t.Path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
+	if err := conf.WriteFile(path, b); err != nil {
 		return err
 	}
-	_, err = f.Write(b)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	st, err := os.Stat(t.Path)
+	st, err := os.Stat(path)
 	if err != nil {
 		return err
 	}

@@ -252,7 +252,9 @@ func SetDefault(mime, id string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	os.MkdirAll(filepath.Dir(path), 0o700)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	return conf.WriteFile(path, []byte(withDefault(string(b), mime, id+".desktop")))
 }
 

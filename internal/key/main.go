@@ -24,11 +24,15 @@ import (
 
 func file() *store { return &store{path: filepath.Join(conf.DataDir(), "aura", "passkeys.json")} }
 
+func socketPath() string { return filepath.Join(conf.DataDir(), "aura", "key.sock") }
+
 // Run is the security key while this session has the screen. Otherwise the browser of another user would see it too.
 func Run(p *part.Part, locked, onScreen func() bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.Defer(cancel)
-	a := &authenticator{chip: &tpm{}, store: file(), now: time.Now, finger: func(ctx context.Context, site string, create bool) error {
+	owner := newStoreOwner(file())
+	p.Defer(owner.stop)
+	a := &authenticator{chip: &tpm{}, store: owner, now: time.Now, finger: func(ctx context.Context, site string, create bool) error {
 		if locked() || !onScreen() {
 			return errors.New("a site asked for a passkey behind the lock")
 		}
@@ -155,7 +159,7 @@ func Main() {
 }
 
 func list() error {
-	all, err := file().load()
+	all, err := allPasskeys()
 	if err != nil {
 		return err
 	}
@@ -181,16 +185,7 @@ func clean(s string) string {
 }
 
 func forget(number string) error {
-	var site string
-	err := file().change(func(all []passkey) []passkey {
-		for i, k := range all {
-			if fmt.Sprint(i+1) == number {
-				site = k.Site
-				return append(all[:i:i], all[i+1:]...)
-			}
-		}
-		return all
-	})
+	site, err := removePasskey(number)
 	if err == nil && site == "" {
 		return fmt.Errorf("there is no passkey %s; see aura-key list", number)
 	}
@@ -198,6 +193,26 @@ func forget(number string) error {
 		fmt.Println("Forgotten:", site)
 	}
 	return err
+}
+
+func allPasskeys() ([]passkey, error) {
+	if reply, ok, err := askOwner(keyCall{Op: "list"}); ok {
+		if err != nil {
+			return nil, err
+		}
+		return reply.List, nil
+	}
+	return file().load()
+}
+
+func removePasskey(number string) (string, error) {
+	if reply, ok, err := askOwner(keyCall{Op: "remove", Number: number}); ok {
+		if err != nil {
+			return "", err
+		}
+		return reply.Site, nil
+	}
+	return file().removeNumber(number)
 }
 
 const (

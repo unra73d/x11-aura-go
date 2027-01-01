@@ -88,6 +88,9 @@ type window struct {
 	said      string
 	saidUntil time.Time
 	icons     map[string]*image.RGBA
+
+	freePath, freeTextOf string
+	freeWhen             time.Time
 }
 
 type spotInTime struct {
@@ -322,8 +325,11 @@ func (w *window) apply(done bool) {
 		if e.hidden() && !w.hidden && w.dir != trashPath && !strings.HasPrefix(q, ".") {
 			continue
 		}
-		if q != "" && !strings.Contains(e.low, q) && !strings.Contains(e.low, r) {
-			continue
+		if q != "" {
+			low := strings.ToLower(e.name)
+			if !strings.Contains(low, q) && !strings.Contains(low, r) {
+				continue
+			}
 		}
 		w.shown = append(w.shown, e)
 		have[e.path] = true

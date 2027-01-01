@@ -208,13 +208,11 @@ func (w *window) saveTo(t *tab, path string) {
 	if !w.keep() {
 		return
 	}
-	was := *t
-	t.Path, t.Changed, t.warned = path, true, true // the window has asked already
-	if err := t.save(); err != nil {
-		t.Path, t.Changed, t.warned = was.Path, was.Changed, was.warned
+	if err := t.write(path); err != nil {
 		w.fail(err)
 		return
 	}
+	t.Path = path
 	// Another tab with this file would fight about it.
 	if i := slices.IndexFunc(w.Tabs, func(o *tab) bool { return o != t && o.Path == path }); i >= 0 {
 		w.Tabs[i].Path, w.Tabs[i].kept = "", -1 // its text goes to the closed tabs

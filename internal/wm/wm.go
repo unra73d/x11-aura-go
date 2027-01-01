@@ -533,7 +533,9 @@ func (w *wm) lower(c *client) {
 	w.stackChanged = true
 }
 
-func (w *wm) layer(c *client) int {
+func (w *wm) layer(c *client) int { return w.layerAt(c, map[xproto.Window]bool{}) }
+
+func (w *wm) layerAt(c *client, seen map[xproto.Window]bool) int {
 	l := 2
 	switch {
 	case c.kind == "DESKTOP":
@@ -545,20 +547,12 @@ func (w *wm) layer(c *client) int {
 	case c.above || c.kind == "DOCK":
 		l = 3
 	}
-	if p := w.wins[c.parent]; p != nil && w.wins[p.parent] != c {
-		l = max(l, w.layer2(p))
+	if seen[c.win] {
+		return l
 	}
-	return l
-}
-
-// layer2 stops in a circle of programs that belong to each other.
-func (w *wm) layer2(p *client) int {
-	saved := p.parent
-	p.parent = 0
-	defer func() { p.parent = saved }()
-	l := w.layer(p)
-	if g := w.wins[saved]; g != nil {
-		l = max(l, w.layer2(g))
+	seen[c.win] = true
+	if p := w.wins[c.parent]; p != nil && w.wins[p.parent] != c {
+		l = max(l, w.layerAt(p, seen))
 	}
 	return l
 }

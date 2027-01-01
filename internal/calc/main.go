@@ -67,6 +67,9 @@ func Main() {
 	signal.Notify(hup, syscall.SIGHUP)
 	part.Frugal(1)
 	theme := conf.Logged(conf.LoadTheme())
+	if err := ui.Prepare(); err != nil {
+		log.Fatal(err)
+	}
 	x, err := ui.Open()
 	if err != nil {
 		log.Fatal(err)
