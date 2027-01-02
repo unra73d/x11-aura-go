@@ -74,9 +74,11 @@ func listenOptions() []option {
 				"Super_R|Right Super", "Super_L|Left Super", "Shift_R|Right Shift", "Shift_L|Left Shift"}},
 		model,
 	}
-	if model.get() != "after" {
-		list = append(list, option{kind: pick, file: "listen", key: "language", label: "Language", value: "auto", choices: speechLanguages})
+	language := option{kind: pick, file: "listen", key: "language", label: "Language", value: "auto", choices: speechLanguages}
+	if model.get() == "after" {
+		language.help = "By phrases only Ukrainian changes anything"
 	}
+	list = append(list, language)
 	tag := option{file: "listen", key: "tag"}
 	level := option{file: "listen", key: "level"}
 	return append(list,

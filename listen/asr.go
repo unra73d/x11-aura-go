@@ -96,7 +96,7 @@ func loadModel(dir, lang string) (Model, error) {
 		}
 		defer C.free(unsafe.Pointer(kind))
 		if r := C.newAfter(args[0], args[1], args[2], args[3], kind, C.int(min(4, runtime.NumCPU()))); r != nil {
-			return &afterModel{r: r}, nil
+			return &afterModel{r: r, lang: lang}, nil
 		}
 	}
 	return nil, errors.New("cannot load the model in " + dir)
@@ -150,6 +150,7 @@ func (m *liveModel) Transcribe(audio <-chan []float32, partial func(string)) str
 
 type afterModel struct {
 	r      *C.SherpaOnnxOfflineRecognizer
+	lang   string
 	trials sync.WaitGroup // they can outlast the transcription
 }
 
@@ -177,7 +178,7 @@ func (m *afterModel) Transcribe(audio <-chan []float32, partial func(string)) st
 	var trial chan string
 	finish := func(n int) {
 		trial = nil // it is about the old phrase
-		done = join(done, m.decode(phrase[:n]))
+		done = join(done, m.phraseText(phrase[:n]))
 		phrase = append([]float32(nil), phrase[n:]...)
 		shown, last, tried = "", "", 0
 	}
@@ -211,14 +212,26 @@ func (m *afterModel) Transcribe(audio <-chan []float32, partial func(string)) st
 			tried = len(phrase)
 			result, sound := make(chan string, 1), slices.Clone(phrase)
 			trial = result
-			m.trials.Go(func() { result <- m.decode(sound) })
+			m.trials.Go(func() { result <- m.attempt(sound) })
 		}
 	}
 }
 
 func (m *afterModel) decode(x []float32) string {
+	text, _ := m.recognize(x)
+	return text
+}
+
+// A token is a piece of the text, and the second in the sound where the model hears it.
+type token struct {
+	text string
+	at   float32
+}
+
+// recognize also gives the tokens, if the model gives their times.
+func (m *afterModel) recognize(x []float32) (string, []token) {
 	if len(x) < sampleRate/10 {
-		return ""
+		return "", nil
 	}
 	s := C.SherpaOnnxCreateOfflineStream(m.r)
 	defer C.SherpaOnnxDestroyOfflineStream(s)
@@ -226,10 +239,18 @@ func (m *afterModel) decode(x []float32) string {
 	C.SherpaOnnxDecodeOfflineStream(m.r, s)
 	res := C.SherpaOnnxGetOfflineStreamResult(s)
 	if res == nil {
-		return ""
+		return "", nil
 	}
 	defer C.SherpaOnnxDestroyOfflineRecognizerResult(res)
-	return clean(C.GoString(res.text))
+	var toks []token
+	if n := int(res.count); n > 0 && res.timestamps != nil {
+		tk := unsafe.Slice(res.tokens_arr, n)
+		ts := unsafe.Slice(res.timestamps, n)
+		for i := range tk {
+			toks = append(toks, token{C.GoString(tk[i]), float32(ts[i])})
+		}
+	}
+	return clean(C.GoString(res.text)), toks
 }
 
 func join(a, b string) string { return strings.TrimSpace(a + " " + b) }

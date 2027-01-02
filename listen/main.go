@@ -67,7 +67,7 @@ func main() {
 	live := flag.String("live", "", "key to hold for the fast model, when there are two")
 	after := flag.String("after", "", "key to hold for the accurate model, when there are two")
 	model := flag.String("model", "", "live, after, or a folder with a model")
-	lang := flag.String("lang", "", "language for the live model, such as uk-UA or en-US, or auto")
+	lang := flag.String("lang", "", "language, such as uk-UA or en-US, or auto; for the model after only Ukrainian matters")
 	idle := flag.Duration("idle", 0, "free the memory after this time without speech")
 	rec := flag.String("record", "", "command that prints 16 kHz mono 16-bit audio, instead of pw-record")
 	tag := flag.String("tag", "", "put the text between <tag> and </tag>, to mark it as dictated")
@@ -409,17 +409,24 @@ func change(typed, want string) (back int, add string) {
 	return utf8.RuneCountInString(typed[n:]), want[n:]
 }
 
+// pcm turns 16-bit little-endian samples into floats from -1 to 1.
+func pcm(b []byte) []float32 {
+	x := make([]float32, len(b)/2)
+	for i := range x {
+		x[i] = float32(int16(binary.LittleEndian.Uint16(b[2*i:]))) / 32768
+	}
+	return x
+}
+
 // readAudio passes on the sound and its loudness, and counts the samples.
 func readAudio(r io.Reader, audio chan<- []float32, level chan<- float64) (samples int) {
 	buf := make([]byte, 2*sampleRate/20) // 50 ms
 	for {
 		n, err := io.ReadFull(r, buf)
-		x := make([]float32, n/2)
+		x := pcm(buf[:n])
 		sum := 0.0
-		for i := range x {
-			v := float64(int16(binary.LittleEndian.Uint16(buf[2*i:]))) / 32768
-			x[i] = float32(v)
-			sum += v * v
+		for _, v := range x {
+			sum += float64(v) * float64(v)
 		}
 		if len(x) > 0 {
 			samples += len(x)

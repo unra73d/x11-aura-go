@@ -675,7 +675,7 @@ into `~/.local/share/aura`. An interrupted download goes on where it stopped. Th
 |---|---|
 | `key` | the key to hold, right Ctrl at first |
 | `model` | `live`, or the name of a folder in `~/.local/share/aura/models` with another transducer model of sherpa-onnx |
-| `language` | `auto`, `uk-UA`, `en-US` and others |
+| `language` | `auto`, `uk-UA`, `en-US` and others. With the model `after` only `uk-UA` changes anything |
 | `tag` | `dictated` puts the text between `<dictated>` and `</dictated>`, for a chat with an AI. Empty: plain text |
 | `level` | the level of the microphone, set again before every recording. Above 1 it is a boost. Empty leaves it alone |
 | `idle` | minutes without speech before the program ends and frees the memory |
