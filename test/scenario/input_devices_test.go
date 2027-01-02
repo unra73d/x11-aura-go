@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 )
 
 // spec: input-devices/settings
@@ -119,7 +120,16 @@ func TestInputDevices(t *testing.T) {
 			isBool(m.has("libinput Natural Scrolling Enabled"), false) &&
 			isBool(m.has("libinput Left Handed Enabled"), false)
 	})
+	// The session can still be busy with an earlier reload, which sets the speed once more.
+	given := time.Now()
 	m.give("libinput Accel Speed", float32(-0.5))
+	d.until("the speed given by hand stays", func() bool {
+		if !isFloat(m.has("libinput Accel Speed"), -0.5) {
+			given = time.Now()
+			m.give("libinput Accel Speed", float32(-0.5))
+		}
+		return time.Since(given) > 500*time.Millisecond
+	})
 	d.setConfig("session", "mouse_speed", "fast")
 	d.setConfig("session", "mouse_natural_scroll", "true")
 	d.setConfig("session", "mouse_left_handed", "true")

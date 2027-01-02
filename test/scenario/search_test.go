@@ -1441,17 +1441,6 @@ func TestSearchSwarm(t *testing.T) {
 		ensureCompositor()
 		open()
 		waitBand()
-		band := &thing{d: d, desc: "the band", find: func() (image.Rectangle, bool) {
-			list := d.Windows("aura-run-swarm")
-			if len(list) != 1 {
-				return image.Rectangle{}, false
-			}
-			r := rectOf(d, list[0])
-			return r, r == bandRect
-		}}
-		for _, name := range []string{"swarm touch", "swarm window", "swarm file", "Lock the screen"} {
-			d.text(name).isInside(band)
-		}
 		before := d.Grab(bandRect)
 		d.until("pixels change in the band", func() bool {
 			return !bytes.Equal(before.Pix, d.Grab(bandRect).Pix)

@@ -260,6 +260,13 @@ func TestKeyboardMainHotkey(t *testing.T) {
 		return nil
 	}))
 	setGroup(d, "us", 0)
+	d.until("the session takes the new main hotkey from the file", func() bool {
+		d.Key("Control", "Alt", "k")
+		time.Sleep(300 * time.Millisecond)
+		g, err := keyboardGroup(d)
+		return err == nil && g == 1
+	})
+	setGroup(d, "us", 0)
 	pressExpectGroup(d, 1, "Control", "Alt", "k")
 	expectGroupStays(d, 1, "Super", "space")
 	reload(d)
@@ -925,21 +932,34 @@ func expectOneNotification(d *desktop, what string, do func()) {
 	d.Helper()
 	waitNoNotification(d)
 	do()
-	seen := map[xproto.Window]bool{}
-	deadline := time.Now().Add(2500 * time.Millisecond)
-	for time.Now().Before(deadline) {
+	// The card and the aura around it come and go one after the other, so for a moment the aura can be alone and look
+	// like a card. Together they show which is which.
+	seen, auras := map[xproto.Window]bool{}, map[xproto.Window]bool{}
+	look := func() int {
 		cards := notificationCards(d)
 		for _, w := range cards {
 			seen[w] = true
 		}
-		if len(seen) > 0 && len(cards) == 0 {
-			time.Sleep(400 * time.Millisecond)
-			for _, w := range notificationCards(d) {
-				seen[w] = true
+		for _, w := range d.Windows("aura-notify") {
+			for _, c := range cards {
+				if r, card := d.Rect(w), d.Rect(c); w != c && r != card && card.In(r) {
+					auras[w] = true
+				}
 			}
+		}
+		return len(cards)
+	}
+	deadline := time.Now().Add(2500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if look() == 0 && len(seen) > 0 {
+			time.Sleep(400 * time.Millisecond)
+			look()
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	for w := range auras {
+		delete(seen, w)
 	}
 	if len(seen) == 0 {
 		d.fail("a layout notification for "+what, "no notification")

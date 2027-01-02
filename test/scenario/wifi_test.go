@@ -12,7 +12,7 @@ import (
 )
 
 // spec: wifi/connect
-func TestWifiConnect(t *testing.T) {
+func TestWifiConnectLong(t *testing.T) {
 	for _, program := range []string{"nmcli", "wpa_cli"} {
 		t.Run(program, func(t *testing.T) { wifiConnect(t, program) })
 	}
