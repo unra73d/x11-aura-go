@@ -75,9 +75,10 @@ flowchart TB
     subgraph shared [Shared packages]
         pieces[Pieces of windows<br>list to choose from, dial, light around a window]
         widgets[Widget host<br>runs the widget files]
+        desk[Desktop widget places<br>where each one stands]
         keyboard[Keyboard layouts<br>names, variants, order and settings]
         part[Parts<br>start, end and restart of a part]
-        work[Work on the system<br>installed programs, files of the user,<br>sound, power, screens, notifications]
+        work[Work on the system<br>installed programs, files of the user,<br>sound, power, screens, status, notifications]
         ui[Windows and drawing<br>X server, input, fonts, controls]
         light[Light<br>the lights and the sky of Aura]
         base[Base<br>settings, and the pixel loops for speed]
@@ -90,6 +91,7 @@ flowchart TB
     pieces --> work & ui & light
     widgets & part & work --> ui
     widgets --> keyboard
+    desk --> base
     keyboard --> ui
     ui & light --> base
 ```

@@ -4,6 +4,7 @@ package menu
 import (
 	"flag"
 	"fmt"
+	"image"
 	"log"
 	"os"
 	"strconv"
@@ -33,10 +34,16 @@ func Main() {
 		log.Fatal(err)
 	}
 	defer x.Close()
+	q, err := xproto.QueryPointer(x.Conn, x.Root).Reply()
+	if err != nil {
+		x.Close()
+		log.Fatal(err)
+	}
+	at := image.Pt(int(q.RootX), int(q.RootY))
 	var list []entry
 	switch flag.Arg(0) {
 	case "desktop":
-		list = desktopEntries()
+		list = desktopEntries(x, at)
 	case "window":
 		var win xproto.Window
 		if s := flag.Arg(1); s != "" {
@@ -59,17 +66,21 @@ func Main() {
 		return
 	}
 	theme := conf.Logged(conf.LoadTheme())
-	m := newMenu(x, theme, list)
-	q, err := xproto.QueryPointer(x.Conn, x.Root).Reply()
-	if err != nil {
-		x.Close()
-		log.Fatal(err)
-	}
-	m.place(int(q.RootX), int(q.RootY))
-	if run, t := m.choose(); run != nil {
-		if err := run(t); err != nil {
-			log.Print(err)
+	events := x.Events()
+	for len(list) > 0 {
+		m := newMenu(x, theme, list)
+		m.place(at.X, at.Y)
+		run, next, t := m.choose(events)
+		if len(next) > 0 {
+			list = next
+			continue
 		}
-		x.Sync()
+		if run != nil {
+			if err := run(t); err != nil {
+				log.Print(err)
+			}
+			x.Sync()
+		}
+		break
 	}
 }

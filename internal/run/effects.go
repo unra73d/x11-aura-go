@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 
+	"github.com/unra73d/x11-aura-go/internal/pix"
 	"github.com/unra73d/x11-aura-go/internal/ui"
 )
 
@@ -20,7 +21,7 @@ func bigName(name string, c color.NRGBA, bold *ui.Fonts) *image.RGBA {
 	for i := range alpha {
 		alpha[i] = float32(maskImg.Pix[4*i+3]) / 255
 	}
-	glow := blurAlpha(alpha, iw, ih, 4.5)
+	glow := pix.BlurAlpha(alpha, iw, ih, 4.5)
 	out := image.NewRGBA(image.Rect(0, 0, iw, ih))
 	for i := range alpha {
 		ta := float64(alpha[i])

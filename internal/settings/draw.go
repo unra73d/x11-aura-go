@@ -371,7 +371,7 @@ func (w *window) segments(o *option) (widths []int) {
 func (w *window) item(o *option, v string) (label, icon, keys string) {
 	switch o.key {
 	case "item", "left", "center", "right":
-		if w, ok := widget.Info(v); ok {
+		if w, ok := widget.Info(v); ok && w.Place == widget.PlaceBar {
 			return w.Name, "", ""
 		}
 		if o.key == "item" {

@@ -249,7 +249,7 @@ func addDockProgram(w *window, o *option) {
 func inFrontOfWidgets(have []string, id string) []string {
 	at := len(have)
 	for at > 0 {
-		if !widget.Exists(have[at-1]) {
+		if !widget.Exists(have[at-1], widget.PlaceBar) {
 			break
 		}
 		at--
@@ -260,7 +260,7 @@ func inFrontOfWidgets(have []string, id string) []string {
 func addWidget(w *window, o *option) {
 	have := o.all()
 	var list []choice
-	for _, v := range widget.List() {
+	for _, v := range widget.List(widget.PlaceBar) {
 		list = append(list, choice{id: v.ID, label: v.Name, words: v.ID})
 	}
 	if len(list) == 0 {

@@ -11,7 +11,7 @@ func TestWidgetFiles(t *testing.T) {
 	bar := d.bar("panel")
 	probe := d.file("probe")
 
-	d.step("When a file is in the folder for widgets, the user can put it into a bar, and the settings window offers it.")
+	d.step("When a file is in the folder for widgets, the user can put its widget where it lives; without a mark it lives in a bar, and the settings window offers it.")
 	d.must(d.With("aura-settings", []string{"-page", "Panel"}, func() error {
 		d.word("Add a widget").clickAt(0.9, 0.5) // its line may begin with a page name on the left
 		d.text("My Test Widget").click()
@@ -25,7 +25,7 @@ func TestWidgetFiles(t *testing.T) {
 	bar.colour("orange").isThere()
 	d.word(time.Now().Format("15:04")).isGone()
 
-	d.step("When the file changes, the bars show the new widget after a reload, without a new login.")
+	d.step("When the file changes, the bars and the desktop show the new widget after a reload, without a new login.")
 	d.cfg("widgets/clock.lua").replace("#ff8000", "#00c0c0")
 	reload(d)
 	bar.colour("cyan").isThere()

@@ -11,6 +11,7 @@ import (
 	"github.com/unra73d/x11-aura-go/internal/auth"
 	"github.com/unra73d/x11-aura-go/internal/clip"
 	"github.com/unra73d/x11-aura-go/internal/conf"
+	"github.com/unra73d/x11-aura-go/internal/deskwidget"
 	"github.com/unra73d/x11-aura-go/internal/dock"
 	"github.com/unra73d/x11-aura-go/internal/frame"
 	"github.com/unra73d/x11-aura-go/internal/glow"
@@ -42,6 +43,7 @@ func (c *Config) parts(composited func() bool) (early, rest []part.Spec) {
 	add(&rest, c.Auth, "auth", auth.Run)
 	add(&rest, c.Panel, "panel", func(p *part.Part) error { return dock.Run(p, "", true) })
 	add(&rest, c.Dock, "dock", func(p *part.Part) error { return dock.Run(p, "", false) })
+	rest = append(rest, part.Spec{Name: "deskwidget", Run: func(p *part.Part) error { return deskwidget.Run(p, locked) }})
 	add(&rest, c.Key, "key", func(p *part.Part) error { return key.Run(p, locked, onScreen) })
 	if c.Listen {
 		rest = append(rest, part.Spec{Name: "listen", Run: listen.Run, Ready: func() bool { return speech.Ready(speech.Listen) }})

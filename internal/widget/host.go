@@ -1,10 +1,13 @@
-// Package widget runs the Lua files that draw the widgets of the dock and the panel.
+// Package widget runs the Lua files that draw the widgets of the dock, the panel and the desktop.
 package widget
 
 import (
+	"bytes"
 	"embed"
 	"errors"
+	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +18,8 @@ import (
 
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
+	"github.com/yuin/gopher-lua/ast"
+	"github.com/yuin/gopher-lua/parse"
 )
 
 //go:embed widgets/*.lua
@@ -33,14 +38,34 @@ type State struct {
 	Theme Theme
 }
 
-// Information is what the settings window can say about a widget without running it.
-type Information struct {
-	ID   string
-	Name string
-	User bool
+// Place is where a widget lives: in a bar or on the desktop.
+type Place string
+
+const (
+	PlaceBar     Place = "bar"
+	PlaceDesktop Place = "desktop"
+)
+
+// ThemeOf gives the colours of a theme as the widget sees them.
+func ThemeOf(t conf.Theme) Theme {
+	hex := func(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	return Theme{
+		Text:       hex(t.Text),
+		Accent:     hex(t.Accent),
+		Highlight:  hex(t.Highlight),
+		Background: hex(t.Background),
+	}
 }
 
-// Bar is the dock or the panel, as far as the host knows it.
+// Information is what the settings window can say about a widget without running it.
+type Information struct {
+	ID    string
+	Name  string
+	User  bool
+	Place Place
+}
+
+// Bar is the dock, the panel or the desktop, as far as the host knows it.
 type Bar interface {
 	Post(func())
 	RedrawWidget(*Copy)
@@ -50,7 +75,7 @@ type Bar interface {
 	WidgetFailed(*Copy, string)
 }
 
-// Copy is one place where a widget stands in a bar.
+// Copy is one place where a widget stands: in a bar or on the desktop.
 type Copy struct {
 	ID     uint64
 	Name   string
@@ -59,9 +84,36 @@ type Copy struct {
 }
 
 type source struct {
-	name string
-	data []byte
-	user bool
+	name  string
+	data  []byte
+	user  bool
+	place Place
+}
+
+// placeOf reads a top-level place assignment from the source without running it.
+func placeOf(data []byte) Place {
+	chunk, err := parse.Parse(bytes.NewReader(data), "widget")
+	if err != nil {
+		return PlaceBar
+	}
+	place := PlaceBar
+	for _, stmt := range chunk {
+		a, ok := stmt.(*ast.AssignStmt)
+		if !ok || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+			continue
+		}
+		id, ok := a.Lhs[0].(*ast.IdentExpr)
+		if !ok || id.Value != "place" {
+			continue
+		}
+		s, ok := a.Rhs[0].(*ast.StringExpr)
+		if ok && s.Value == string(PlaceDesktop) {
+			place = PlaceDesktop
+		} else {
+			place = PlaceBar
+		}
+	}
+	return place
 }
 
 func userDir() string { return filepath.Join(conf.Dir(), "widgets") }
@@ -91,8 +143,9 @@ func sources() (list []source, info map[string]Information) {
 			return
 		}
 		seen[name] = true
-		list = append(list, source{name, data, user})
-		info[name] = Information{ID: name, Name: firstName(data, name), User: user}
+		place := placeOf(data)
+		list = append(list, source{name, data, user, place})
+		info[name] = Information{ID: name, Name: firstName(data, name), User: user, Place: place}
 	}
 	// The built-in widgets come in the order of their shown names, unless the user has one of the same name.
 	userFiles := map[string]string{}
@@ -143,27 +196,23 @@ func firstName(data []byte, fallback string) string {
 	return fallback
 }
 
-// List gives every widget that exists now, and its readable name.
-func List() []Information {
+// List gives every widget that exists now in this place, and its readable name.
+func List(place Place) []Information {
 	ss, info := sources()
 	var list []Information
 	for _, s := range ss {
-		if i, ok := info[s.name]; ok {
+		if i, ok := info[s.name]; ok && i.Place == place {
 			list = append(list, i)
 		}
 	}
 	return list
 }
 
-// Exists reports whether a widget with this name exists now.
-func Exists(name string) bool {
-	ss, _ := sources()
-	for _, s := range ss {
-		if s.name == name {
-			return true
-		}
-	}
-	return false
+// Exists reports whether a widget with this name exists in this place now.
+func Exists(name string, place Place) bool {
+	_, info := sources()
+	i, ok := info[name]
+	return ok && i.Place == place
 }
 
 // Info returns what is known about a widget.
@@ -173,7 +222,7 @@ func Info(name string) (Information, bool) {
 	return i, ok
 }
 
-// Host runs all widget files of this process. The dock and the panel share it.
+// Host runs all widget files of this process. The dock, the panel and the desktop share it.
 type Host struct {
 	mu      sync.Mutex
 	scripts map[string]*Script
@@ -204,11 +253,12 @@ func (h *Host) fontPath() string {
 	return h.font
 }
 
-// Has reports whether a widget file exists in the host now.
-func (h *Host) Has(name string) bool {
+// Has reports whether a widget file exists in the host now for this place.
+func (h *Host) Has(name string, place Place) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.scripts[name] != nil
+	s := h.scripts[name]
+	return s != nil && s.place == place
 }
 
 // Reload reads the widget folder again. Files that changed get a new Lua state; the others keep theirs.
@@ -241,11 +291,11 @@ func (h *Host) Reload() {
 			if old.source == string(src.data) {
 				continue
 			}
-			old.source = string(src.data)
+			old.source, old.place = string(src.data), src.place
 			changed = append(changed, change{old, src.data})
 			continue
 		}
-		s := &Script{host: h, name: src.name, source: string(src.data), qsig: make(chan struct{}, 1), stopCh: make(chan struct{}), visCh: make(chan struct{})}
+		s := &Script{host: h, name: src.name, source: string(src.data), place: src.place, qsig: make(chan struct{}, 1), stopCh: make(chan struct{}), visCh: make(chan struct{})}
 		h.scripts[src.name] = s
 		start = append(start, startItem{s, src.data})
 	}
@@ -264,11 +314,11 @@ func (h *Host) layout() *layoutService {
 	return h.layoutSvc
 }
 
-// NewCopy registers a copy of a widget in a bar.
-func (h *Host) NewCopy(name string, bar Bar) *Copy {
+// NewCopy registers a copy of a widget in a bar or on the desktop.
+func (h *Host) NewCopy(name string, place Place, bar Bar) *Copy {
 	h.mu.Lock()
 	s := h.scripts[name]
-	if s == nil {
+	if s == nil || s.place != place {
 		h.mu.Unlock()
 		return nil
 	}
@@ -368,6 +418,7 @@ type Script struct {
 	host    *Host
 	name    string
 	source  string
+	place   Place
 	genNext atomic.Uint64
 
 	qmu    sync.Mutex

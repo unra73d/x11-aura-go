@@ -71,8 +71,7 @@ type workspace struct {
 	copies   map[*Copy]*lua.LTable
 	copyRev  map[*lua.LTable]*Copy
 	fontPath string
-	thin     *ui.Fonts
-	bold     *ui.Fonts
+	fonts    ui.FontSet
 
 	layoutCancels []func()
 	closed        bool
@@ -102,10 +101,9 @@ func (ws *workspace) close() {
 
 func (ws *workspace) ensureFonts() {
 	path := ws.host.fontPath()
-	if ws.thin == nil || ws.bold == nil || ws.fontPath != path {
+	if ws.fonts.Thin == nil || ws.fonts.Regular == nil || ws.fonts.Bold == nil || ws.fontPath != path {
 		ws.fontPath = path
-		ws.thin = ui.OpenFonts(path, false)
-		ws.bold = ui.OpenFonts(path, true)
+		ws.fonts = ui.OpenFontSet(path)
 	}
 }
 
@@ -246,7 +244,7 @@ func firstString(ret []lua.LValue, missing, wrong string) (string, error) {
 
 func (ws *workspace) picture(svg string, w, h int) (Picture, error) {
 	ws.ensureFonts()
-	img, boxes, err := ui.DrawSVGWidget(strings.NewReader(svg), w, h, ws.thin, ws.bold)
+	img, boxes, err := ui.DrawSVGWidget(strings.NewReader(svg), w, h, ws.fonts)
 	if err != nil {
 		return Picture{}, err
 	}
@@ -793,9 +791,9 @@ func (ws *workspace) luaAsk(L *lua.LState) int {
 func (ws *workspace) luaTextWidth(L *lua.LState) int {
 	text, size := L.CheckString(1), L.CheckInt(2)
 	ws.ensureFonts()
-	f := ws.thin
+	f := ws.fonts.Regular
 	if L.GetTop() >= 3 && truthy(L.Get(3)) {
-		f = ws.bold
+		f = ws.fonts.Bold
 	}
 	return push(L, lua.LNumber(f.Width(text, size)))
 }

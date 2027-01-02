@@ -64,6 +64,7 @@ type svg struct {
 	left    int // shapes that may still be drawn, so that a bad file ends
 	apart   int // layers that are held at once, each as large as the picture
 	parts   []Part
+	thin    *Fonts
 	regular *Fonts
 	bold    *Fonts
 }
@@ -90,7 +91,7 @@ func DrawSVG(r io.Reader, size int) (*image.RGBA, error) {
 }
 
 // DrawSVGWidget draws a widget picture of exactly w by h pixels, and gives the boxes of its ids.
-func DrawSVGWidget(r io.Reader, w, h int, regular, bold *Fonts) (*image.RGBA, []Part, error) {
+func DrawSVGWidget(r io.Reader, w, h int, f FontSet) (*image.RGBA, []Part, error) {
 	root, err := parseSVG(r)
 	if err != nil {
 		return nil, nil, err
@@ -101,21 +102,18 @@ func DrawSVGWidget(r io.Reader, w, h int, regular, bold *Fonts) (*image.RGBA, []
 	if h < 1 {
 		h = 1
 	}
-	if regular == nil || bold == nil {
-		regular, bold = defaultSVGFonts()
-	}
-	img, _, parts := drawRootSize(root, w, h, true, regular, bold)
+	img, _, parts := drawRootSize(root, w, h, true, f)
 	return img, parts, nil
 }
 
 var defaultFontsOnce sync.Once
-var svgThin, svgBold *Fonts
+var svgFonts FontSet
 
-func defaultSVGFonts() (*Fonts, *Fonts) {
+func defaultSVGFonts() FontSet {
 	defaultFontsOnce.Do(func() {
-		svgThin, svgBold = OpenFonts("", false), OpenFonts("", true)
+		svgFonts = OpenFontSet("")
 	})
-	return svgThin, svgBold
+	return svgFonts
 }
 
 // DrawSVGWhole draws a picture whose longer side gets the given size. It also tells the size that it asks for.
@@ -140,15 +138,15 @@ func DrawSVGWhole(r io.Reader, size int) (*image.RGBA, image.Point, error) {
 type extent struct{ X, Y float64 }
 
 func drawRoot(root *node, size int) (*image.RGBA, extent, []Part) {
-	return drawRootSize(root, size, size, false, nil, nil)
+	return drawRootSize(root, size, size, false, FontSet{})
 }
 
 // drawRootSize draws root into outW by outH. with stretch, the viewBox fills the whole picture.
-func drawRootSize(root *node, outW, outH int, stretch bool, regular, bold *Fonts) (*image.RGBA, extent, []Part) {
-	if regular == nil || bold == nil {
-		regular, bold = defaultSVGFonts()
+func drawRootSize(root *node, outW, outH int, stretch bool, f FontSet) (*image.RGBA, extent, []Part) {
+	if f.Thin == nil || f.Regular == nil || f.Bold == nil {
+		f = defaultSVGFonts()
 	}
-	s := &svg{ids: map[string]*node{}, img: image.NewRGBA(image.Rect(0, 0, outW, outH)), left: 20000, regular: regular, bold: bold}
+	s := &svg{ids: map[string]*node{}, img: image.NewRGBA(image.Rect(0, 0, outW, outH)), left: 20000, thin: f.Thin, regular: f.Regular, bold: f.Bold}
 	s.index(root)
 	w, h := length(root.attr["width"], 0), length(root.attr["height"], 0)
 	box := numbers(root.attr["viewBox"])
@@ -480,6 +478,28 @@ func (s *svg) textColor(st style) color.NRGBA {
 	return c
 }
 
+// faceOf picks the face for an SVG font-weight: bold or 600 and up, thin or 300 and down, else regular.
+func (s *svg) faceOf(weight string) *Fonts {
+	switch w := strings.ToLower(strings.TrimSpace(weight)); {
+	case w == "bold":
+		return s.bold
+	case w == "lighter":
+		return s.thin
+	default:
+		n, err := strconv.Atoi(w)
+		if err != nil {
+			return s.regular
+		}
+		switch {
+		case n >= 600:
+			return s.bold
+		case n <= 300:
+			return s.thin
+		}
+		return s.regular
+	}
+}
+
 func (s *svg) text(n *node, m matrix, st style, to *image.RGBA) (image.Rectangle, bool) {
 	text := n.text
 	if strings.TrimSpace(text) == "" {
@@ -499,12 +519,7 @@ func (s *svg) text(n *node, m matrix, st style, to *image.RGBA) (image.Rectangle
 	if px < 1 {
 		return image.Rectangle{}, false
 	}
-	fonts := s.regular
-	if strings.EqualFold(n.attr["font-weight"], "bold") || strings.EqualFold(st["font-weight"], "bold") {
-		fonts = s.bold
-	} else if w, err := strconv.Atoi(st["font-weight"]); err == nil && w >= 600 {
-		fonts = s.bold
-	}
+	fonts := s.faceOf(st["font-weight"])
 	if fonts == nil || fonts.font == nil {
 		return image.Rectangle{}, false
 	}

@@ -54,5 +54,7 @@ Why: Two ways to ask the same service will give two answers.
 ## open: What the user can add is not known by name
 Why: A new widget or program must work without a change in Aura.
 - Follows: The host treats what comes with Aura like what the user adds, and gives both the same interface. A mistake
-  in one of them stays there.
-- Breaks: The code around it asks which one it is, or gives the ones of Aura a way that others do not have.
+  in one of them stays there. A widget file names its place, a bar or the desktop, and the host and every list treat
+  both places by the same rule; without a mark the place is a bar.
+- Breaks: The code around it asks which one it is, gives the ones of Aura a way that others do not have, or filters
+  a list by a widget's name instead of its declared place.

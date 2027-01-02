@@ -2,6 +2,22 @@
 
 Why the architecture is like this, the newest first.
 
+## 2027-01-02: A widget is self-sufficient; the host and Go know no particular widget
+Why: A new widget must be only a new file, and what a widget shows has one owner, its own file.
+Rejected: Host calls such as `aura.power` and `aura.memory` or shared Go reads for a widget, because Go would know what one widget shows and a new widget could need a change in Go.
+
+## 2027-01-02: One widget host serves bars and the desktop, and a widget file names its place
+Why: A dropped widget file must work in either place without a host change and without a special case for the built-in ones.
+Rejected: A separate desktop host, because there would be two hosts and two widget contracts; a desktop-only rule by name, because the lists would drift.
+
+## 2027-01-02: Desktop widgets are 32-bit override-redirect DESKTOP windows of a desktop part, above other desktop windows and below every window
+Why: They must be transparent over the moving sky, lie under the windows, catch input in the whole content rectangle and let clicks through only the shadow padding and outside it without the window manager.
+Rejected: A managed DESKTOP window, because the window manager would frame and stack it; one full-screen layer, because dragging one widget would redraw the whole screen; an alpha-threshold input shape, because clicks would depend on the picture and drop on transparent gaps.
+
+## 2027-01-02: One shared package owns desktop widget placements, and the desktop part does its file work in one FIFO worker
+Why: Two programs add and change placements, so the file format and monitor keys need one owner; the part's event loop must not wait for a disk, and changes queued before a quick stop must still reach the file.
+Rejected: An X property request to the running part, because it adds a protocol and fails when the part is absent; menu-only config, because the format would have two owners; file work in the event loop, because it blocks drawing and dragging; revisions, generations or saved copies for rollback, because a successful write needs no reply and a failed one is corrected by reading the file again.
+
 ## 2027-01-01: The window manager watches the programs whose streams are active, and reads their mute from the sound server
 Why: The title buttons need the state beside the windows and their processes, and the sound server remembers mute across pauses and restarts, so one owner keeps every framed window of a program in agreement with it.
 Rejected: The session owns it and tells the window manager, because the state is needed only for the titles and a second process would need a protocol for every stream change; a separate watcher part, because it would stay in memory for nothing else; keeping Aura's own mute in memory or a file, because it would disagree with the sound server and hide why a program is silent.

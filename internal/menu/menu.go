@@ -4,6 +4,7 @@ import (
 	"image"
 	"log"
 
+	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/unra73d/x11-aura-go/internal/conf"
 	"github.com/unra73d/x11-aura-go/internal/ui"
@@ -22,6 +23,7 @@ type menu struct {
 	asked int // the row that waits for a second click, or -1
 	t     xproto.Timestamp
 	run   func(xproto.Timestamp) error
+	next  []entry // the submenu chosen by a row, or nil
 	done  bool
 	last  bool // the menu has to be drawn again
 }
@@ -54,7 +56,7 @@ func (m *menu) build() *ui.Menu {
 		case e.check:
 			it.Mark = ui.MarkOff
 		}
-		if e.run != nil {
+		if e.run != nil || len(e.submenu) > 0 {
 			j := i
 			it.Do = func() { m.activate(j) }
 		}
@@ -72,6 +74,11 @@ func (m *menu) activate(i int) {
 		m.ui = m.build()
 		m.ui.Select(sel)
 		m.done, m.last = false, true
+		return
+	}
+	if len(e.submenu) > 0 {
+		m.next = e.submenu
+		m.done = true
 		return
 	}
 	m.run = e.run
@@ -103,8 +110,9 @@ func (m *menu) draw() {
 	m.x.Put(m.win, m.gc, img)
 }
 
-// choose shows the menu and returns what to run, or nil.
-func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
+// choose shows the menu and returns what to run, its submenu, or neither. events is the one
+// shared reader of the X connection for this process.
+func (m *menu) choose(events <-chan xgb.Event) (func(xproto.Timestamp) error, []entry, xproto.Timestamp) {
 	m.x.Move(m.win, m.rect.Inset(-1))
 	m.x.Raise(m.win)
 	m.draw()
@@ -117,14 +125,20 @@ func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
 	// The window manager holds the pointer until the button that opened the menu is let go.
 	if !m.x.TakeInput(m.win, 0) {
 		log.Print("another program holds the pointer or the keyboard")
-		return nil, 0
+		return nil, nil, 0
 	}
 	armed := false // the button was pressed inside the menu
-	for ev := range m.x.Events() {
+	for ev := range events {
 		switch e := ev.(type) {
 		case xproto.ExposeEvent:
+			if e.Window != m.win {
+				continue
+			}
 			m.draw()
 		case xproto.MotionNotifyEvent:
+			if e.Event != m.win {
+				continue
+			}
 			if m.paint.Point(e.EventX, e.EventY) {
 				if m.asked >= 0 {
 					m.asked = -1
@@ -134,15 +148,21 @@ func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
 				m.draw()
 			}
 		case xproto.ButtonPressEvent:
+			if e.Event != m.win {
+				continue
+			}
 			armed = image.Pt(int(e.RootX), int(e.RootY)).In(m.rect)
 			if !armed {
-				return nil, 0
+				return nil, nil, 0
 			}
 		case xproto.ButtonReleaseEvent:
+			if e.Event != m.win {
+				continue
+			}
 			if armed && e.Detail == 1 && m.paint.Click(e.EventX, e.EventY) {
 				m.t = e.Time
 				if m.done {
-					return m.run, m.t
+					return m.run, m.next, m.t
 				}
 				if m.last {
 					m.last = false
@@ -150,15 +170,18 @@ func (m *menu) choose() (func(xproto.Timestamp) error, xproto.Timestamp) {
 				}
 			}
 		case xproto.KeyPressEvent:
+			if e.Event != m.win {
+				continue
+			}
 			m.t = e.Time
 			if m.ui.Key(m.x.Key(e)) {
 				if m.done {
-					return m.run, m.t
+					return m.run, m.next, m.t
 				}
 				m.last = false
 				m.draw()
 			}
 		}
 	}
-	return nil, 0
+	return nil, nil, 0
 }

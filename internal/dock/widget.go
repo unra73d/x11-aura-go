@@ -1,7 +1,6 @@
 package dock
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"log"
@@ -45,23 +44,12 @@ type wstate struct {
 }
 
 func (d *Dock) newWidgetItem(name, zone string) *Item {
-	c := widget.Shared().NewCopy(name, d)
+	c := widget.Shared().NewCopy(name, widget.PlaceBar, d)
 	if c == nil {
 		log.Printf("widget %q is missing", name)
 		return nil
 	}
 	return &Item{id: name, widget: name, zone: zone, pinned: true, wgt: &wstate{copy: c}}
-}
-
-func hexRGB(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
-
-func (d *Dock) theme() widget.Theme {
-	return widget.Theme{
-		Text:       hexRGB(d.cfg.Text),
-		Accent:     hexRGB(d.cfg.Accent),
-		Highlight:  hexRGB(d.cfg.Highlight),
-		Background: hexRGB(d.cfg.Background),
-	}
 }
 
 // under reports whether the pointer is over the item.
@@ -176,7 +164,7 @@ func (d *Dock) widgetSize(it *Item) (w, h int, small bool) {
 
 func (d *Dock) widgetState(it *Item, part string) widget.State {
 	w, h, small := d.widgetSize(it)
-	st := widget.State{W: w, H: h, Part: part, Theme: d.theme()}
+	st := widget.State{W: w, H: h, Part: part, Theme: widget.ThemeOf(d.cfg.Theme)}
 	if w <= h {
 		st.W, st.H = d.iconSize(h, small), d.iconSize(h, small)
 	}
@@ -213,7 +201,7 @@ func (d *Dock) askWidth(it *Item, height, most int, small bool) int {
 	ws.widthAsk, ws.widthAskKey = true, key
 	ws.widthSeq++
 	seq := ws.widthSeq
-	st := widget.State{W: 0, H: height, Most: most, Theme: d.theme()}
+	st := widget.State{W: 0, H: height, Most: most, Theme: widget.ThemeOf(d.cfg.Theme)}
 	widget.Shared().Width(ws.copy, st, func(w int, err error) {
 		if d.itemForCopy(ws.copy) == nil {
 			return

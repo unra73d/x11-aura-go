@@ -162,7 +162,7 @@ func (d *Dock) apply() {
 	} else {
 		d.other = usedPanel()
 		for _, s := range d.cfg.Items {
-			if host.Has(s) {
+			if host.Has(s, widget.PlaceBar) {
 				if it := d.newWidgetItem(s, ""); it != nil {
 					d.items = append(d.items, it)
 				}

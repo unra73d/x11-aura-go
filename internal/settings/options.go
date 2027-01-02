@@ -384,7 +384,7 @@ func fileName(s string) string {
 }
 
 func panelItem(s string) error {
-	if !widget.Exists(s) {
+	if !widget.Exists(s, widget.PlaceBar) {
 		return errors.New("no such widget")
 	}
 	return nil
@@ -414,7 +414,7 @@ func panelStore(zone string) func([]string) error {
 }
 
 func dockItem(s string) error {
-	if !widget.Exists(s) && apps.Find(s) == nil {
+	if !widget.Exists(s, widget.PlaceBar) && apps.Find(s) == nil {
 		return errors.New("no such program or widget")
 	}
 	return nil

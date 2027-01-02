@@ -1,12 +1,14 @@
 # Widgets
 
 These rules are for every widget. A bar is the dock or the panel.
+A desktop widget lies on the wallpaper and follows `spec/desktop-widgets.md`.
+A rule that speaks of a bar, a part of a picture, a tooltip, a menu, a popup, a question or an error sign is for widgets in a bar.
 
 ## files: A widget is a file
 Why: Anyone can add a widget without building Aura or waiting for its author.
-- When a file is in the folder for widgets, the user can put it into a bar, and the settings window offers it.
+- When a file is in the folder for widgets, the user can put its widget where it lives; without a mark it lives in a bar, and the settings window offers it.
 - When the file has the name of a widget of Aura, it replaces that widget.
-- When the file changes, the bars show the new widget after a reload, without a new login.
+- When the file changes, the bars and the desktop show the new widget after a reload, without a new login.
 - When the user points at, clicks or scrolls over a part of the picture, the widget learns which part it was.
 - When a widget has a tooltip, a menu, a popup or a question for the user, the bar shows it.
 - When the file of a widget is gone, the lists keep its place until it comes back.
@@ -19,6 +21,7 @@ Why: Only the user decides what is where. A widget that disappears by itself loo
 - When a widget shows something new, all its copies show it, also in the other bar.
 - When the user adds or removes a copy in the settings window, the other copies stay.
 - When a widget needs more room than the bar has, it gets what is free, and nothing overlaps.
+- A bar list offers only widgets for bars, and the desktop offers only widgets for the desktop.
 
 ## places: A widget stays where the user drops it
 Why: Dragging a widget is easier than finding its line in a file.

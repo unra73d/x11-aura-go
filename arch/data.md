@@ -28,7 +28,7 @@ Why: The source and the five values that follow it must change together, whichev
 - Breaks: Go code outside the session owns a volume or brightness change or keeps a value for a source; a program or
   widget writes volume or brightness hardware without asking the session; or Go code outside the shared power
   package reads or writes the power source, brightness or profile hardware, including through a helper of its own.
-  The Lua widgets that only read the battery or sound to show them stay as they are.
+  The Lua widgets that read the battery, memory or sound to show them do so themselves, as the widget rule says.
 
 ## mute: The sound server owns a program's mute, and its title buttons follow the active streams
 Why: The sound server remembers a mute across pauses and restarts, so a second copy in Aura would disagree and hide why a program is silent.
@@ -54,3 +54,12 @@ Why: With two ways to the same change, programs do it twice or show different th
 Why: The user must know what to copy to a new computer, and what can be deleted.
 - Follows: Settings, data, state and cache each have their usual folder of the system. Aura can build the cache again.
 - Breaks: A program writes notes of its own into the settings, or something the user made is only in the cache.
+
+## widget: A widget is self-sufficient, and Go knows no particular widget
+Why: A new widget must be only a new file; when Go reads or computes what one widget shows, every such widget changes
+Go and two sources of the same value can disagree.
+- Follows: A widget fetches and computes everything it shows in its own file with the host's general tools: drawing,
+  timers, files, commands and the theme. A built-in widget has no tool that a user's widget lacks. The host and the
+  other Go code have no call that reads or computes the data of a widget, and no code asks which widget it is.
+- Breaks: Go reads a system file or computes a value for a widget, a host call exists only for one widget's data, or
+  Go code names a widget or treats a built-in differently.

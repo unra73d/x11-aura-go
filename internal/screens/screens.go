@@ -42,6 +42,9 @@ type Output struct {
 	crtcs []randr.Crtc
 }
 
+// Key names the monitor, the same as in the monitors file.
+func (o *Output) Key() string { return o.key }
+
 // Size is the size on the desktop, after turning.
 func (o *Output) Size() image.Point {
 	if o.Turn%2 == 1 {

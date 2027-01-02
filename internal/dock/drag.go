@@ -391,7 +391,7 @@ func (d *Dock) withMissing(old, shown []string) []string {
 	}
 	old = slices.DeleteFunc(slices.Clone(old), func(id string) bool {
 		counts[id]--
-		return counts[id] < 0 && widget.Shared().Has(id)
+		return counts[id] < 0 && widget.Shared().Has(id, widget.PlaceBar)
 	})
 	return merge(old, shown, "")
 }

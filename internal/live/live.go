@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jezek/xgb/dpms"
 	"github.com/jezek/xgb/render"
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
@@ -34,7 +33,6 @@ const (
 type scene struct {
 	x        *ui.X
 	rgb, a8  render.Pictformat
-	hasDpms  bool
 	patterns [2]render.Picture
 
 	win                     xproto.Window
@@ -53,7 +51,7 @@ func Run(p *part.Part, locked func() bool) error {
 			return err
 		}
 	}
-	s := &scene{x: x, hasDpms: ui.Extension(x.Conn, "DPMS") == nil}
+	s := &scene{x: x}
 	if err := s.formats(); err != nil {
 		return err
 	}
@@ -257,10 +255,8 @@ func (s *scene) upload(b []byte) render.Picture {
 // seen reports whether the screen is on, and some monitor is not covered by a large window.
 func (s *scene) seen() bool {
 	x := s.x
-	if s.hasDpms {
-		if i, err := dpms.Info(x.Conn).Reply(); err == nil && i.State && i.PowerLevel != dpms.DPMSModeOn {
-			return false
-		}
+	if !ui.ScreenOn(x) {
+		return false
 	}
 	screens := x.Screens()
 	for _, id := range x.Prop32(x.Root, "_NET_CLIENT_LIST") {
