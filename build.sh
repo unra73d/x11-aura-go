@@ -9,7 +9,7 @@
 set -euo pipefail
 umask 022 # or the package may have folders and files that only root can use
 cd "$(dirname "$(readlink -f "$0")")"
-VERSION=0.26.0
+VERSION=0.27.0
 case "${GOAMD64:-v1}" in v1) ;; *) VERSION+="+$GOAMD64" ;; esac
 
 # With this, drawing and sound are quicker on processors with AVX2. Others use the plain code.
